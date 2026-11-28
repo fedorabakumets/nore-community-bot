@@ -95,11 +95,14 @@ RULES_V3_PREFIX = "DOTv3_"
 RULES_V4_PREFIX = "DOTv4_"
 RULES_V5_PREFIX = "DOTv5_"
 RULES_V6_PREFIX = "DOTv6_"
+RULES_V7_PREFIX = "DOTv7_"
 RUNNER = Path(__file__).with_name("dot_replay.mjs")
 REPLAY_LIMIT = asyncio.Semaphore(2)
 
 
 def ticket_rules(token):
+    if token.startswith(RULES_V7_PREFIX):
+        return 7
     if token.startswith(RULES_V6_PREFIX):
         return 6
     if token.startswith(RULES_V5_PREFIX):
@@ -127,11 +130,11 @@ async def issue(db, uid, now=None, rules=1):
         if recent["n"] >= 60:
             raise ValueError("Слишком много попыток. Попробуй через минуту.")
         token, seed = secrets.token_urlsafe(24), secrets.randbits(32)
-        if rules in (2, 3, 4, 5, 6):
-            prefix = {2: RULES_V2_PREFIX, 3: RULES_V3_PREFIX, 4: RULES_V4_PREFIX, 5: RULES_V5_PREFIX, 6: RULES_V6_PREFIX}[rules]
+        if rules in (2, 3, 4, 5, 6, 7):
+            prefix = {2: RULES_V2_PREFIX, 3: RULES_V3_PREFIX, 4: RULES_V4_PREFIX, 5: RULES_V5_PREFIX, 6: RULES_V6_PREFIX, 7: RULES_V7_PREFIX}[rules]
             token = prefix + secrets.token_urlsafe(24)[:26]
         else:
-            while token.startswith((RULES_V2_PREFIX, RULES_V3_PREFIX, RULES_V4_PREFIX, RULES_V5_PREFIX, RULES_V6_PREFIX)):
+            while token.startswith((RULES_V2_PREFIX, RULES_V3_PREFIX, RULES_V4_PREFIX, RULES_V5_PREFIX, RULES_V6_PREFIX, RULES_V7_PREFIX)):
                 token = secrets.token_urlsafe(24)
         await conn.execute(
             "INSERT INTO mini_dot_sessions(token,user_id,seed,issued_at,expires_at) VALUES(?,?,?,?,?)",
@@ -168,8 +171,9 @@ def validate_moves(body, token, ticks):
         raise ValueError("Некорректные движения")
     previous = -1
     for move in moves:
-        if (not isinstance(move, list) or len(move) != 2 or type(move[0]) is not int
-                or type(move[1]) is not int or not previous < move[0] < ticks or not 13 <= move[1] <= 347):
+        if (not isinstance(move, list) or len(move) != (3 if ticket_rules(token) >= 7 else 2) or type(move[0]) is not int
+                or type(move[1]) is not int or not previous < move[0] < ticks or not 13 <= move[1] <= 347
+                or (len(move) == 3 and (type(move[2]) is not int or not 13 <= move[2] <= 487))):
             raise ValueError("Некорректные движения")
         previous = move[0]
     return moves
@@ -526,7 +530,7 @@ async def revive_handler(request):
 async def start_handler(request):
     body = await request.json() if request.can_read_body else {}
     requested = body.get("rules") if isinstance(body, dict) else None
-    rules = requested if type(requested) is int and requested in (2, 3, 4, 5, 6) else 1
+    rules = requested if type(requested) is int and requested in (2, 3, 4, 5, 6, 7) else 1
     return web.json_response(await issue(request.app["db"], request["actor"]["id"], rules=rules))
 
 

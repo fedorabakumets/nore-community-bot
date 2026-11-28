@@ -25,6 +25,39 @@ globalThis.NoraDotCore=(()=>{
     return {index,y:-ROW_HALF,center,gap,blocks,coinX:center+(rand()-.5)*(gap-48),kind:Math.floor(rand()*4),collected:false,passed:false};
   }
   const dodgeSpeed=(n,start)=>Math.min(207,175+Math.max(0,n-start)*1.7);
+  const CORRIDOR_START=400,CORRIDOR_STEP=170,CORRIDOR_GRID=5;
+  const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
+  const corridorSpeed=(n,start)=>lerp(105,148,clamp((n-start)/(FRACTURE_END-start),0,1));
+  function corridorBounds(z,seed,start){
+    const u=Math.max(0,z-CORRIDOR_START),p=clamp(u/((FRACTURE_END-start)*CORRIDOR_STEP),0,1);
+    const taper=smooth(u/450),phase=(seed>>>0)/4294967296*Math.PI*2;
+    const center=W/2+taper*(96*Math.sin(u*.009+phase)+25*Math.sin(u*.017+phase*2));
+    const width=lerp(W,lerp(112,62,smooth(p)),taper);
+    return {left:clamp(center-width/2,0,W),right:clamp(center+width/2,0,W)};
+  }
+  function corridorAt(z,seed,start){
+    const a=Math.floor(z/CORRIDOR_GRID)*CORRIDOR_GRID,b=a+CORRIDOR_GRID,q=(z-a)/CORRIDOR_GRID;
+    const l=corridorBounds(a,seed,start),r=corridorBounds(b,seed,start);
+    return {left:lerp(l.left,r.left,q),right:lerp(l.right,r.right,q)};
+  }
+  function corridorCollision(x,z,seed,start){
+    const at=corridorAt(z,seed,start);
+    if(x<at.left||x>at.right)return true;
+    const first=Math.floor((z-R)/CORRIDOR_GRID)*CORRIDOR_GRID;
+    for(let a=first;a<=z+R;a+=CORRIDOR_GRID){
+      const l=corridorBounds(a,seed,start),r=corridorBounds(a+CORRIDOR_GRID,seed,start);
+      for(const side of ["left","right"]){
+        const dx=r[side]-l[side],dz=CORRIDOR_GRID;
+        const q=clamp(((x-l[side])*dx+(z-a)*dz)/(dx*dx+dz*dz),0,1);
+        if((x-l[side]-q*dx)**2+(z-a-q*dz)**2<R*R)return true;
+      }
+    }
+    return false;
+  }
+  function corridorCoin(index,seed,start){
+    const z=CORRIDOR_START+(index-start)*CORRIDOR_STEP-75,b=corridorAt(z,seed,start);
+    return {z,x:(b.left+b.right)/2,kind:(seed^index)&3,index};
+  }
   const DRIFT=155;
   const softMode=n=>n>=45&&n<70;
   const gravityMode=n=>softMode(n)||n>=PARADOX_START;
@@ -215,6 +248,14 @@ globalThis.NoraDotCore=(()=>{
     let nextRow=0,spawnClock=0,claimed=new Set();
     function beginDodge(revive=false){
       r.gates.length=0;r.generated=r.passed;r.dodgeRows=[];r.dx=r.dpx=r.targetX=W/2;r.y=r.py=DODGE_Y;r.vy=0;
+      if(rules>=7){
+        r.corridorSeed=dodgeSeed;r.corridorOffset=r.previousCorridorOffset=revive&&r.passed>fractureStart?CORRIDOR_START+(r.passed-fractureStart)*CORRIDOR_STEP-(H-DODGE_Y):0;
+        const b=corridorAt(r.corridorOffset+H-DODGE_Y,dodgeSeed,fractureStart);
+        r.dx=r.dpx=r.targetX=(b.left+b.right)/2;r.targetY=r.y;
+        r.corridorGrace=revive?.65:0;r.corridorCoins=[];
+        for(let i=fractureStart+1;i<=FRACTURE_END;i++)if(!claimed.has(i)&&i>r.passed)r.corridorCoins.push(corridorCoin(i,dodgeSeed,fractureStart));
+        return;
+      }
       nextRow=r.passed+1;spawnClock=revive?-.7:0;
     }
     function finishDodge(){
@@ -224,7 +265,22 @@ globalThis.NoraDotCore=(()=>{
       startX=r.distance+X+R+flightSpeed(r.time,r.passed,fractureStart,rules)*1.8;
       witness={y:r.y,vy:r.vy,gravity:r.gravity,time:r.time,distance:r.distance};add();
     }
+    function stepCorridor(dt,emit){
+      r.time+=dt;r.dpx=r.dx;r.previousCorridorOffset=r.corridorOffset;
+      const dx=r.targetX-r.dx,dy=r.targetY-r.y,dist=Math.hypot(dx,dy),factor=dist?Math.min(1,DODGE_MOVE*dt/dist):0;
+      r.dx+=dx*factor;r.y+=dy*factor;
+      if(r.corridorGrace>0)r.corridorGrace=Math.max(0,r.corridorGrace-dt);
+      else r.corridorOffset+=corridorSpeed(r.passed,fractureStart)*dt;
+      const z=r.corridorOffset+H-r.y;
+      if(corridorCollision(r.dx,z,dodgeSeed,fractureStart)){r.dead=true;emit("crash");return;}
+      for(const coin of r.corridorCoins)if(!claimed.has(coin.index)&&Math.hypot(r.dx-coin.x,z-coin.z)<R+11){claimed.add(coin.index);coin.collected=true;r.cookies++;emit("cookie");}
+      while(r.passed<FRACTURE_END&&z>=CORRIDOR_START+(r.passed-fractureStart+1)*CORRIDOR_STEP){
+        r.passed++;r.generated=r.passed;emit("pass");
+        if(r.passed===FRACTURE_END){finishDodge();emit("stage");return;}
+      }
+    }
     function stepDodge(dt,emit){
+      if(rules>=7){stepCorridor(dt,emit);return;}
       r.time+=dt;r.dpx=r.dx;r.dx+=clamp(r.targetX-r.dx,-DODGE_MOVE*dt,DODGE_MOVE*dt);
       spawnClock+=dt;
       if(nextRow<=FRACTURE_END&&spawnClock>=0){const row=dodgeRow(dodgeSeed,nextRow++,fractureStart);row.collected=claimed.has(row.index);r.dodgeRows.push(row);spawnClock-=ROW_INTERVAL;}
@@ -241,7 +297,7 @@ globalThis.NoraDotCore=(()=>{
       r.dodgeRows=r.dodgeRows.filter(row=>row.y-ROW_HALF<H);
     }
     r.dodgeRows=[];r.dx=r.dpx=r.targetX=W/2;
-    r.move=x=>{if(!r.dead&&dodgeMode(r.passed,fractureStart,rules)&&Number.isInteger(x))r.targetX=clamp(x,R+3,W-R-3);};
+    r.move=(x,y)=>{if(!r.dead&&dodgeMode(r.passed,fractureStart,rules)&&Number.isInteger(x)){r.targetX=clamp(x,R+3,W-R-3);if(rules>=7&&Number.isInteger(y))r.targetY=clamp(y,R+3,H-R-3);}};
     if(dodgeMode(r.passed,fractureStart,rules))beginDodge();else add();
     r.flap=()=>{if(!r.dead){if(dodgeMode(r.passed,fractureStart,rules))return;if(phaseMode(r.passed,fractureStart,rules)){r.gravity=-(r.gravity||1);r.vy=r.gravity*DRIFT;}else if(fractureMode(r.passed,fractureStart))fractureFlip(r);else if(gravityMode(r.passed))flipGravity(r,r.passed);else r.vy=-254;}};
     r.step=(dt,emit=()=>{})=>{
@@ -298,7 +354,7 @@ globalThis.NoraDotCore=(()=>{
 
   function replay(seed,ticks,flaps,reviveTick=null,rules=1,moves=[]){
     if(!Array.isArray(moves)||moves.length>ticks||(rules<6&&moves.length))throw Error('invalid movement');
-    let lastMove=-1;for(const m of moves){if(!Array.isArray(m)||m.length!==2||!Number.isInteger(m[0])||m[0]<=lastMove||m[0]>=ticks||!Number.isInteger(m[1])||m[1]<R+3||m[1]>W-R-3)throw Error('invalid movement');lastMove=m[0];}
+    let lastMove=-1;for(const m of moves){if(!Array.isArray(m)||m.length!==(rules>=7?3:2)||!Number.isInteger(m[0])||m[0]<=lastMove||m[0]>=ticks||!Number.isInteger(m[1])||m[1]<R+3||m[1]>W-R-3||(rules>=7&&(!Number.isInteger(m[2])||m[2]<R+3||m[2]>H-R-3)))throw Error('invalid movement');lastMove=m[0];}
     if(reviveTick!==null&&(!Number.isInteger(reviveTick)||reviveTick<=0||reviveTick>=ticks))throw Error("invalid revive");
     if(!Number.isInteger(seed)||seed<0||seed>4294967295||!Number.isInteger(ticks)||ticks<1||ticks>432000||!Array.isArray(flaps)||flaps.length>ticks||flaps[0]!==0)throw Error("invalid flight");
     let previous=-1;for(const tick of flaps){if(!Number.isInteger(tick)||tick<=previous||tick>=ticks)throw Error("invalid input");previous=tick;}
@@ -306,12 +362,12 @@ globalThis.NoraDotCore=(()=>{
     for(let tick=0;tick<ticks;tick++){
       if(tick===reviveTick&&!r.revive())throw Error("revive without crash");
       if(r.dead)throw Error("flight already ended");
-      if(moves[mi]?.[0]===tick){if(!dodgeMode(r.passed,r.fractureStart,rules))throw Error('movement outside dodge');r.move(moves[mi++][1]);}
+      if(moves[mi]?.[0]===tick){if(!dodgeMode(r.passed,r.fractureStart,rules))throw Error('movement outside dodge');const move=moves[mi++];r.move(move[1],move[2]);}
       if(flaps[i]===tick){r.flap();i++;}
       r.step(STEP);
     }
     if(!r.dead||i!==flaps.length||mi!==moves.length)throw Error("flight not finished");
     return {cookies:r.cookies,passed:r.passed,ticks:r.ticks};
   }
-  return {W,H,X,R,PIPE,STEP,PARADOX_START,FRACTURE_END,fractureMode,phaseMode,dodgeMode,DODGE_Y,ROW_HALF,dodgeSpeed,flightSpeed,gravityMode,softMode,clamp,lerp,STAGES,stageAt,speedAt,typeNames,gateShape,crumbPosition,segments,witnessFor,createRun,seededRandom,replay};
+  return {W,H,X,R,PIPE,STEP,PARADOX_START,FRACTURE_END,fractureMode,phaseMode,dodgeMode,DODGE_Y,ROW_HALF,dodgeSpeed,corridorSpeed,corridorBounds,corridorAt,CORRIDOR_GRID,flightSpeed,gravityMode,softMode,clamp,lerp,STAGES,stageAt,speedAt,typeNames,gateShape,crumbPosition,segments,witnessFor,createRun,seededRandom,replay};
 })();
