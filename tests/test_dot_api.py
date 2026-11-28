@@ -264,3 +264,20 @@ async def test_dot_v4_replay_initial_flight():
 async def test_dot_v5_ticket_and_replay(tmp_path):
     assert dot_api.ticket_rules("DOTv5_" + "x" * 26) == 5
     assert await dot_api.replay(42, 166, [0], rules=5) == {"cookies": 0, "passed": 0, "ticks": 166}
+
+
+def test_dot_v6_move_validation():
+    token = "DOTv6_" + "x" * 26
+    assert dot_api.ticket_rules(token) == 6
+    assert dot_api.validate_moves({"moves": [[3, 180], [5, 200]]}, token, 10) == [[3, 180], [5, 200]]
+    for moves in ([[3, 12]], [[3, 348]], [[3, 180], [3, 190]], [[10, 180]]):
+        with pytest.raises(ValueError):
+            dot_api.validate_moves({"moves": moves}, token, 10)
+    assert dot_api.flight_hash([0], [[3, 180]]) != dot_api.flight_hash([0], [[3, 181]])
+
+
+@pytest.mark.asyncio
+async def test_dot_v6_replay_initial_flight():
+    assert await dot_api.replay(42, 166, [0], rules=6, moves=[]) == {"cookies": 0, "passed": 0, "ticks": 166}
+    with pytest.raises(ValueError):
+        await dot_api.replay(42, 166, [0], rules=6, moves=[[10, 180]])
