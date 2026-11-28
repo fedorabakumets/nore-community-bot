@@ -73,3 +73,59 @@
 .roomMeta > span::before { animation: none; }
 .drawer { background: #151518; }
 @media(max-width:600px) { .topbar { min-height: 45px; padding: 0 8px; } .tableStage { min-height: 320px; } .controls > button { min-width: 0; font-size: .82rem; } .controls { margin-bottom: 8px; } .reactions { margin-bottom: 5px; } .headerActions button:nth-child(2) { display: none; } }
+
+/* Release layout: reserve real space for the table and controls. */
+.room { min-height: max(500px, var(--poker-height)); height: auto; overflow: hidden; }
+.topbar { min-height: 50px; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; padding: 4px 12px; flex: none; }
+.topbar > button { min-height: 40px; white-space: nowrap; }
+.roomMeta { justify-content: center; min-width: 0; text-align: center; font-size: .72rem; }
+.roomMeta strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.headerActions { gap: 6px; }
+.headerActions .soundButton, .headerActions .settingsButton { display: grid !important; place-items: center; width: 40px; height: 40px; padding: 0; font-size: 1.1rem; color: #f6f5f7; }
+.headerActions .settingsButton::after { content: none; }
+.tableStage { flex: 1 0 360px; min-height: 360px; }
+.controls { flex: none; margin: 0 auto 8px; width: min(calc(100% - 20px), 900px); }
+.reactions { flex: none; justify-content: center; margin-bottom: 6px; }
+.reactions button { width: 36px; height: 32px; }
+.waitingControls { flex-wrap: wrap; padding: 8px; gap: 8px; }
+.waitingControls button { padding: 0 12px; min-height: 40px; }
+.drawer { display: flex; flex-direction: column; width: min(400px, 100%); max-width: 100%; padding: 16px; overflow: hidden; }
+.drawerHeader { flex: none; padding: 0 0 12px; }
+.drawerHeader button { min-width: 44px; min-height: 44px; border-radius: 12px; background: #ffffff0b; color: #eee; }
+.tabs { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); padding: 4px; gap: 4px; border: 0; border-radius: 13px; background: #0e0e11; }
+.tabs button { min-height: 38px; border: 0; border-radius: 9px; background: transparent; color: #aaaab2; font-size: .8rem; cursor: pointer; }
+.tabs button[aria-pressed="true"] { background: #28282e; color: #fff; font-weight: 650; }
+.drawerBody { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 12px 0 max(12px, env(safe-area-inset-bottom)); }
+.settingsList { display: grid; gap: 7px; }
+.settingsList > button { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 50px; margin: 0; padding: 10px 14px; border: 1px solid #ffffff10; border-radius: 13px; background: #202024; color: #f3f3f5; text-align: left; font-size: .85rem; cursor: pointer; }
+.settingsList > button:disabled { opacity: .45; cursor: not-allowed; }
+.settingsList .leaveButton { color: #ff6878; }
+.settingHint { color: var(--muted); font-size: .75rem; padding: 0 8px; }
+.switch { position: relative; flex: none; width: 40px; height: 24px; border-radius: 99px; background: #45454b; transition: background .18s ease; }
+.switch::after { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: white; transition: transform .18s var(--ease-out); }
+.switch[data-on="true"] { background: #d93649; }
+.switch[data-on="true"]::after { transform: translateX(16px); }
+.chatPanel { display: grid; gap: 10px; }
+.feed, .history, .roster { max-height: none; overflow: visible; }
+.history, .roster { margin-top: 8px; }
+.seatActions { flex-wrap: wrap; }
+.seatActions button { min-height: 38px; padding: 6px 10px; border: 1px solid #ffffff18; border-radius: 10px; background: #202024; color: #e9e9eb; font-size: .75rem; }
+.drawer form input { font-size: 16px; }
+@media (max-width: 600px) {
+  .room { min-height: max(500px, var(--poker-height)); }
+  .topbar { padding: 4px 8px; gap: 5px; }
+  .headerActions .soundButton, .headerActions .settingsButton { width: 38px; height: 38px; }
+  .roomMeta { flex-wrap: wrap; gap: 2px; }
+  .roomMeta button { font-size: .7rem; }
+  .tableStage { flex-basis: 335px; min-height: 335px; }
+  .controls { min-height: 0; margin-bottom: 8px; width: calc(100% - 16px); }
+  .controls > button { min-height: 44px; }
+  .raise { grid-template-columns: 58px minmax(0,1fr); gap: 4px 8px; padding: 6px 8px 8px; }
+  .presets { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(48px, 1fr)); gap: 4px; }
+  .presets button { min-height: 34px; font-size: .68rem; padding: 0 3px; }
+  .presets .raiseButton { margin: 0; padding: 0 4px; }
+  .waitingControls { padding: 8px; gap: 6px; }
+  .waitingControls button { font-size: .72rem; min-height: 40px; }
+  .drawer { width: 100%; top: auto; height: min(540px, 100%); border: 1px solid #ffffff18; border-radius: 22px 22px 0 0; transform: translateY(102%); box-shadow: 0 -15px 50px #0008; }
+  .drawerOpen { transform: translateY(0); }
+}
