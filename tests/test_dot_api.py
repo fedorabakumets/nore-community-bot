@@ -253,3 +253,8 @@ async def test_fairness_release_reset_and_gift(tmp_path):
 def test_dot_v4_ticket_prefix():
     assert dot_api.ticket_rules("DOTv4_" + "x" * 26) == 4
     assert dot_api.ticket_rules("DOTv3_" + "x" * 26) == 3
+
+
+@pytest.mark.asyncio
+async def test_dot_v4_replay_initial_flight():
+    assert await dot_api.replay(42, 166, [0], rules=4) == {"cookies": 0, "passed": 0, "ticks": 166}

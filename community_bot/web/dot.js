@@ -123,7 +123,7 @@ window.NoraDot = (() => {
     const p=document.createElement("button");p.type="button";p.textContent="Ⅱ";p.setAttribute("aria-label",NoraI18n.t("Пауза"));p.addEventListener("click",pause,{signal:abort.signal});
     fractureHud.append(scoreText,p);canvas.parentElement.append(fractureHud);
     practiceSelect=document.createElement("select");practiceSelect.className="dot-practice-select";practiceSelect.setAttribute("aria-label","Выбор уровня DOT");
-    for(const [n,name] of [[0,"Рейтинговый полёт"],[10,"PULSE"],[25,"SHIFT"],[45,"PRESSURE"],[70,"CHAOS"],[100,"FRACTURE"],[130,"PARADOX"]]){const o=document.createElement("option");o.value=String(n);o.textContent=n?"Тренировка · "+name:name;practiceSelect.append(o);}
+    for(const [n,name] of [[0,"Рейтинговый полёт"],[-1,"FLOW"],[10,"PULSE"],[25,"SHIFT"],[45,"PRESSURE"],[70,"CHAOS"],[100,"FRACTURE"],[120,"VOID"],[130,"PARADOX"]]){const o=document.createElement("option");o.value=String(n);o.textContent=n?"Тренировка · "+name:name;practiceSelect.append(o);}
     practiceSelect.addEventListener("click",e=>e.stopPropagation(),{signal:abort.signal});practiceSelect.addEventListener("change",()=>{practiceLevel=Number(practiceSelect.value);},{signal:abort.signal});
     overlay.querySelector(".dot-overlay-card").insertBefore(practiceSelect,button);
   }
@@ -358,7 +358,7 @@ window.NoraDot = (() => {
     title.textContent=mode==="over"?NoraI18n.t("Полёт завершён"):mode==="paused"?NoraI18n.t("Пауза"):"DOT";
     detail.innerHTML=mode==="over"?CRUMB+" "+run.cookies+"  ·  "+run.passed+NoraI18n.t(" пройдено"):mode==="paused"?NoraI18n.t("Продолжи, когда будешь готов"):NoraI18n.t("Касайся экрана, чтобы взлететь");
     button.textContent=mode==="over"?NoraI18n.t("Ещё раз"):mode==="paused"?NoraI18n.t("Продолжить"):NoraI18n.t("Играть");
-    overlay.querySelector(".dot-shop-open").hidden=mode!=="ready";if(practiceSelect)practiceSelect.hidden=mode!=="ready";
+    overlay.querySelector(".dot-shop-open").hidden=mode!=="ready";if(practiceSelect){practiceSelect.hidden=mode!=="ready"&&mode!=="over";if(mode==="over")results.insertBefore(practiceSelect,restart);else overlay.querySelector(".dot-overlay-card").insertBefore(practiceSelect,button);}
     overlay.querySelector(".dot-start").hidden=mode==="revive";
     overlay.querySelector(".dot-revive-actions").hidden=mode!=="revive";
     if(mode==="revive"){title.textContent=NoraI18n.t("Вторая жизнь");detail.textContent=NoraI18n.t("Продолжить этот полёт? В запасе: ")+Number(shopState?.lives||0);}
@@ -673,10 +673,10 @@ window.NoraDot = (() => {
     const up=run.gravity<0,color=up?[102,224,239]:[187,148,255],edge=up?0:H;
     const g=ctx.createLinearGradient(0,edge,0,edge+(up?90:-90));
     g.addColorStop(0,rgb(...color,.23));g.addColorStop(1,rgb(...color,0));
-    ctx.fillStyle=g;ctx.fillRect(0,up?0:H-90,W,90);
-    line(0,up?2:H-2,W,up?2:H-2,rgb(...color,.82),1.8);
+    ctx.fillStyle=g;ctx.fillRect(viewLeft,up?0:H-90,viewRight-viewLeft,90);
+    line(viewLeft,up?2:H-2,viewRight,up?2:H-2,rgb(...color,.82),1.8);
     const cy=up?25:H-25,dir=up?-1:1;
-    for(let x=24;x<W;x+=52){
+    for(let x=viewLeft+24;x<viewRight;x+=52){
       line(x-4,cy-dir*3,x,cy+dir*3,rgb(...color,.55),1.1);
       line(x+4,cy-dir*3,x,cy+dir*3,rgb(...color,.55),1.1);
     }
@@ -684,10 +684,10 @@ window.NoraDot = (() => {
       const y=up?H*gravityPulse:H*(1-gravityPulse);
       const wave=ctx.createLinearGradient(0,y-24,0,y+24);
       wave.addColorStop(0,rgb(...color,0));wave.addColorStop(.5,rgb(...color,.14*gravityPulse));wave.addColorStop(1,rgb(...color,0));
-      ctx.fillStyle=wave;ctx.fillRect(0,y-24,W,48);
+      ctx.fillStyle=wave;ctx.fillRect(viewLeft,y-24,viewRight-viewLeft,48);
     }
     ctx.save();ctx.font="600 10px system-ui";ctx.textAlign="center";
-    ctx.fillStyle=rgb(...color,.95);ctx.fillText((up?"↑  ":"↓  ")+(softMode(run.passed)?"SOFT GRAVITY":"GRAVITY"),W/2,up?45:H-39);ctx.restore();
+    ctx.fillStyle=rgb(...color,.95);ctx.fillText((up?"↑  ":"↓  ")+(fractureActive()&&run.rules>=4?"RICOCHET":softMode(run.passed)?"SOFT GRAVITY":"GRAVITY"),(viewLeft+viewRight)/2,up?45:H-39);ctx.restore();
   }
   let heartParticleSprite=null;
   function heartParticleTexture(){
@@ -778,8 +778,8 @@ window.NoraDot = (() => {
     for(const l of labels){ctx.font="600 13px system-ui";ctx.fillStyle=rgb(255,218,158,l.life/l.max);ctx.fillText("+1",l.x,l.y);}
     ctx.restore();
     if(!root.hasAttribute("data-dot-fracture")){ctx.drawImage(fieldEdges(),0,0,W,H);line(0,1,W,1,"#ffffff19");line(0,H-1,W,H-1,"#ffffff19");}drawGravity();
-    if(impact>.01&&!reduced){ctx.fillStyle=rgb(255,35,71,impact*.10);ctx.fillRect(0,0,W,H);}
-    if(nearFlash>.01&&!reduced){ctx.strokeStyle=rgb(255,133,163,nearFlash*.30);ctx.lineWidth=2;ctx.strokeRect(1,1,W-2,H-2); }
+    if(impact>.01&&!reduced){ctx.fillStyle=rgb(255,35,71,impact*.10);ctx.fillRect(viewLeft,0,viewRight-viewLeft,H);}
+    if(nearFlash>.01&&!reduced){ctx.strokeStyle=rgb(255,133,163,nearFlash*.30);ctx.lineWidth=2;ctx.strokeRect(viewLeft+1,1,viewRight-viewLeft-2,H-2); }
     if(moving||mode==="ready"){
       const v=mode==="ready"?1:currentSpeed()/125,shown=v.toFixed(1)+"×",pace=Math.round(clamp((v-1)/1.92,0,1)*100);
       if(shown!==lastSpeed){paceNode.textContent=shown;lastSpeed=shown;}

@@ -128,11 +128,11 @@ globalThis.NoraDotCore=(()=>{
   }
   function createRun(random=Math.random,rules=2,practice=0){
     const fractureStart=rules>=4?(practice===100?100:100+Math.floor(random()*4)):Infinity;
-    const initial=rules>=4&&[10,25,45,70,100,130].includes(practice)?practice:0;
+    const initial=rules>=4&&[10,25,45,70,100,120,130].includes(practice)?practice:0;
     const r={y:H*.48,py:H*.48,vy:0,time:0,previousTime:0,distance:0,previousDistance:0,cookies:0,passed:0,gates:[],rules,dead:false,stage:0,ticks:0,generated:0,verified:0,fallbacks:0};
     r.fractureStart=fractureStart;r.passed=r.generated=initial;r.stage=stageAt(initial);
-    if(initial){stageHandoff(r,initial,fractureStart);r.vy=0;}
-    let witness={y:r.y,vy:initial?0:-254,gravity:r.gravity,time:0,distance:0},previous=null,startX=W-30,carryCrumb=false;
+    if(initial){stageHandoff(r,initial,fractureStart);r.vy=0;r.time=r.previousTime=initial*1.35;}
+    let witness={y:r.y,vy:initial?0:-254,gravity:r.gravity,time:r.time,distance:0},previous=null,startX=W-30,carryCrumb=false;
     function typeFor(index,stage){
       const since=index-1-STAGES[stage].start;
       if(stage===0)return "static";
