@@ -619,6 +619,8 @@ function telegramStartParam() {
 function botReplyRoute() {
   if (history.state?.noraView) return null;
   const param = telegramStartParam();
+  const incognito = /^nora_inc_([A-Za-z0-9_-]{24})$/.exec(param);
+  if (incognito) return {view: 'community', incognitoToken: incognito[1]};
   const poker = /^nora_poker_([A-HJ-NP-Z2-9]{8})$/.exec(param);
   if (poker) return {view: 'poker', pokerCode: poker[1]};
   const quick = /^nora_q_(durak|barricade)_([a-f0-9]{16})$/.exec(param);
@@ -778,6 +780,10 @@ async function openApp(result) {
   if (tab === 'shop' && linked?.sku) {
     if (data.products.some(product => product.sku === linked.sku)) void product(linked.sku);
     else toast(NoraI18n.t("Товар больше недоступен"));
+  }
+  if (linked?.incognitoToken && !blockedLink) {
+    window.NoraIntro?.finish(true);
+    window.NoraIncognito?.open(linked.incognitoToken);
   }
   openLobbyFromLink();
   openPersonFromLink();
