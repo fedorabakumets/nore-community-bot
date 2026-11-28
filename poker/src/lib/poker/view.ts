@@ -23,6 +23,7 @@ export interface PublicPlayer {
 }
 
 export interface RoomSnapshot {
+  practice?: boolean;
   code: string;
   version: number;
   viewerId: string | null;

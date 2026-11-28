@@ -32,11 +32,11 @@ async def wallet(tmp_path, monkeypatch):
         await engine.close()
 
 
-async def call(wallet, uid, kind, code=None, body=None):
+async def call(wallet, uid, kind, code=None, body=None, *, is_admin=False):
     db, engine = wallet
     async with db.connect() as conn:
         await conn.execute("BEGIN IMMEDIATE")
-        result, status = await poker.wallet_action(conn, engine, uid, kind, code, body or {}, {"first_name": str(uid)})
+        result, status = await poker.wallet_action(conn, engine, uid, kind, code, body or {}, {"first_name": str(uid)}, is_admin=is_admin)
         await conn.commit()
     return result, status
 
@@ -125,3 +125,32 @@ async def test_unfunded_entry_and_engine_failure(wallet):
     assert status == 503
     assert await balance(wallet, 1) == 100
     assert (await call(wallet, 1, "me"))[0]["code"] is None
+
+
+async def test_admin_practice_isolated_from_wallet(wallet):
+    denied, status = await call(wallet, 1, "create", body={"buyIn": 100, "practice": True})
+    assert status == 403
+    created, status = await call(wallet, 1, "create", body={"buyIn": 100, "practice": True}, is_admin=True)
+    assert status == 200
+    view = created["snapshot"]
+    assert view["practice"] is True
+    code = view["code"]
+    assert await balance(wallet, 1) == 100
+    for kind in ("state", "join"):
+        assert (await call(wallet, 2, kind, code, is_admin=True))[1] == 403
+    async def act(view, action, admin=True):
+        return await call(wallet, 1, "command", code, {"commandId": secrets.token_hex(16), "expectedVersion": view["version"], "command": action}, is_admin=admin)
+    assert (await act(view, {"type": "addBot", "style": "balanced"}, False))[1] == 403
+    result, status = await act(view, {"type": "addBot", "style": "balanced"})
+    assert status == 200
+    view = result["snapshot"]
+    assert sum(p["isBot"] for p in view["players"]) == 1
+    result, status = await act(view, {"type": "start"})
+    assert status == 200
+    assert (await call(wallet, 1, "leave", code))[0]["returned"] == 0
+    assert await balance(wallet, 1) == 100
+    normal, status = await call(wallet, 1, "create", body={"buyIn": 20}, is_admin=True)
+    assert status == 200
+    view = normal["snapshot"]
+    assert (await call(wallet, 1, "command", view["code"], {"commandId": secrets.token_hex(16), "expectedVersion": view["version"], "command": {"type": "addBot", "style": "balanced"}}, is_admin=True))[1] == 400
+    assert await balance(wallet, 1) == 80
