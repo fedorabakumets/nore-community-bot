@@ -10,7 +10,7 @@ window.NoraDot = (() => {
   let reduced=false,scaleX=1,scaleY=1,paceNode,meterNode,pauseButton,lastPace=-1,lastSpeed="",renderAt=0,bank=0,cameraY=0,noiseBuffer=null,nearFlash=0,nearIds=new Set(),stageNode,stageBanner,stageTitle,stageDescription,stageTimer=0,theme=STAGES[0].color.slice();
   // Render resolution is independent of the deterministic 120 Hz physics.
   let renderDpr=2,slowFrames=0,frameAverage=0;
-  let dodgeHapticSample=0,dodgeHapticLast=-Infinity;
+  let dodgeHapticSample=0,dodgeHapticLast=-Infinity,dodgeHapticDanger=0,dodgeHapticBeat=0;
   let dodgeTrail=[],dodgeTrailClock=0,dodgeLight=0,dodgeLightTarget=0,dodgeLightSample=0;
   // Rules v4 shares the FRACTURE physics with the server replay; older tickets retain v1–v3 behavior.
   const FRACTURE_END=120,FRACTURE_COLOR=[196,222,255];
@@ -578,7 +578,7 @@ window.NoraDot = (() => {
     }
     return clamp(1-(distance-R)/36,0,1);
   }
-  function resetDodgeHaptics(){dodgeHapticSample=0;dodgeHapticLast=-Infinity;}
+  function resetDodgeHaptics(){dodgeHapticSample=0;dodgeHapticLast=-Infinity;dodgeHapticDanger=0;dodgeHapticBeat=0;}
   function dodgeHaptics(now){
     if(mode!=="play"||fracture||!dodgeActive()){resetDodgeHaptics();return;}
     const tg=window.Telegram?.WebApp,platform=tg?.platform;
@@ -586,16 +586,23 @@ window.NoraDot = (() => {
     if(!mobile&&!navigator.maxTouchPoints)return;
     const native=mobile&&typeof tg?.HapticFeedback?.impactOccurred==="function";
     if(!native&&typeof navigator.vibrate!=="function")return;
-    if(now<dodgeHapticSample)return;
-    dodgeHapticSample=now+45;
-    const danger=dodgeClearance();
-    if(danger<=0)return;
-    if(now-dodgeHapticLast<lerp(390,115,danger))return;
+    // Grainy Taptic feedback: keep the individual impacts soft and make
+    // proximity feel stronger through density, not repeated heavy impacts.
+    if(now>=dodgeHapticSample){
+      dodgeHapticSample=now+35;
+      dodgeHapticDanger=dodgeClearance();
+    }
+    const danger=dodgeHapticDanger;
+    if(danger<=0){dodgeHapticBeat=0;return;}
+    const density=Math.sqrt(danger);
+    const interval=lerp(225,55,density);
+    if(now-dodgeHapticLast<interval)return;
     dodgeHapticLast=now;
-    const style=danger<.36?"light":danger<.72?"medium":"heavy";
+    const beat=dodgeHapticBeat++;
+    const style=danger>.86&&beat%5===4?"medium":danger>.42&&beat%3!==0?"light":"soft";
     try{
       if(native)tg.HapticFeedback.impactOccurred(style);
-      else navigator.vibrate(Math.round(lerp(9,32,danger)));
+      else navigator.vibrate(Math.round(lerp(5,13,density)));
     }catch{}
   }
   function pause(){
