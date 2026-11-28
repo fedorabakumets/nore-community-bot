@@ -46,7 +46,7 @@ function noise(ctx: AudioContext, start: number, duration: number, volume: numbe
 
 export function playSound(kind: "card" | "chip" | "turn" | "win"): void {
   const ctx = audio();
-  if (!ctx) return;
+  if (!ctx || ctx.state !== "running") return;
   const now = ctx.currentTime;
 
   if (kind === "card") {
