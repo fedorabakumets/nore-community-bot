@@ -55,11 +55,13 @@ export function mount(host: HTMLElement, options: PokerOptions) {
   };
   container.addEventListener("pointerdown", unlockSound, { capture: true });
   container.addEventListener("keydown", unlockSound, { capture: true });
+  container.addEventListener("click", unlockSound, { capture: true });
   shadow.append(stylesheet, container);
   return () => {
     stylesheet.onload = stylesheet.onerror = null;
     container.removeEventListener("pointerdown", unlockSound, true);
     container.removeEventListener("keydown", unlockSound, true);
+    container.removeEventListener("click", unlockSound, true);
     root.unmount();
     shadow.replaceChildren();
   };
