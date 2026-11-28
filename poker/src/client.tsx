@@ -7,7 +7,7 @@ import type { RoomSnapshot } from "./lib/poker/view";
 import "./globals.css";
 import { unlockSound } from "./lib/client/sound";
 
-type PokerResponse = { canPractice?: boolean; snapshot?: RoomSnapshot | null; joinable?: boolean; url?: string; buyIn?: number; balance?: number; code?: string | null; left?: boolean; returned?: number };
+type PokerResponse = { snapshot?: RoomSnapshot | null; joinable?: boolean; url?: string; invited?: boolean; buyIn?: number; balance?: number; code?: string | null; left?: boolean; returned?: number };
 export type PokerApi = (path: string, body?: object, signal?: AbortSignal) => Promise<PokerResponse>;
 export interface PokerOptions {
   api: PokerApi;
@@ -41,9 +41,10 @@ export function mount(host: HTMLElement, options: PokerOptions) {
   const shadow = host.attachShadow({ mode: "open" });
   const stylesheet = document.createElement("link");
   stylesheet.rel = "stylesheet";
-  stylesheet.href = "/poker-assets/table.css?v=nora-poker-polish-2";
+  stylesheet.href = "/poker-assets/table.css?v=poker-public-1";
   const container = document.createElement("div");
   container.hidden = true;
+  container.className = "poker-viewport";
   const root = createRoot(container);
   stylesheet.onload = () => {
     container.hidden = false;
