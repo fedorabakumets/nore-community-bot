@@ -10,6 +10,7 @@ window.NoraDot = (() => {
   let reduced=false,scaleX=1,scaleY=1,paceNode,meterNode,pauseButton,lastPace=-1,lastSpeed="",renderAt=0,bank=0,cameraY=0,noiseBuffer=null,nearFlash=0,nearIds=new Set(),stageNode,stageBanner,stageTitle,stageDescription,stageTimer=0,theme=STAGES[0].color.slice();
   // Render resolution is independent of the deterministic 120 Hz physics.
   let renderDpr=2,slowFrames=0,frameAverage=0;
+  let dodgeHapticSample=0,dodgeHapticLast=-Infinity;
   // Rules v4 shares the FRACTURE physics with the server replay; older tickets retain v1–v3 behavior.
   const FRACTURE_END=120,FRACTURE_COLOR=[196,222,255];
   let fracture=null,fractureStart=100,fractureDone=false,fractureHud=null,fractureStyle=null,viewLeft=0,viewRight=W,practiceLevel=0,practiceSelect=null;
@@ -341,7 +342,7 @@ window.NoraDot = (() => {
     if(muted)stopHouse();else wakeAudio();
   }
   function reset(ticket=null,practice=0){
-    stopHouse(true);flightId++;flightTicket=ticket;flaps=[];moves=[];pendingMove=null;dragId=null;reviveTick=null;reviveBusy=false;resultRequest=null;initialStartPending=false;clearTimeout(connectTimer);connectTimer=0;
+    resetDodgeHaptics();stopHouse(true);flightId++;flightTicket=ticket;flaps=[];moves=[];pendingMove=null;dragId=null;reviveTick=null;reviveBusy=false;resultRequest=null;initialStartPending=false;clearTimeout(connectTimer);connectTimer=0;
     fracture=null;fractureDone=false;fractureLayout(false);fractureStart=100+(ticket?((ticket.seed>>>0)%4):Math.floor(Math.random()*4));
     run=createRun(ticket?seededRandom(ticket.seed):Math.random,ticket?(ticket.rules||1):7,practice);if(run.rules>=4)fractureStart=run.fractureStart;particles=[];trail=[];rings=[];labels=[];crashTime=impact=stretch=coinPulse=shake=trailClock=0;
     zoom=1;bank=cameraY=nearFlash=gravityPulse=0;nearIds.clear();lastPace=-1;lastSpeed="";acc=0;last=0;mode="ready";stageTimer=0;theme=STAGES[0].color.slice();updateStage(false);updateHud();showOverlay();
@@ -547,7 +548,56 @@ window.NoraDot = (() => {
     }
     sfx(kind);haptic(kind);
   }
+  // Local feedback only: sample the same wall segments used by the replay physics.
+  function dodgeClearance(){
+    const x=run.dx,y=run.y;
+    if(corridorActive()){
+      const z=run.corridorOffset+H-y,seed=run.corridorSeed,start=run.fractureStart;
+      const at=corridorAt(z,seed,start);
+      const range=clamp(((at.right-at.left)/2-R)*.75,12,36),reach=range+R;
+      let distance=reach;
+      for(let a=Math.floor((z-reach)/CORRIDOR_GRID)*CORRIDOR_GRID;a<=z+reach;a+=CORRIDOR_GRID){
+        const l=corridorBounds(a,seed,start),r=corridorBounds(a+CORRIDOR_GRID,seed,start);
+        for(const side of ["left","right"]){
+          const dx=r[side]-l[side],dz=CORRIDOR_GRID;
+          const q=clamp(((x-l[side])*dx+(z-a)*dz)/(dx*dx+dz*dz),0,1);
+          distance=Math.min(distance,Math.hypot(x-l[side]-q*dx,z-a-q*dz));
+        }
+      }
+      return clamp(1-(distance-R)/range,0,1);
+    }
+    let distance=R+36;
+    for(const row of run.dodgeRows){
+      if(Math.abs(row.y-DODGE_Y)>ROW_HALF+distance)continue;
+      for(const b of row.blocks){
+        if(b.w<=0)continue;
+        distance=Math.min(distance,Math.hypot(x-clamp(x,b.x,b.x+b.w),DODGE_Y-clamp(DODGE_Y,row.y-ROW_HALF,row.y+ROW_HALF)));
+      }
+    }
+    return clamp(1-(distance-R)/36,0,1);
+  }
+  function resetDodgeHaptics(){dodgeHapticSample=0;dodgeHapticLast=-Infinity;}
+  function dodgeHaptics(now){
+    if(mode!=="play"||fracture||!dodgeActive()){resetDodgeHaptics();return;}
+    const tg=window.Telegram?.WebApp,platform=tg?.platform;
+    const mobile=platform==="ios"||platform==="android"||platform==="android_x";
+    if(!mobile&&!navigator.maxTouchPoints)return;
+    const native=mobile&&typeof tg?.HapticFeedback?.impactOccurred==="function";
+    if(!native&&typeof navigator.vibrate!=="function")return;
+    if(now<dodgeHapticSample)return;
+    dodgeHapticSample=now+45;
+    const danger=dodgeClearance();
+    if(danger<=0)return;
+    if(now-dodgeHapticLast<lerp(390,115,danger))return;
+    dodgeHapticLast=now;
+    const style=danger<.36?"light":danger<.72?"medium":"heavy";
+    try{
+      if(native)tg.HapticFeedback.impactOccurred(style);
+      else navigator.vibrate(Math.round(lerp(9,32,danger)));
+    }catch{}
+  }
   function pause(){
+    resetDodgeHaptics();
     pendingMove=null;dragId=null;
     if(mode==="play"){stopHouse();mode="paused";showOverlay();}
     last=0;acc=0;
@@ -878,7 +928,7 @@ window.NoraDot = (() => {
       if(fracture){acc=0;fractureAdvance(dt);}
       else{acc+=dt;while(acc>=STEP&&mode==="play"&&!fracture){acc-=STEP;simulate(STEP);}}
     }else acc=0;
-    pumpHouse();visual(dt);
+    dodgeHaptics(now);pumpHouse();visual(dt);
     if(mode==="play"||mode==="crash"||now-renderAt>=1000/30){draw(clamp(acc/STEP,0,1));renderAt=now;}
     raf=requestAnimationFrame(tick);
   }
@@ -922,7 +972,7 @@ window.NoraDot = (() => {
     closeIntro(false);closeShop();shopPanel=shopBody=shopBalance=shopStatus=null;shopState=null;viewId++;flightId++;clearTimeout(connectTimer);connectTimer=0;initialStartPending=false;queuedTicket=null;ticketRequest=null;cancelAnimationFrame(raf);raf=0;abort?.abort();abort=null;observer?.disconnect();observer=null;
     stopHouse(true);if(audio){const old=audio;audio=null;master=null;noiseBuffer=null;try{void old.close().catch(()=>{});}catch{}}
     fracture=null;fractureLayout(false);fractureHud?.remove();fractureStyle?.remove();fractureHud=fractureStyle=practiceSelect=null;
-    root=canvas=ctx=null;last=acc=0;particles=[];rings=[];labels=[];trail=[];
+    resetDodgeHaptics();root=canvas=ctx=null;last=acc=0;particles=[];rings=[];labels=[];trail=[];
   }
   return {screen,mount,unmount,createRun,stepSeconds:STEP,speedAt,stageAt,gateShape,segments,witnessFor};
 })();
