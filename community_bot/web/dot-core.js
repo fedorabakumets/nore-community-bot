@@ -118,6 +118,7 @@ globalThis.NoraDotCore=(()=>{
     if(rules>=5&&start!==Infinity){
       if(n>=start-5&&n<start)return lerp(base,Math.min(base,195),clamp((n-(start-5))/5,0,1));
       if(n>=start&&n<FRACTURE_END)return Math.min(base,lerp(195,220,clamp((n-start)/5,0,1)),lerp(220,185,clamp((n-(FRACTURE_END-4))/4,0,1)));
+      if(rules>=9&&n>=FRACTURE_END&&n<PARADOX_START)return lerp(Math.min(base,185),base,clamp((n-FRACTURE_END)/2,0,1));
       if(n>=FRACTURE_END&&n<PARADOX_START)return Math.min(base,lerp(185,250,clamp((n-FRACTURE_END)/8,0,1)),lerp(250,225,clamp((n-(PARADOX_START-3))/3,0,1)));
       if(n>=PARADOX_START)return Math.min(base,lerp(225,365,clamp((n-PARADOX_START)/24,0,1)));
     }
@@ -229,7 +230,8 @@ globalThis.NoraDotCore=(()=>{
         const direction=random()<.5?-1:1;
         const center=clamp(attempt>=9?witness.y:priorCenter+(kind==="zigzag"?direction*(shift*.55+random()*shift*.45):(random()-.5)*shift*2),margin,H-margin);
         const interval=Math.max(170,spacingSpeed*(stage===3?(index===46?2.1:1.40):stage===4&&index===71?1.65:stage===6?(index===PARADOX_START+1?2.1:index<=PARADOX_START+4?1.55:1.30):fractured?(rules>=5?1.45:1.20):rules>=5&&index-1>=FRACTURE_END&&index-1<FRACTURE_END+4?1.55:stage>=4?1.02:1.16))+(previous?Math.max(0,previous.width-46):0)+(easy?55:0)+(attempt>=9?50:0);
-        const x=previous?previous.x+interval:startX;
+        const paradoxEntry=rules>=9&&index===PARADOX_START+1;
+        const x=previous?previous.x+(paradoxEntry?Math.max(interval,previous.width+baseSpeed*2.8+2*R):interval):startX+(paradoxEntry?baseSpeed*1.2:0);
         const g={index,stage,type:kind,x,width,center,gap,amp,squeeze,second,rate:.85+stage*.14,phase:random()*Math.PI*2,collected:false,passed:false};
         const path=witnessFor(witness,g,index-1,fractureStart,rules);
         if(path){accepted=g;nextWitness=path;break;}
@@ -238,7 +240,7 @@ globalThis.NoraDotCore=(()=>{
         // Emergency corridor: generous enough for a bounded feedback pilot to re-center.
         // Still verified using the same physical model before being placed.
         for(const center of [H/2,clamp(witness.y,145,H-145),priorCenter]){
-          const g={index,stage,type:"static",x:previous?previous.x+Math.max(320,baseSpeed*1.7)+previous.width:startX+90,width:46,center:clamp(center,145,H-145),gap:240,amp:0,squeeze:0,second:0,rate:0,phase:0,collected:false,passed:false};
+          const g={index,stage,type:"static",x:previous?previous.x+Math.max(320,baseSpeed*(rules>=9&&index===PARADOX_START+1?2.8:1.7))+previous.width+(rules>=9&&index===PARADOX_START+1?2*R:0):startX+90+(rules>=9&&index===PARADOX_START+1?baseSpeed*1.2:0),width:46,center:clamp(center,145,H-145),gap:240,amp:0,squeeze:0,second:0,rate:0,phase:0,collected:false,passed:false};
           const path=witnessFor(witness,g,index-1,fractureStart,rules);if(path){accepted=g;nextWitness=path;r.fallbacks++;break;}
         }
       }
