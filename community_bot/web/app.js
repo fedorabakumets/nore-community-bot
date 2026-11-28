@@ -319,6 +319,13 @@ function navIcon(id){if(id==='interactive')return window.NoraInteractive?.icon('
 const navTabShapes={home:'<path d="M10 27.5 32 9l22 18.5V52a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4Z"/><path d="M26 56V37a6 6 0 0 1 12 0v19"/>',shop:'<rect x="11" y="24" width="42" height="33" rx="6"/><path d="M22 26v-7a10 10 0 0 1 20 0v7"/>',community:'<circle cx="32" cy="32" r="17"/><path d="M13.2 37.2C3 43.4 4.5 48 10.8 48.3c7.7.4 22.5-5.7 33.4-12.2C54.7 29.9 60 24.4 57 20.9c-2.4-2.8-8-1.9-14.7.7"/>',events:'<rect x="12" y="17" width="40" height="39" rx="6"/><path d="M22 10v14M42 10v14M12 29h40"/><circle cx="23" cy="40" r="2.5" fill="currentColor" stroke="none"/>'};
 function navTabIcon(id){return navTabShapes[id]?`<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${navTabShapes[id]}</svg>`:navIcon(id)}
 let pokerModule, pokerHost, unmountPoker, pokerCode;
+const pokerViewportStyle = document.createElement('style');
+pokerViewportStyle.textContent = `
+html:has(#app[data-screen="poker"]),body:has(#app[data-screen="poker"]){height:100%;overflow:hidden!important;overscroll-behavior:none}
+#app[data-screen="poker"],body.nora-mini-player-active #app[data-screen="poker"]{position:fixed!important;inset:0;height:100dvh;min-height:0!important;max-height:100dvh;overflow:hidden!important;box-sizing:border-box;background:#09090b}
+#app[data-screen="poker"] #poker-root{height:100%;min-height:0;overflow:hidden;overscroll-behavior:none}
+`;
+document.head.append(pokerViewportStyle);
 function mountPoker() {
   if (tab !== 'poker') {
     unmountPoker?.();
@@ -328,8 +335,9 @@ function mountPoker() {
   const host = $('#poker-root');
   if (!host || host === pokerHost) return;
   pokerHost = host;
+  tg?.expand?.();
   const code = pokerCode;
-  pokerModule ??= import('/poker-assets/table.js?v=miniapp-english').catch(error => {
+  pokerModule ??= import('/poker-assets/table.js?v=poker-public-1').catch(error => {
     pokerModule = null;
     throw error;
   });
@@ -415,7 +423,7 @@ const mainTabScreens = {
 const screenHTML = content => `${demo?("<div class=\"demo\">" + NoraI18n.html("Демонстрация · пример данных, покупки отключены") + "</div>"):''}${content}`;
 let cancelPageSwipe, pageTouchInProgress;
 
-function render(swiped = false){if(!data)return;applyProfileTheme(data.profile);if(data.onboarding){showApplication(data.onboarding);return}if (['dice','poker'].includes(tab) && data.beta_games_available !== true) tab='games';if(profileTabLocked(tab))tab='lk';window.NoraCabinet?.syncHistory();if(data.profile.fill_percent===100){window.NoraShop?.preloadSeasonal();window.NoraPeople?.start()}const u=data.user,name=u.profile_name||u.telegram_name||NoraI18n.t("Друг");let content=Object.hasOwn(mainTabScreens,tab)?mainTabScreens[tab]()||'':'';
+function render(swiped = false){if(!data)return;applyProfileTheme(data.profile);if(data.onboarding){showApplication(data.onboarding);return}if (tab === 'dice' && data.beta_games_available !== true) tab='games';if(profileTabLocked(tab))tab='lk';window.NoraCabinet?.syncHistory();if(data.profile.fill_percent===100){window.NoraShop?.preloadSeasonal();window.NoraPeople?.start()}const u=data.user,name=u.profile_name||u.telegram_name||NoraI18n.t("Друг");let content=Object.hasOwn(mainTabScreens,tab)?mainTabScreens[tab]()||'':'';
 if(tab==='commands')content=NoraCommands.screen();
 if(tab==='staffchat')content=window.NoraStaffChat?.screen()||("<section class=\"nora-staff-chat\"><h1>" + NoraI18n.html("Чат Норы") + "</h1><p class=\"sub\">" + NoraI18n.html("Экран чата не загрузился. Закрой и заново открой Нору.") + "</p><button type=\"button\" data-tab=\"community\" class=\"secondary\">" + NoraI18n.html("Назад") + "</button></section>");
 if(tab==='admin')content=window.NoraAdmin?.render()||("<p>" + NoraI18n.html("Открываем админ-панель…") + "</p>");
@@ -566,7 +574,7 @@ function bookEvent(button) {
   $('#pay').onclick = () => perform('events/join', payload);
 }
 function goToTab(next, prepare, refreshAfter = false, {swiped = false} = {}) {
-  if (['dice','poker'].includes(next) && data?.beta_games_available !== true) {toast('SOON');return;}
+  if (next === 'dice' && data?.beta_games_available !== true) {toast('SOON');return;}
   if(next==='staffchat'&&!data?.staff_chat_available){toast(NoraI18n.t("Чат пока доступен только команде Норы"));return;}
   if (profileTabLocked(next)) {
     toast(NoraI18n.t("Заполни профиль на 100%, чтобы открыть этот раздел"));
@@ -744,7 +752,7 @@ async function openApp(result) {
   if (linked?.pokerCode && !blockedLink) pokerCode = linked.pokerCode;
   if (linked?.code && !blockedLink) barricadeEntry = {code: linked.code};
   if (linked?.invite || linked?.code || linked?.pokerCode || linked?.quickRoom || linked?.view === 'dot') window.NoraIntro?.finish(true);
-  if (['dice','poker'].includes(view) && data.beta_games_available !== true) tab = 'games';
+  if (view === 'dice' && data.beta_games_available !== true) tab = 'games';
   else if (blockedLink) tab = 'lk';
   else if (view === 'admin' && data.admin_available) tab = 'admin';
   else if (['commands','pet','lk','wallet','history','notices','interactive','games','mafia','rocket','sea','durak','barricade','dot','poker','dice','friends','community','events'].includes(view)) tab = view;
