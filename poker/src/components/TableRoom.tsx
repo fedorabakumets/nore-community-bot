@@ -5,7 +5,7 @@ import { copy } from "../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RoomSnapshot } from "../lib/poker/view";
 import type { RoomCommand } from "../lib/server/rooms";
-import { playSound } from "../lib/client/sound";
+import { playSound, soundEnabled, saveSound } from "../lib/client/sound";
 import type { PokerApi } from "../client";
 import { Avatar } from "./Avatar";
 import { PokerTable } from "./PokerTable";
@@ -30,7 +30,8 @@ export function TableRoom({ code, api, share, remember, lobby }: {
   const [raiseTo, setRaiseTo] = useState(0);
   const [drawer, setDrawer] = useState(false);
   const [chat, setChat] = useState("");
-  const [sound, setSound] = useState(false);
+  const [sound, setSound] = useState(soundEnabled);
+  const [drawerTab, setDrawerTab] = useState<"settings" | "chat" | "players">("settings");
   const [sharing, setSharing] = useState(false);
   const revision = useRef(0);
   const previous = useRef<{ hand?: string; board: number; winner: string; actor?: string | null } | null>(null);
@@ -85,15 +86,16 @@ export function TableRoom({ code, api, share, remember, lobby }: {
   }, [state?.hand?.id, state?.hand?.actorId, state?.legal?.minRaiseTo, state?.legal?.maxRaiseTo]);
 
   useEffect(() => {
-    if (!state || !sound) return;
+    if (!state) return;
     const winner = state.hand?.winners.map((item) => item.playerId).join(",") ?? "";
     const current = { hand: state.hand?.id, board: state.hand?.board.length ?? 0, winner, actor: state.hand?.actorId };
     const old = previous.current;
+    previous.current = current;
+    if (!sound) return;
     if (old && current.winner && current.winner !== old.winner) playSound("win");
     else if (old && current.hand && current.hand !== old.hand) playSound("card");
     else if (old && current.board > old.board) playSound("card");
     else if (old && old.actor !== current.actor && current.actor === state.viewerId) playSound("turn");
-    previous.current = current;
   }, [sound, state]);
 
   async function join() {
@@ -157,10 +159,10 @@ export function TableRoom({ code, api, share, remember, lobby }: {
   }
 
   function toggleSound() {
-    setSound((enabled) => {
-      if (!enabled) playSound("turn");
-      return !enabled;
-    });
+    const next = !sound;
+    saveSound(next);
+    setSound(next);
+    if (next) playSound("turn");
   }
 
   useEffect(() => {
@@ -199,8 +201,8 @@ export function TableRoom({ code, api, share, remember, lobby }: {
       <div className={styles.backdrop} />
       <header className={styles.topbar}>
         <button className="poker-back" onClick={betweenHands || state.practice ? cashOut : lobby} disabled={pending}>← {betweenHands || state.practice ? copy("Выйти") : copy("Покер")}</button>
-        <div className={styles.roomMeta}>{state.practice && <strong>{copy("Тренировка · без ставок")}</strong>}<span className={online ? styles.online : styles.reconnecting}>{online ? copy("На связи") : copy("Подключаемся")}</span>{!state.practice && <button onClick={invite} disabled={sharing}>{copy("Пригласить")}</button>}</div>
-        <div className={styles.headerActions}><button aria-label={copy("Звук")} aria-pressed={sound} onClick={toggleSound}>{sound ? copy("Звук вкл.") : copy("Звук выкл.")}</button><button onClick={() => command({ type: "sitOut", value: !viewer.sittingOut })}>{viewer.sittingOut ? copy("Вернуться") : copy("Пропускать раздачи")}</button><button onClick={() => setDrawer((value) => !value)}>···</button></div>
+        <div className={styles.roomMeta}>{state.practice && <strong>{copy("Тренировка")}</strong>}<span className={online ? styles.online : styles.reconnecting}>{online ? copy("На связи") : copy("Подключаемся")}</span>{!state.practice && <button onClick={invite} disabled={sharing}>{copy("Пригласить")}</button>}</div>
+        <div className={styles.headerActions}><button className={styles.soundButton} aria-label={copy("Звук")} aria-pressed={sound} onClick={toggleSound}>{sound ? "🔊" : "🔇"}</button><button className={styles.settingsButton} aria-label={copy("Настройки стола")} aria-expanded={drawer} onClick={() => { setDrawerTab("settings"); setDrawer(true); }}>⚙</button></div>
       </header>
       <div className={styles.tableStage}>
         <PokerTable state={state} />
@@ -222,20 +224,33 @@ export function TableRoom({ code, api, share, remember, lobby }: {
         </div>}
       </div>
       {state.chat.filter((item) => item.reaction).slice(-1).map((item) => <div key={item.id} className={styles.reactionBurst}>{item.text}<small>{item.name}</small></div>)}
-      <button className={`${styles.drawerScrim} ${drawer ? styles.drawerScrimOpen : ""}`} aria-label={copy("Закрыть журнал")} tabIndex={drawer ? 0 : -1} onClick={() => setDrawer(false)} />
+      <button className={`${styles.drawerScrim} ${drawer ? styles.drawerScrimOpen : ""}`} aria-label={copy("Закрыть настройки")} tabIndex={drawer ? 0 : -1} onClick={() => setDrawer(false)} />
       <aside inert={!drawer} className={`${styles.drawer} ${drawer ? styles.drawerOpen : ""}`}>
-        <div className={styles.drawerHeader}><div><span>{copy("Журнал стола")}</span><strong>{state.players.length}{copy("/5 за столом")}</strong></div><button onClick={() => setDrawer(false)}>{copy("Закрыть")}</button></div>
-        <div className={styles.tabs}><span>{copy("Чат")}</span></div>
-        <div className={styles.seatActions}>
-          <button disabled={(!betweenHands && !state.practice) || pending || !online} onClick={cashOut}>{state.practice ? copy("Завершить тренировку") : copy("Забрать печеньки и выйти")}</button><button aria-pressed={sound} onClick={toggleSound}>{sound ? copy("Выключить звук") : copy("Включить звук")}</button>
-          <button onClick={() => command({ type: "sitOut", value: !viewer.sittingOut })}>{viewer.sittingOut ? copy("Вернуться в игру") : copy("Пропускать раздачи")}</button>
-        </div>
+        <div className={styles.drawerHeader}><div><span>{copy("Стол")}</span><strong>{state.players.length}/5 · {state.practice ? copy("Без ставок") : code}</strong></div><button aria-label={copy("Закрыть")} onClick={() => setDrawer(false)}>✕</button></div>
+        <div className={styles.tabs} role="group" aria-label={copy("Разделы стола")}>{([["settings", "Настройки"], ["chat", "Чат"], ["players", "Игроки"]] as const).map(([tab, label]) => <button key={tab} aria-pressed={drawerTab === tab} onClick={() => setDrawerTab(tab)}>{copy(label)}</button>)}</div>
+        <div className={styles.drawerBody}>
+        {drawerTab === "settings" && <>
+          <div className={styles.settingsList}>
+            <button aria-pressed={sound} onClick={toggleSound}><span>{copy("Звуки игры")}</span><strong className={styles.switch} data-on={sound} aria-hidden="true" /></button>
+            <button disabled={pending || !online} aria-pressed={viewer.sittingOut} onClick={() => command({ type: "sitOut", value: !viewer.sittingOut })}><span>{copy("Пропускать раздачи")}</span><strong className={styles.switch} data-on={viewer.sittingOut} aria-hidden="true" /></button>
+            {!state.practice && <button disabled={sharing} onClick={invite}>{copy("Пригласить друга")} <span>↗</span></button>}
+            {host ? <button className={styles.pauseButton} onClick={() => command({ type: "pause", value: !state.paused })}>{state.paused ? copy("Продолжать раздачи") : copy("Пауза после раздачи")}</button> : null}
+            <button className={styles.leaveButton} disabled={(!betweenHands && !state.practice) || pending || !online} onClick={cashOut}>{state.practice ? copy("Завершить тренировку") : copy("Забрать печеньки и выйти")}</button>
+          </div>
+          {!betweenHands && !state.practice && <p className={styles.settingHint}>{copy("Выйти с печеньками можно после раздачи.")}</p>}
+        </>}
+        {drawerTab === "chat" && <div className={styles.chatPanel}>
         <div className={styles.feed}>{state.chat.filter((item) => !item.reaction).length ? state.chat.filter((item) => !item.reaction).map((item) => <p key={item.id}><b>{item.name}</b>{item.text}</p>) : <div className={styles.empty}>{copy("Сообщений пока нет")}</div>}</div>
         <form onSubmit={(event) => { event.preventDefault(); if (chat.trim()) { void command({ type: "chat", text: chat }); setChat(""); } }}><input value={chat} onChange={(event) => setChat(event.target.value)} maxLength={180} placeholder={copy("Сообщение за стол")} /><button>{copy("Отправить")}</button></form>
         <div className={styles.history}><span>{copy("Последние раздачи")}</span>{state.history.map((entry) => <p key={entry.id}>{copy(entry.text)}<b>{entry.pot === undefined ? "" : `🍪 ${entry.pot.toLocaleString()}`}</b></p>)}</div>
+
+        </div>}
+        {drawerTab === "players" && <div className={styles.playersPanel}>
         {state.practice && host && betweenHands && state.seatsOpen > 0 && <div className={styles.seatActions}>{([["tight", "Осторожный"], ["balanced", "Обычный"], ["aggressive", "Агрессивный"]] as const).map(([style, name]) => <button key={style} disabled={pending || !online} onClick={() => command({ type: "addBot", style })}>+ {copy(name)}</button>)}</div>}
         <div className={styles.roster}><span>{copy("Игроки")}</span>{state.players.map((player) => <p key={player.id}><span><Avatar index={player.avatar} size="sm" />{player.name}{player.isBot ? copy(" · бот") : ""}</span>{host && player.id !== viewer.id ? <span className={styles.seatActions}>{player.isBot && state.practice && betweenHands ? <button disabled={pending || !online} onClick={() => command({ type: "removeBot", playerId: player.id })}>{copy("Убрать бота")}</button> : !player.isBot && !state.practice ? <button onClick={() => command({ type: "transferHost", playerId: player.id })}>{copy("Передать стол")}</button> : null}</span> : null}</p>)}</div>
-        {host ? <button className={styles.pauseButton} onClick={() => command({ type: "pause", value: !state.paused })}>{state.paused ? copy("Продолжать раздачи") : copy("Пауза после раздачи")}</button> : null}
+
+        </div>}
+        </div>
       </aside>
       {error ? <div className={styles.toast} role="alert">{copy(error)}<button onClick={() => setError("")}>{copy("Закрыть")}</button></div> : null}
     </section>
