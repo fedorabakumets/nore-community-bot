@@ -111,6 +111,7 @@ async def run(db, settings, bot):
         return
     try:
         if await db.get_bot_state(KEY+":pinned") == "1":
+            await publish_channel_once(db, settings, bot)
             return
         username=(await bot.me()).username
         if not username:
@@ -141,5 +142,44 @@ async def run(db, settings, bot):
         await db.set_bot_state("last_announcement_message_id",mid)
         await db.set_bot_state(KEY+":pinned","1")
         logger.info("DOT DODGE Rich announcement published and pinned: message_id=%s",mid)
+        await publish_channel_once(db, settings, bot)
     except Exception:
         logger.exception("DOT DODGE announcement not confirmed")
+
+
+async def publish_channel_once(db, settings, bot):
+    """Deliver the same release independently to the verified updates channel, without pinning."""
+    from community_bot.updates_feed import target, is_updates_chat
+
+    key = KEY + ":channel"
+    if await db.get_bot_state(key):
+        return
+    if not await db.get_bot_state(RESET_KEY):
+        return
+    destination = target()
+    if not destination:
+        return
+    try:
+        chat = await bot.get_chat(destination)
+        if not is_updates_chat(chat) or chat.type != "channel" or chat.id == settings.community_chat_id:
+            logger.warning("DOT DODGE updates destination is not a separate verified channel")
+            return
+        if await db.get_bot_state(key + ":sending"):
+            logger.warning("DOT DODGE channel delivery uncertain; duplicate suppressed")
+            return
+        username = (await bot.me()).username
+        if not username:
+            return
+        rich = rich_post(username)
+        markup = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="НОРА", url=f"https://t.me/{username}?startapp")]])
+        await db.set_bot_state(key + ":sending", "1")
+        try:
+            with keep_in_chat(), without_group_close():
+                sent = await bot.send_rich_message(chat.id, rich_message=rich, reply_markup=markup)
+        except (TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter):
+            await db.execute("DELETE FROM bot_state WHERE key=?", (key + ":sending",))
+            raise
+        await db.set_bot_state(key, str(sent.message_id))
+        logger.info("DOT DODGE Rich announcement published in channel: message_id=%s", sent.message_id)
+    except Exception:
+        logger.exception("DOT DODGE channel announcement not confirmed")
