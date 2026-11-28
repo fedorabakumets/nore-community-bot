@@ -258,3 +258,9 @@ def test_dot_v4_ticket_prefix():
 @pytest.mark.asyncio
 async def test_dot_v4_replay_initial_flight():
     assert await dot_api.replay(42, 166, [0], rules=4) == {"cookies": 0, "passed": 0, "ticks": 166}
+
+
+@pytest.mark.asyncio
+async def test_dot_v5_ticket_and_replay(tmp_path):
+    assert dot_api.ticket_rules("DOTv5_" + "x" * 26) == 5
+    assert await dot_api.replay(42, 166, [0], rules=5) == {"cookies": 0, "passed": 0, "ticks": 166}
