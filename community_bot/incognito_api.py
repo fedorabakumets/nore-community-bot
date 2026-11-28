@@ -49,6 +49,17 @@ CREATE TABLE IF NOT EXISTS incognito_recent (
     PRIMARY KEY(session_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS idx_incognito_recent_expiry ON incognito_recent(expires_at);
+CREATE TABLE IF NOT EXISTS incognito_invites (
+    token TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    created_at REAL NOT NULL,
+    state TEXT NOT NULL DEFAULT 'waiting',
+    matched_at REAL,
+    message_id INTEGER,
+    edited INTEGER NOT NULL DEFAULT 0,
+    retired INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_incognito_invites_user ON incognito_invites(user_id, created_at);
 CREATE TABLE IF NOT EXISTS incognito_blocks (
     user_id INTEGER NOT NULL,
     other_id INTEGER NOT NULL,
@@ -59,6 +70,7 @@ CREATE TABLE IF NOT EXISTS incognito_blocks (
 logger = logging.getLogger(__name__)
 
 QUEUE_TTL = 45
+INVITE_TTL = 120
 IDLE_TTL = 1800
 SESSION_TTL = 86400
 REPORT_TTL = 900
@@ -80,6 +92,12 @@ async def one(conn, sql, args=()):
 
 
 async def purge(conn, now):
+    await conn.execute(
+        "UPDATE incognito_invites SET state='closed' WHERE state='waiting' AND "
+        "(created_at<=? OR NOT EXISTS (SELECT 1 FROM incognito_queue q "
+        "WHERE q.user_id=incognito_invites.user_id AND q.expires_at>?))",
+        (now - INVITE_TTL, now),
+    )
     await conn.execute('DELETE FROM incognito_queue WHERE expires_at <= ?', (now,))
     await conn.execute('DELETE FROM incognito_recent WHERE expires_at <= ?', (now,))
     await conn.execute(
@@ -121,9 +139,48 @@ async def archive_for_report(conn, sid, now):
                            (sid, uid, other, excerpt, now + REPORT_TTL))
 
 
+async def pair(conn, uid, other, now):
+    sid = secrets.token_urlsafe(24)
+    await conn.execute('INSERT INTO incognito_sessions VALUES (?, ?, ?)', (sid, now, now))
+    await conn.executemany(
+        'INSERT INTO incognito_members(user_id, session_id, seen_at) VALUES (?, ?, ?)',
+        [(uid, sid, now), (other, sid, now)],
+    )
+    await conn.execute(
+        "UPDATE incognito_invites SET state='matched', matched_at=? "
+        "WHERE state='waiting' AND user_id IN (?, ?)", (now, uid, other),
+    )
+    await conn.execute('DELETE FROM incognito_queue WHERE user_id IN (?, ?)', (uid, other))
+
+
+async def accept_invite(conn, uid, token, now, allowed=None):
+    if not isinstance(token, str) or not re.fullmatch(r'[A-Za-z0-9_-]{24}', token):
+        raise ValueError('Приглашение недействительно')
+    if await current_session(conn, uid):
+        raise ValueError('Сначала заверши текущий диалог')
+    row = await one(conn, """
+        SELECT i.user_id FROM incognito_invites i
+        JOIN incognito_queue q ON q.user_id=i.user_id
+        WHERE i.token=? AND i.state='waiting' AND i.created_at>? AND q.expires_at>?
+          AND i.user_id!=? AND (q.avoid_user_id IS NULL OR q.avoid_user_id!=?)
+          AND NOT EXISTS (SELECT 1 FROM incognito_members m WHERE m.user_id=i.user_id)
+          AND NOT EXISTS (SELECT 1 FROM incognito_queue own WHERE own.user_id=?
+                          AND own.avoid_user_id=i.user_id)
+          AND NOT EXISTS (SELECT 1 FROM incognito_blocks b WHERE
+              (b.user_id=? AND b.other_id=i.user_id) OR (b.other_id=? AND b.user_id=i.user_id))
+    """, (token, now-INVITE_TTL, now, uid, uid, uid, uid, uid))
+    if not row:
+        raise ValueError('Приглашение уже недоступно')
+    other = row['user_id']
+    if not await eligible(conn, other) or (allowed and not await allowed(other)):
+        raise ValueError('Приглашение уже недоступно')
+    await pair(conn, uid, other, now)
+
+
 async def enqueue(conn, uid, now, excluded=None, allowed=None):
     if await current_session(conn, uid):
         return
+    was_queued = await one(conn, 'SELECT 1 FROM incognito_queue WHERE user_id=?', (uid,))
     await conn.execute(
         'INSERT INTO incognito_queue(user_id, expires_at, avoid_user_id) VALUES (?, ?, ?) '
         'ON CONFLICT(user_id) DO UPDATE SET expires_at = excluded.expires_at, '
@@ -146,14 +203,12 @@ async def enqueue(conn, uid, now, excluded=None, allowed=None):
         other = candidate['user_id']
         if not await eligible(conn, other) or (allowed and not await allowed(other)):
             continue
-        sid = secrets.token_urlsafe(24)
-        await conn.execute('INSERT INTO incognito_sessions VALUES (?, ?, ?)', (sid, now, now))
-        await conn.executemany(
-            'INSERT INTO incognito_members(user_id, session_id, seen_at) VALUES (?, ?, ?)',
-            [(uid, sid, now), (other, sid, now)],
-        )
-        await conn.execute('DELETE FROM incognito_queue WHERE user_id IN (?, ?)', (uid, other))
-        break
+        await pair(conn, uid, other, now)
+        return
+    if not was_queued and not await one(conn,
+        'SELECT 1 FROM incognito_invites WHERE user_id=? AND created_at>?', (uid, now-INVITE_TTL)):
+        await conn.execute('INSERT INTO incognito_invites(token,user_id,created_at) VALUES (?,?,?)',
+                           (secrets.token_urlsafe(18), uid, now))
 
 
 async def snapshot(conn, uid, after=0, now=0):
@@ -214,6 +269,10 @@ async def operate(db, uid, action, data=None, now=None, allowed=None):
                 await conn.execute('UPDATE incognito_members SET seen_at = ? WHERE user_id = ?', (now, uid))
         if action == 'join':
             await enqueue(conn, uid, now, allowed=allowed)
+        elif action == 'invite':
+            if allowed and not await allowed(uid):
+                raise PermissionError('Инкогнито недоступно')
+            await accept_invite(conn, uid, data.get('token'), now, allowed=allowed)
         elif action == 'status':
             if not sid:
                 queued = await one(conn, 'SELECT 1 FROM incognito_queue WHERE user_id = ?', (uid,))
@@ -270,6 +329,7 @@ async def operate(db, uid, action, data=None, now=None, allowed=None):
             elif action in {'block', 'report'}:
                 raise ValueError('Диалог завершён')
             await conn.execute('DELETE FROM incognito_queue WHERE user_id = ?', (uid,))
+            await conn.execute("UPDATE incognito_invites SET state='closed' WHERE user_id=? AND state='waiting'", (uid,))
             if action == 'next':
                 await enqueue(conn, uid, now, excluded=other, allowed=allowed)
             after = 0
@@ -333,6 +393,64 @@ async def endpoint(request):
     return web.json_response(result)
 
 
+async def sync_invites(db, bot, chat):
+    from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramNotFound
+    from aiogram.types import InputRichBlockButtons, InputRichBlockParagraph, InputRichMessage, RichMessageButton
+    from community_bot.ephemeral import keep_in_chat
+    from community_bot.group_message_close import group_message_actors, without_group_close
+    from community_bot.private_rich import standalone_rich_message
+    from community_bot.reply_rich import bot_publication
+
+    now = time.time()
+    rows = await db.fetchall("""
+        SELECT i.* FROM incognito_invites i WHERE retired=0 AND (
+          (state='waiting' AND message_id IS NULL AND created_at>?
+           AND EXISTS (SELECT 1 FROM incognito_queue q WHERE q.user_id=i.user_id AND q.expires_at>?))
+          OR (message_id IS NOT NULL AND (state='closed' OR
+             (state='matched' AND (edited=0 OR matched_at<=?)) OR
+             (state='waiting' AND (created_at<=? OR NOT EXISTS
+              (SELECT 1 FROM incognito_queue q WHERE q.user_id=i.user_id AND q.expires_at>?)))))
+        ) ORDER BY CASE WHEN message_id IS NULL THEN 1 ELSE 0 END, created_at LIMIT 10
+    """, (now-INVITE_TTL, now, now-INVITE_TTL, now-INVITE_TTL, now))
+    for row in rows:
+        token, mid = row['token'], row['message_id']
+        try:
+            async with asyncio.timeout(5):
+                if mid is None:
+                    username = (await bot.me()).username
+                    if not username:
+                        continue
+                    url = f'https://t.me/{username}?startapp=nora_inc_{token}'
+                    with standalone_rich_message(), bot_publication(), keep_in_chat(), group_message_actors():
+                        sent = await bot.send_rich_message(chat, rich_message=InputRichMessage(blocks=[
+                            InputRichBlockParagraph(text='🎭 Кто-то ищет собеседника в анонимном чате.'),
+                            InputRichBlockButtons(align='center', buttons=[
+                                RichMessageButton(text='Войти в анонимный чат', style='primary', url=url),
+                            ]),
+                        ], skip_entity_detection=True))
+                    await db.execute('UPDATE incognito_invites SET message_id=? WHERE token=?',
+                                     (sent.message_id, token))
+                elif row['state']=='matched' and not row['edited'] and row['matched_at']>now-INVITE_TTL:
+                    with without_group_close():
+                        await bot.edit_message_text(chat_id=chat, message_id=mid, rich_message=InputRichMessage(
+                            blocks=[InputRichBlockParagraph(text='Анонимный чат начался!')]))
+                    await db.execute('UPDATE incognito_invites SET edited=1 WHERE token=?', (token,))
+                else:
+                    await bot.delete_message(chat, mid)
+                    await db.execute('UPDATE incognito_invites SET retired=1 WHERE token=?', (token,))
+        except (TelegramBadRequest, TelegramForbiddenError, TelegramNotFound) as exc:
+            if mid is not None and 'not modified' in str(exc).lower() and row['state']=='matched':
+                await db.execute('UPDATE incognito_invites SET edited=1 WHERE token=?', (token,))
+            else:
+                await db.execute('UPDATE incognito_invites SET retired=1 WHERE token=?', (token,))
+            logger.warning('Incognito invitation update declined: %s', type(exc).__name__)
+        except Exception:
+            logger.exception('Incognito invitation update failed')
+            break
+    await db.execute('DELETE FROM incognito_invites WHERE created_at<? AND (retired=1 OR message_id IS NULL)',
+                     (now-300,))
+
+
 async def cleanup_context(app):
     async def worker():
         while True:
@@ -345,10 +463,22 @@ async def cleanup_context(app):
                 logger.exception('Incognito cleanup failed')
             await asyncio.sleep(60)
 
-    task = asyncio.create_task(worker())
+    async def invite_worker():
+        bot = app.get('bot')
+        chat = getattr(app.get('settings'), 'community_chat_id', 0)
+        if not bot or not chat:
+            return
+        while True:
+            try:
+                await sync_invites(app['db'], bot, chat)
+            except Exception:
+                logger.exception('Incognito invitation worker failed')
+            await asyncio.sleep(3)
+
+    tasks = [asyncio.create_task(worker()), asyncio.create_task(invite_worker())]
     try:
         yield
     finally:
-        task.cancel()
-        with suppress(asyncio.CancelledError):
-            await task
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)

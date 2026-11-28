@@ -209,12 +209,12 @@ window.NoraIncognito = (() => {
       haptic();await request(name,{session:target});
     }finally{acting=false;syncSend();schedule();}
   }
-  function open() {
+  function open(inviteToken = null) {
     if(!panel)create();
     if(panel.open)return;
     previousFocus=document.activeElement;
     state='idle';session=null;recent=null;cursor=0;ended=false;peerEnded=false;resetFeed();input.value='';pending=null;showError();refreshView('idle');
-    document.body.classList.add('incognito-open');fullHeight=0;panel.showModal();syncViewport();void request('status');
+    document.body.classList.add('incognito-open');fullHeight=0;panel.showModal();syncViewport();void (inviteToken ? request('invite',{token:inviteToken}) : request('status'));
   }
   document.addEventListener('click',e=>{if(e.target.closest('[data-incognito-open]')){e.preventDefault();open();}});
   document.addEventListener('visibilitychange',()=>{if(document.hidden){clearTimeout(timer);}else if(panel?.open&&!acting){syncViewport();void request('status',{after:cursor});}});

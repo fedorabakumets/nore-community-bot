@@ -117,3 +117,48 @@ async def test_typing_and_presence(db):
     await operate(db, 1, 'typing', {'session': sid}, now=102)
     assert (await operate(db, 2, 'status', now=103))['typing']
     assert not (await operate(db, 2, 'status', now=107))['typing']
+
+
+@pytest.mark.asyncio
+async def test_invite_claim_is_atomic_and_never_requeues_losers(db):
+    await operate(db, 1, 'join', now=100)
+    async with db.connect() as conn:
+        async with conn.execute('SELECT token FROM incognito_invites WHERE user_id=1') as cursor:
+            token = (await cursor.fetchone())[0]
+    with pytest.raises(ValueError):
+        await operate(db, 1, 'invite', {'token': token}, now=101)
+    with pytest.raises(PermissionError):
+        await operate(db, 5, 'invite', {'token': token}, now=101)
+    results = await asyncio.gather(
+        operate(db, 2, 'invite', {'token': token}, now=102),
+        operate(db, 3, 'invite', {'token': token}, now=102),
+        return_exceptions=True,
+    )
+    assert sum(isinstance(x, ValueError) for x in results) == 1
+    winner = next(x for x in results if isinstance(x, dict))
+    assert winner['state'] == 'matched'
+    assert (await operate(db, 1, 'status', now=103))['session'] == winner['session']
+    async with db.connect() as conn:
+        async with conn.execute('SELECT state FROM incognito_invites WHERE token=?', (token,)) as cursor:
+            assert (await cursor.fetchone())[0] == 'matched'
+        async with conn.execute('SELECT COUNT(*) FROM incognito_queue') as cursor:
+            assert (await cursor.fetchone())[0] == 0
+
+
+@pytest.mark.asyncio
+async def test_invite_cancel_and_expiry(db):
+    await operate(db, 1, 'join', now=100)
+    async with db.connect() as conn:
+        async with conn.execute('SELECT token FROM incognito_invites WHERE user_id=1') as cursor:
+            token = (await cursor.fetchone())[0]
+    await operate(db, 1, 'end', {'session': None}, now=101)
+    await operate(db, 1, 'join', now=102)
+    with pytest.raises(ValueError):
+        await operate(db, 2, 'invite', {'token': token}, now=103)
+    assert (await operate(db, 2, 'status', now=104))['state'] == 'idle'
+    await operate(db, 3, 'join', now=300)
+    async with db.connect() as conn:
+        async with conn.execute('SELECT token FROM incognito_invites WHERE user_id=3') as cursor:
+            expired = (await cursor.fetchone())[0]
+    with pytest.raises(ValueError):
+        await operate(db, 4, 'invite', {'token': expired}, now=300+QUEUE_TTL)
