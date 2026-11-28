@@ -35,7 +35,7 @@ window.NoraDot = (() => {
     fracture={repair,elapsed:0,duration:reduced?.18:repair?1.1:2.45,hit:-1,
       sx:small.width/Math.max(1,big.width),sy:small.height/Math.max(1,big.height),
       dx:small.left-big.left,dy:small.top-big.top,y:run.y};
-    stageBanner.hidden=true;stageTimer=0;acc=0;
+    stageBanner.hidden=true;stageTimer=0;acc=0;if(fractureHud)fractureHud.hidden=true;
     if(!repair){tone(120,42,.29,.23);noise(.18,.13,4200);}else tone(140,460,.46,.12);
     fractureTransform();
   }
@@ -60,7 +60,7 @@ window.NoraDot = (() => {
     if(f.elapsed>=f.duration){
       const repair=f.repair;fracture=null;acc=0;
       canvas.parentElement.style.transform="";canvas.parentElement.style.borderRadius="";
-      if(repair){fractureLayout(false);fractureDone=true;}else{tone(66,48,.25,.20);fractureLayout(true);}
+      if(repair){fractureLayout(false);fractureDone=true;}else{tone(66,48,.25,.20);fractureLayout(true);if(fractureHud)fractureHud.hidden=false;}
       trail=[];run.py=run.y;run.previousDistance=run.distance;run.previousTime=run.time;
       updateStage(true);
     }
@@ -476,7 +476,7 @@ window.NoraDot = (() => {
     }).join("");
     const personal=mine&&mine.rank>3?'<button type="button" class="dot-self-rank"'+profileAttrs(mine)+'><strong>#'+mine.rank+'</strong>'+avatarHTML(mine)+("<span><b>" + NoraI18n.html("Ты на") + " ")+mine.rank+(" " + NoraI18n.html("месте") + "</b><small>" + NoraI18n.html("Личный рекорд") + "</small></span><b>")+CRUMB+' '+mine.cookies+'</b></button>':(!mine&&payload?("<p class=\"dot-rank-status\">" + NoraI18n.html("У тебя пока нет сохранённого результата.") + "</p>"):'');
     const podium=payload?'<div class="dot-podium">'+slots+'</div>': '<div class="dot-rank-loading">'+(message?esc(message):("<span class=\"dot-rank-spinner\"></span> " + NoraI18n.html("Обновляем топ…")))+'</div>';
-    resultsBody.innerHTML=("<div class=\"dot-result-heading\"><span>" + NoraI18n.html("ТВОЙ РЕЗУЛЬТАТ") + "</span><strong>")+CRUMB+' '+run.cookies+'</strong><small>'+STAGES[run.stage].name+' · '+run.passed+(" " + NoraI18n.html("пройдено") + "</small>")+(record?'<b class="dot-new-record">✦ '+(world?'WORLD RECORD':'NEW RECORD')+'</b>':'')+rewardHTML+dotHTML+("</div><div class=\"dot-rank-caption\">" + NoraI18n.html("ТОП-3") + " <span>" + NoraI18n.html("ЗА ВСЁ ВРЕМЯ") + "</span></div>")+podium+personal+(payload&&message?'<p class="dot-rank-status">'+esc(message)+'</p>':'');
+    resultsBody.innerHTML=("<div class=\"dot-result-heading\"><span>" + NoraI18n.html("ТВОЙ РЕЗУЛЬТАТ") + "</span><strong>")+CRUMB+' '+run.cookies+'</strong><small>'+displayStage().name+' · '+run.passed+(" " + NoraI18n.html("пройдено") + "</small>")+(record?'<b class="dot-new-record">✦ '+(world?'WORLD RECORD':'NEW RECORD')+'</b>':'')+rewardHTML+dotHTML+("</div><div class=\"dot-rank-caption\">" + NoraI18n.html("ТОП-3") + " <span>" + NoraI18n.html("ЗА ВСЁ ВРЕМЯ") + "</span></div>")+podium+personal+(payload&&message?'<p class="dot-rank-status">'+esc(message)+'</p>':'');
     results.classList.toggle("has-record",record);
   }
   function endFlight(){
