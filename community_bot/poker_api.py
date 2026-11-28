@@ -92,13 +92,13 @@ async def one(conn, sql, args=()):
     return dict(row) if row else None
 
 
-def funds(room):
+def funds(room, *, practice=False):
     active = bool(room.get("hand") and room["hand"]["street"] != "complete")
     result = {}
     for player in room["players"]:
         stack = player["stack"]
         committed = player["committed"] if active else 0
-        if player.get("isBot") or type(stack) is not int or type(committed) is not int or min(stack, committed) < 0:
+        if (player.get("isBot") and not practice) or type(stack) is not int or type(committed) is not int or min(stack, committed) < 0:
             raise RuntimeError("Invalid wallet poker stack")
         if player["id"] in result:
             raise RuntimeError("Duplicate poker seat")
@@ -116,7 +116,11 @@ async def expire_rooms(conn, now):
         "SELECT code,state FROM poker_wallet_rooms WHERE updated<=?", (now - ROOM_TTL,)
     )).fetchall()
     for row in rows:
-        money = funds(json.loads(row["state"]))
+        state = json.loads(row["state"])
+        if state.get("practice") is True:
+            await conn.execute("DELETE FROM poker_wallet_rooms WHERE code=?", (row["code"],))
+            continue
+        money = funds(state)
         seats = await seat_ids(conn, row["code"])
         if set(money) != set(seats):
             raise RuntimeError("Poker escrow membership mismatch")
@@ -143,6 +147,9 @@ async def leave(conn, uid, code, room):
         raise ValueError("Стол закрыт")
     member = await one(conn, "SELECT player_id FROM poker_wallet_seats WHERE uid=? AND code=?", (uid, code))
     if not member:
+        return {"left": True, "returned": 0}
+    if room.get("practice") is True:
+        await conn.execute("DELETE FROM poker_wallet_rooms WHERE code=?", (code,))
         return {"left": True, "returned": 0}
     if room.get("hand") and room["hand"]["street"] != "complete":
         raise ValueError("Дождись конца раздачи, чтобы забрать печеньки")
@@ -171,13 +178,13 @@ async def leave(conn, uid, code, room):
     return {"left": True, "returned": amount}
 
 
-async def wallet_action(conn, engine, uid, kind, code, body, actor):
+async def wallet_action(conn, engine, uid, kind, code, body, actor, *, is_admin=False):
     now = time.time()
     await expire_rooms(conn, now)
     member = await one(conn, "SELECT code,player_id FROM poker_wallet_seats WHERE uid=?", (uid,))
     if kind == "me":
         user = await one(conn, "SELECT cookies FROM users WHERE user_id=?", (uid,))
-        return {"balance": user["cookies"] if user else 0, "code": member["code"] if member else None}, 200
+        return {"balance": user["cookies"] if user else 0, "code": member["code"] if member else None, "canPractice": is_admin}, 200
 
     if kind == "create" and member:
         code, kind = member["code"], "state"
@@ -194,8 +201,12 @@ async def wallet_action(conn, engine, uid, kind, code, body, actor):
 
     is_member = bool(member and member["code"] == code)
     old_seats = await seat_ids(conn, code) if old else {}
-    before = funds(old) if old else {}
-    if set(before) != set(old_seats):
+    practice = old.get("practice") is True if old else kind == "create" and body.get("practice") is True
+    if practice and (not is_admin or (old and not is_member) or kind == "link"):
+        return {"error": "Тренировочный стол доступен только создателю"}, 403
+    before = funds(old, practice=practice) if old else {}
+    human_before = {p["id"] for p in old["players"] if not p.get("isBot")} if old else set()
+    if human_before != set(old_seats):
         raise RuntimeError("Poker escrow membership mismatch")
     if kind in {"command", "link"} and not is_member:
         return {"error": "Сначала займи место за столом"}, 403
@@ -206,7 +217,9 @@ async def wallet_action(conn, engine, uid, kind, code, body, actor):
         amount = body.get("buyIn", DEFAULT_BUY_IN) if kind == "create" else old["settings"]["buyIn"]
         if type(amount) is not int or not MIN_BUY_IN <= amount <= MAX_BUY_IN:
             raise ValueError("Выбери от 5 до 1000 печенек")
-        user = await eligible(conn, uid, amount)
+        user = await one(conn, "SELECT * FROM users WHERE user_id=?", (uid,)) if practice else await eligible(conn, uid, amount)
+        if not user:
+            raise ValueError("Сначала создай профиль")
         name = user.get("profile_name") or actor.get("first_name") or "Участник"
     secret = row["secret"] if row else secrets.token_hex(32)
     payload = {
@@ -214,6 +227,7 @@ async def wallet_action(conn, engine, uid, kind, code, body, actor):
         "uid": str(uid), "name": name, "code": code,
         "body": body if kind == "command" else None,
         "secret": secret, "savedRoom": old, "buyIn": amount if entering else None,
+        "practice": practice,
     }
     # The subprocess is a pure state transition. Its full state never reaches the client.
     result = await engine.request(payload)
@@ -225,7 +239,13 @@ async def wallet_action(conn, engine, uid, kind, code, body, actor):
         if entering or is_member:
             raise RuntimeError("Missing private poker state")
         return result, status
-    after = funds(new)
+    if practice:
+        new["practice"] = True
+        if result.get("snapshot"):
+            result["snapshot"]["practice"] = True
+    elif new.get("practice"):
+        raise RuntimeError("Unexpected practice flag")
+    after = funds(new, practice=practice)
     new_code = new["code"]
     if old and new_code != code:
         raise RuntimeError("Poker room changed identity")
@@ -237,10 +257,14 @@ async def wallet_action(conn, engine, uid, kind, code, body, actor):
         if pid in expected or after.get(pid) != amount:
             raise RuntimeError("Invalid poker buy-in")
         expected.add(pid)
-    if set(after) != expected or sum(after.values()) != sum(before.values()) + amount:
+    if practice:
+        humans = {p["id"] for p in new["players"] if not p.get("isBot")}
+        if len(humans) != 1 or humans != (set(old_seats) | ({pid} if entering else set())):
+            raise RuntimeError("Invalid training membership")
+    elif set(after) != expected or sum(after.values()) != sum(before.values()) + amount:
         raise RuntimeError("Poker escrow does not conserve cookies")
     # Debit and durable room update commit in a single SQLite transaction.
-    if entering:
+    if entering and not practice:
         await Database._add_cookies(conn, uid, -amount, "poker_buyin", new_code, utcnow())
     if not old or new != old or now - row["updated"] >= 15:
         await conn.execute(
@@ -259,11 +283,11 @@ async def action(request):
     if request.path.endswith("/me"):
         kind = "me"
     # Existing escrow can still be recovered by leave or normal room expiry.
-    if kind not in {"me", "leave"}:
-        from community_bot.beta_games import allowed
+    from community_bot.beta_games import allowed
 
-        if not await allowed(request.app["db"], request.app["settings"], int(actor["id"])):
-            return web.json_response({"error": "SOON"}, status=403)
+    is_admin = await allowed(request.app["db"], request.app["settings"], int(actor["id"])) if kind != "leave" else False
+    if kind not in {"me", "leave"} and not is_admin:
+        return web.json_response({"error": "SOON"}, status=403)
     code = request.match_info.get("code")
     body = {}
     if kind in {"create", "command"}:
@@ -281,7 +305,7 @@ async def action(request):
     try:
         async with request.app["db"].connect() as conn:
             await conn.execute("BEGIN IMMEDIATE")
-            result, status = await wallet_action(conn, request.app[ENGINE_KEY], int(actor["id"]), kind, code, body, actor)
+            result, status = await wallet_action(conn, request.app[ENGINE_KEY], int(actor["id"]), kind, code, body, actor, is_admin=is_admin)
             await conn.commit()
     except ValueError as error:
         return web.json_response({"error": str(error)}, status=400)

@@ -13,12 +13,13 @@ interface Request {
   secret: string;
   savedRoom?: RoomState;
   buyIn?: number;
+  practice?: boolean;
   name: string;
   code?: string;
   body?: { commandId: string; expectedVersion: number; command: RoomCommand };
 }
 
-async function dispatch({ action, uid, name, code, body, secret, savedRoom, buyIn }: Request) {
+async function dispatch({ action, uid, name, code, body, secret, savedRoom, buyIn, practice }: Request) {
   restoreRoom(savedRoom);
   const token = createHmac("sha256", secret).update(uid).digest("base64url");
   const avatar = Number(BigInt(uid) % 12n);
@@ -42,7 +43,7 @@ async function dispatch({ action, uid, name, code, body, secret, savedRoom, buyI
   // Durable wallet tables advance only on timeout or an explicit start.
   const room = member.room.hand?.street === "complete" ? member.room : await advanceRoom(code, member.room.version);
   if (action === "command") {
-    if (!body?.command || !["start", "poker", "sitOut", "timeBank", "pause", "transferHost", "chat", "reaction"].includes(body.command.type)) {
+    if (!body?.command || !["start", "poker", "sitOut", "timeBank", "pause", "transferHost", "chat", "reaction", ...(practice === true ? ["addBot", "removeBot", "rebuy"] : [])].includes(body.command.type)) {
       throw new Error("Неизвестное действие");
     }
     const next = await commandRoom(code, token, body.commandId, body.expectedVersion, body.command);

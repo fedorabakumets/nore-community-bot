@@ -198,8 +198,8 @@ export function TableRoom({ code, api, share, remember, lobby }: {
     <section className={styles.room}>
       <div className={styles.backdrop} />
       <header className={styles.topbar}>
-        <button className="poker-back" onClick={betweenHands ? cashOut : lobby} disabled={pending}>← {betweenHands ? copy("Выйти") : copy("Покер")}</button>
-        <div className={styles.roomMeta}><span className={online ? styles.online : styles.reconnecting}>{online ? copy("На связи") : copy("Подключаемся")}</span><button onClick={invite} disabled={sharing}>{copy("Пригласить")}</button></div>
+        <button className="poker-back" onClick={betweenHands || state.practice ? cashOut : lobby} disabled={pending}>← {betweenHands || state.practice ? copy("Выйти") : copy("Покер")}</button>
+        <div className={styles.roomMeta}>{state.practice && <strong>{copy("Тренировка · без ставок")}</strong>}<span className={online ? styles.online : styles.reconnecting}>{online ? copy("На связи") : copy("Подключаемся")}</span>{!state.practice && <button onClick={invite} disabled={sharing}>{copy("Пригласить")}</button>}</div>
         <div className={styles.headerActions}><button aria-label={copy("Звук")} aria-pressed={sound} onClick={toggleSound}>{sound ? copy("Звук вкл.") : copy("Звук выкл.")}</button><button onClick={() => command({ type: "sitOut", value: !viewer.sittingOut })}>{viewer.sittingOut ? copy("Вернуться") : copy("Пропускать раздачи")}</button><button onClick={() => setDrawer((value) => !value)}>···</button></div>
       </header>
       <div className={styles.tableStage}>
@@ -213,10 +213,12 @@ export function TableRoom({ code, api, share, remember, lobby }: {
           {state.legal.canRaise ? <div className={styles.raise}><div><span>{copy("До")}</span><strong>🍪 {raiseTo.toLocaleString()}</strong></div><input aria-label={copy("Размер повышения")} type="range" min={Math.min(state.legal.minRaiseTo, state.legal.maxRaiseTo)} max={state.legal.maxRaiseTo} step={1} value={raiseTo} onChange={(event) => setRaiseTo(Number(event.target.value))} /><div className={styles.presets}><button onClick={() => setRaiseTo(Math.min(state.legal!.maxRaiseTo, Math.max(state.legal!.minRaiseTo, Math.round(state.pot * .5 / state.settings.bigBlind) * state.settings.bigBlind)))}>{copy("½ банка")}</button><button onClick={() => setRaiseTo(Math.min(state.legal!.maxRaiseTo, Math.max(state.legal!.minRaiseTo, state.pot)))}>{copy("Банк", true)}</button><button onClick={() => setRaiseTo(state.legal!.maxRaiseTo)}>{copy("Всё")}</button>{viewer.timeBankMs > 0 ? <button onClick={() => command({ type: "timeBank" })}>+{viewer.timeBankMs / 1000}s</button> : null}<button className={styles.raiseButton} disabled={pending || !online} onClick={() => command({ type: "poker", action: { type: "raise", amount: raiseTo } })}>{copy("Повысить", true)}</button></div></div> : null}
         </> : <div className={styles.waitingControls}>
           {host && betweenHands && eligible >= 2 ? <button className={styles.deal} disabled={pending || !online} onClick={() => command({ type: "start" })}>{copy("Раздать карты")}</button> : null}
-          {host && betweenHands && eligible < 2 ? <span>{copy("Пригласи второго игрока")}</span> : null}
+          {host && betweenHands && state.practice && state.seatsOpen > 0 ? <button disabled={pending || !online} onClick={() => command({ type: "addBot", style: "balanced" })}>{copy("+ Бот")}</button> : null}
+          {host && betweenHands && state.practice && viewer.stack < state.settings.buyIn ? <button disabled={pending || !online} onClick={() => command({ type: "rebuy" })}>{copy("Пополнить тестовый стек")}</button> : null}
+          {host && betweenHands && eligible < 2 && !state.practice ? <span>{copy("Пригласи второго игрока")}</span> : null}
           {!host && betweenHands ? <span>{copy("Ждём раздачу")}</span> : null}
           {!betweenHands ? <span>{state.hand?.actorId === viewer.id ? copy("Твой ход") : `${copy("Ходит")} ${state.players.find((player) => player.id === state.hand?.actorId)?.name ?? copy("игрок")}`}</span> : null}
-          {betweenHands ? <button disabled={pending || !online} onClick={cashOut}>{copy("Забрать 🍪")}{" "}{viewer.stack.toLocaleString()}</button> : null}
+          {betweenHands ? <button disabled={pending || !online} onClick={cashOut}>{state.practice ? copy("Завершить тренировку") : `${copy("Забрать 🍪")} ${viewer.stack.toLocaleString()}`}</button> : null}
         </div>}
       </div>
       {state.chat.filter((item) => item.reaction).slice(-1).map((item) => <div key={item.id} className={styles.reactionBurst}>{item.text}<small>{item.name}</small></div>)}
@@ -225,13 +227,14 @@ export function TableRoom({ code, api, share, remember, lobby }: {
         <div className={styles.drawerHeader}><div><span>{copy("Журнал стола")}</span><strong>{state.players.length}{copy("/5 за столом")}</strong></div><button onClick={() => setDrawer(false)}>{copy("Закрыть")}</button></div>
         <div className={styles.tabs}><span>{copy("Чат")}</span></div>
         <div className={styles.seatActions}>
-          <button disabled={!betweenHands || pending || !online} onClick={cashOut}>{copy("Забрать печеньки и выйти")}</button><button aria-pressed={sound} onClick={toggleSound}>{sound ? copy("Выключить звук") : copy("Включить звук")}</button>
+          <button disabled={(!betweenHands && !state.practice) || pending || !online} onClick={cashOut}>{state.practice ? copy("Завершить тренировку") : copy("Забрать печеньки и выйти")}</button><button aria-pressed={sound} onClick={toggleSound}>{sound ? copy("Выключить звук") : copy("Включить звук")}</button>
           <button onClick={() => command({ type: "sitOut", value: !viewer.sittingOut })}>{viewer.sittingOut ? copy("Вернуться в игру") : copy("Пропускать раздачи")}</button>
         </div>
         <div className={styles.feed}>{state.chat.filter((item) => !item.reaction).length ? state.chat.filter((item) => !item.reaction).map((item) => <p key={item.id}><b>{item.name}</b>{item.text}</p>) : <div className={styles.empty}>{copy("Сообщений пока нет")}</div>}</div>
         <form onSubmit={(event) => { event.preventDefault(); if (chat.trim()) { void command({ type: "chat", text: chat }); setChat(""); } }}><input value={chat} onChange={(event) => setChat(event.target.value)} maxLength={180} placeholder={copy("Сообщение за стол")} /><button>{copy("Отправить")}</button></form>
         <div className={styles.history}><span>{copy("Последние раздачи")}</span>{state.history.map((entry) => <p key={entry.id}>{copy(entry.text)}<b>{entry.pot === undefined ? "" : `🍪 ${entry.pot.toLocaleString()}`}</b></p>)}</div>
-        <div className={styles.roster}><span>{copy("Игроки")}</span>{state.players.map((player) => <p key={player.id}><span><Avatar index={player.avatar} size="sm" />{player.name}{player.isBot ? copy(" · бот") : ""}</span>{host && player.id !== viewer.id ? <span className={styles.seatActions}>{!player.isBot ? <button onClick={() => command({ type: "transferHost", playerId: player.id })}>{copy("Передать стол")}</button> : null}</span> : null}</p>)}</div>
+        {state.practice && host && betweenHands && state.seatsOpen > 0 && <div className={styles.seatActions}>{([["tight", "Осторожный"], ["balanced", "Обычный"], ["aggressive", "Агрессивный"]] as const).map(([style, name]) => <button key={style} disabled={pending || !online} onClick={() => command({ type: "addBot", style })}>+ {copy(name)}</button>)}</div>}
+        <div className={styles.roster}><span>{copy("Игроки")}</span>{state.players.map((player) => <p key={player.id}><span><Avatar index={player.avatar} size="sm" />{player.name}{player.isBot ? copy(" · бот") : ""}</span>{host && player.id !== viewer.id ? <span className={styles.seatActions}>{player.isBot && state.practice && betweenHands ? <button disabled={pending || !online} onClick={() => command({ type: "removeBot", playerId: player.id })}>{copy("Убрать бота")}</button> : !player.isBot && !state.practice ? <button onClick={() => command({ type: "transferHost", playerId: player.id })}>{copy("Передать стол")}</button> : null}</span> : null}</p>)}</div>
         {host ? <button className={styles.pauseButton} onClick={() => command({ type: "pause", value: !state.paused })}>{state.paused ? copy("Продолжать раздачи") : copy("Пауза после раздачи")}</button> : null}
       </aside>
       {error ? <div className={styles.toast} role="alert">{copy(error)}<button onClick={() => setError("")}>{copy("Закрыть")}</button></div> : null}

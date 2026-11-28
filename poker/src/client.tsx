@@ -6,7 +6,7 @@ import { TableRoom } from "./components/TableRoom";
 import type { RoomSnapshot } from "./lib/poker/view";
 import "./globals.css";
 
-type PokerResponse = { snapshot?: RoomSnapshot | null; joinable?: boolean; url?: string; buyIn?: number; balance?: number; code?: string | null; left?: boolean; returned?: number };
+type PokerResponse = { canPractice?: boolean; snapshot?: RoomSnapshot | null; joinable?: boolean; url?: string; buyIn?: number; balance?: number; code?: string | null; left?: boolean; returned?: number };
 export type PokerApi = (path: string, body?: object, signal?: AbortSignal) => Promise<PokerResponse>;
 export interface PokerOptions {
   api: PokerApi;
