@@ -11,6 +11,7 @@ window.NoraDot = (() => {
   // Render resolution is independent of the deterministic 120 Hz physics.
   let renderDpr=2,slowFrames=0,frameAverage=0;
   let dodgeHapticSample=0,dodgeHapticLast=-Infinity;
+  let dodgeTrail=[],dodgeTrailClock=0,dodgeLight=0,dodgeLightTarget=0,dodgeLightSample=0;
   // Rules v4 shares the FRACTURE physics with the server replay; older tickets retain v1–v3 behavior.
   const FRACTURE_END=120,FRACTURE_COLOR=[196,222,255];
   let fracture=null,fractureStart=100,fractureDone=false,fractureHud=null,fractureStyle=null,viewLeft=0,viewRight=W,practiceLevel=0,practiceSelect=null;
@@ -342,7 +343,7 @@ window.NoraDot = (() => {
     if(muted)stopHouse();else wakeAudio();
   }
   function reset(ticket=null,practice=0){
-    resetDodgeHaptics();stopHouse(true);flightId++;flightTicket=ticket;flaps=[];moves=[];pendingMove=null;dragId=null;reviveTick=null;reviveBusy=false;resultRequest=null;initialStartPending=false;clearTimeout(connectTimer);connectTimer=0;
+    resetDodgeHaptics();resetDodgeVisual();stopHouse(true);flightId++;flightTicket=ticket;flaps=[];moves=[];pendingMove=null;dragId=null;reviveTick=null;reviveBusy=false;resultRequest=null;initialStartPending=false;clearTimeout(connectTimer);connectTimer=0;
     fracture=null;fractureDone=false;fractureLayout(false);fractureStart=100+(ticket?((ticket.seed>>>0)%4):Math.floor(Math.random()*4));
     run=createRun(ticket?seededRandom(ticket.seed):Math.random,ticket?(ticket.rules||1):7,practice);if(run.rules>=4)fractureStart=run.fractureStart;particles=[];trail=[];rings=[];labels=[];crashTime=impact=stretch=coinPulse=shake=trailClock=0;
     zoom=1;bank=cameraY=nearFlash=gravityPulse=0;nearIds.clear();lastPace=-1;lastSpeed="";acc=0;last=0;mode="ready";stageTimer=0;theme=STAGES[0].color.slice();updateStage(false);updateHud();showOverlay();
@@ -511,7 +512,7 @@ window.NoraDot = (() => {
       if(view!==viewId||id!==flightId||!root?.isConnected)return;
       ++shopRevision;applyShop(state);
       if(!run.revive())throw Error(NoraI18n.t("Не удалось восстановить полёт"));
-      reviveTick=tick;pendingMove=null;dragId=null;nearIds.clear();nearFlash=0;particles=[];trail=[];rings=[];labels=[];impact=shake=stretch=0;
+      reviveTick=tick;pendingMove=null;dragId=null;resetDodgeVisual();nearIds.clear();nearFlash=0;particles=[];trail=[];rings=[];labels=[];impact=shake=stretch=0;
       mode="paused";last=acc=0;showOverlay();haptic("cookie");
     }catch(e){if(view===viewId&&id===flightId&&root)detail.textContent=e?.message||NoraI18n.t("Не удалось использовать жизнь. Повтори попытку.");}
     finally{if(view===viewId&&id===flightId&&root){reviveBusy=false;controls.querySelectorAll("button").forEach(b=>b.disabled=false);}}
@@ -538,12 +539,13 @@ window.NoraDot = (() => {
     if(kind==="pass")updateHud();
     if(kind==="warp"){trail=[];gravityPulse=1;const exitY=run.gravity<0?0:H;burst(X,exitY,12,FRACTURE_COLOR,95);burst(X,run.y,12,FRACTURE_COLOR,95);rings.push({x:X,y:run.y,life:.45,max:.45,color:FRACTURE_COLOR,size:40});tone(270,720,.22,.15,0,"sine");haptic("flap");return;}
     if(kind==="bounce"){gravityPulse=.65;burst(X,run.y,12,FRACTURE_COLOR,95);rings.push({x:X,y:run.y,life:.35,max:.35,color:FRACTURE_COLOR,size:36});fractureImpact();return;}
-    if(kind==="stage"){pendingMove=null;dragId=null;trail=[];if(flightGravity())gravityPulse=1;else gravityPulse=0;updateStage(true);const c=STAGES[run.stage].color;burst(X,run.y,18,c,95);rings.push({x:X,y:run.y,life:.55,max:.55,color:c,size:55});}
+    if(kind==="stage"){pendingMove=null;dragId=null;trail=[];resetDodgeVisual();if(flightGravity())gravityPulse=1;else gravityPulse=0;updateStage(true);const c=STAGES[run.stage].color;burst(X,run.y,18,c,95);rings.push({x:X,y:run.y,life:.55,max:.55,color:c,size:55});}
     if(kind==="crash"){
       fracture=null;fractureLayout(false);
       stopHouse();mode="crash";crashTime=0;impact=1;shake=reduced?0:1;
-      burst(X,run.y,55,[255,70,96],245);burst(X,run.y,19,[255,222,228],160);
-      rings.push({x:X,y:run.y,life:.48,max:.48,color:[255,75,102],size:64});rings.push({x:X,y:run.y,life:.28,max:.28,color:[255,220,235],size:34});
+      const crashX=dodgeActive()?run.dx:X;
+      burst(crashX,run.y,55,[255,70,96],245);burst(crashX,run.y,19,[255,222,228],160);
+      rings.push({x:crashX,y:run.y,life:.48,max:.48,color:[255,75,102],size:64});rings.push({x:crashX,y:run.y,life:.28,max:.28,color:[255,220,235],size:34});
       showOverlay();
     }
     sfx(kind);haptic(kind);
@@ -605,7 +607,18 @@ window.NoraDot = (() => {
   function simulate(dt){
     if(mode!=="play"||fracture)return;
     if(dodgeActive()&&pendingMove!==null){if(corridorActive()){const [x,y]=pendingMove;if(x!==run.targetX||y!==run.targetY){run.move(x,y);moves.push([run.ticks,x,y]);}}else if(pendingMove!==run.targetX){run.move(pendingMove);moves.push([run.ticks,pendingMove]);}pendingMove=null;}
-    const wasDodge=dodgeActive();run.step(dt,event);fractureCheck();if(wasDodge||dodgeActive())return;
+    const wasDodge=dodgeActive();run.step(dt,event);fractureCheck();
+    if(wasDodge||dodgeActive()){
+      if(wasDodge&&dodgeActive()&&mode==="play"&&!fracture){
+        dodgeTrailClock+=dt;
+        if(dodgeTrailClock>=1/60){
+          dodgeTrailClock-=1/60;
+          dodgeTrail.push({x:run.dx,y:corridorActive()?run.y-run.corridorOffset:run.y,time:run.time});
+        }
+        while(dodgeTrail.length&&(run.time-dodgeTrail[0].time>.48||dodgeTrail.length>32))dodgeTrail.shift();
+      }
+      return;
+    }
     trailClock+=dt;
     if(trailClock>=1/90){trailClock-=1/90;trail.push({y:run.y,d:run.distance,time:run.time});}
     while(trail.length>0&&run.time-trail[0].time>.36)trail.shift();
@@ -804,25 +817,116 @@ window.NoraDot = (() => {
     ctx.drawImage(playerTexture(),-32,-32,64,64);if(coinPulse>.05){ctx.beginPath();ctx.arc(0,0,12+coinPulse*4,0,Math.PI*2);ctx.strokeStyle=rgb(255,211,141,coinPulse*.75);ctx.lineWidth=1.2;ctx.stroke();}
     ctx.restore();
   }
+  function resetDodgeVisual(){dodgeTrail=[];dodgeTrailClock=0;dodgeLight=dodgeLightTarget=dodgeLightSample=0;}
+  function updateDodgeVisual(now,dt){
+    if(!dodgeActive()||fracture||mode!=="play"){dodgeLightTarget=0;dodgeLightSample=0;}
+    else if(now>=dodgeLightSample){dodgeLightSample=now+45;dodgeLightTarget=dodgeClearance();}
+    dodgeLight=lerp(dodgeLight,dodgeLightTarget,1-Math.exp(-dt*15));
+  }
+  // Reusable soft light: a single composited sprite, no per-particle blur or shadow.
+  let dodgeGlowSprite=null,dodgeBackdropSprite=null;
+  function dodgeAssets(){
+    if(!dodgeGlowSprite){
+      dodgeGlowSprite=texture(128,128);const c=dodgeGlowSprite.getContext("2d"),g=c.createRadialGradient(64,64,0,64,64,64);
+      g.addColorStop(0,"#b4dfffbb");g.addColorStop(.27,"#78b5ff66");g.addColorStop(.65,"#537dff16");g.addColorStop(1,"#537dff00");c.fillStyle=g;c.fillRect(0,0,128,128);
+      dodgeBackdropSprite=texture(360,500);const b=dodgeBackdropSprite.getContext("2d"),bg=b.createLinearGradient(0,0,0,500);
+      bg.addColorStop(0,"#101e34");bg.addColorStop(.48,"#0b1427");bg.addColorStop(1,"#050811");b.fillStyle=bg;b.fillRect(0,0,360,500);
+      const ambient=b.createRadialGradient(180,190,0,180,190,245);
+      ambient.addColorStop(0,"#4d81c42c");ambient.addColorStop(.55,"#365b9a13");ambient.addColorStop(1,"#0a152500");b.fillStyle=ambient;b.fillRect(0,0,360,500);
+    }
+  }
+  function drawDodgeBackground(offset){
+    dodgeAssets();ctx.drawImage(dodgeBackdropSprite,0,0,W,H);
+    const fast=renderDpr>=1.5&&!reduced;
+    for(let layer=0;layer<2;layer++){
+      const count=layer?22:fast?42:22;
+      ctx.beginPath();
+      for(let i=0;i<count;i++){
+        const x=(i*83+23+layer*37)%W,y=((i*71+offset*(layer?.86:.26))%H+H)%H;
+        ctx.moveTo(x,y);ctx.lineTo(x,y+(layer?8+i%12:1.5));
+      }
+      ctx.lineWidth=layer?.65:1.1;ctx.strokeStyle=layer?"#9ac8ff23":"#80b7ff30";ctx.stroke();
+    }
+    if(fast){ctx.save();for(let i=0;i<4;i++){
+      const x=45+i*91,y=((i*151+offset*.16)%(H+170))-85,r=66+i*12;
+      ctx.globalAlpha=.12+.035*Math.sin(visualTime*1.2+i);ctx.drawImage(dodgeGlowSprite,x-r,y-r,r*2,r*2);
+    }ctx.restore();}
+  }
+  function drawCorridorWalls(points,offset,px,py){
+    for(const side of ["left","right"]){
+      const edge=side==="left"?0:W,dir=side==="left"?-1:1;
+      const path=(inset=0,closed=false)=>{
+        ctx.beginPath();if(closed)ctx.moveTo(edge,points[0].y);
+        else ctx.moveTo(clamp(points[0][side]+dir*inset,0,W),points[0].y);
+        for(const q of points)ctx.lineTo(clamp(q[side]+dir*inset,0,W),q.y);
+        if(closed){ctx.lineTo(edge,points.at(-1).y);ctx.closePath();}
+      };
+      ctx.save();
+      path(0,true);ctx.clip();
+      const glass=ctx.createLinearGradient(0,0,W,H);
+      glass.addColorStop(0,"#182740");glass.addColorStop(.45,"#263b55");glass.addColorStop(1,"#0d1422");
+      ctx.fillStyle=glass;ctx.fillRect(0,0,W,H);
+      // Layered glass cross sections: all depth lies behind the collision edge.
+      for(const [inset,width,color] of [[28,30,"#0a14276b"],[14,21,"#52729b27"],[6,10,"#8bb8e536"],[2,3,"#c5e8ff55"]]){
+        path(inset);ctx.lineWidth=width;ctx.strokeStyle=color;ctx.stroke();
+      }
+      ctx.beginPath();
+      for(let z=Math.ceil(offset/48)*48;z<offset+H;z+=48){
+        const b=corridorAt(z,run.corridorSeed,run.fractureStart),y=H+offset-z,x=b[side];
+        ctx.moveTo(edge,y+16);ctx.lineTo(x+dir*9,y);ctx.lineTo(x,y);
+      }
+      ctx.strokeStyle="#9dc7ec23";ctx.lineWidth=.8;ctx.stroke();
+      if(!reduced){
+        dodgeAssets();const radius=78+28*dodgeLight,glowX=px;
+        ctx.globalAlpha=.17+.46*dodgeLight;ctx.drawImage(dodgeGlowSprite,glowX-radius,py-radius,radius*2,radius*2);ctx.globalAlpha=1;
+      }
+      ctx.restore();
+      // Crisp edge remains at the real collision boundary; light stays subtle.
+      path();ctx.lineWidth=5;ctx.strokeStyle="#7db7ff25";ctx.stroke();
+      ctx.lineWidth=1;ctx.strokeStyle="#cceaffd9";ctx.stroke();
+      if(!reduced&&dodgeLight>.035){
+        const reactive=ctx.createLinearGradient(0,py-70,0,py+70);
+        reactive.addColorStop(0,"#ffc29b00");reactive.addColorStop(.5,rgb(255,174,131,dodgeLight*.85));reactive.addColorStop(1,"#ffc29b00");
+        ctx.lineWidth=2.2;ctx.strokeStyle=reactive;ctx.stroke();
+      }
+    }
+  }
+  function drawDodgePlayer(px,py,offset=0){
+    if(mode==="over"||mode==="revive"||(mode==="crash"&&crashTime>.12))return;
+    const color=skin().rgb;
+    ctx.save();ctx.lineCap="round";ctx.lineJoin="round";
+    if(!reduced&&dodgeTrail.length>1&&mode!=="crash"){
+      const count=dodgeTrail.length,groups=Math.min(6,count);
+      for(let k=0;k<groups;k++){
+        const from=Math.floor(k*count/groups),to=Math.floor((k+1)*count/groups),f=(from+to+1)/(2*count);
+        const a=dodgeTrail[from];ctx.beginPath();ctx.moveTo(a.x,a.y+offset);
+        for(let i=from+1;i<=to;i++){const b=dodgeTrail[i];ctx.lineTo(b?b.x:px,b?b.y+offset:py);}
+        ctx.strokeStyle=rgb(...color,.065*f);ctx.lineWidth=7+17*f;ctx.stroke();
+        ctx.strokeStyle=rgb(...color,.19*f);ctx.lineWidth=2+8*f;ctx.stroke();
+        ctx.strokeStyle=rgb(...color,.63*f);ctx.lineWidth=.7+2.6*f;ctx.stroke();
+      }
+    }
+    ctx.translate(px,py);
+    const ratio=Math.min(1,(canvas.width/W)/(canvas.height/H));ctx.scale(1,ratio);
+    if(mode==="crash"){const f=Math.max(.01,1-crashTime/.12);ctx.scale(f,f);ctx.globalAlpha=f;}
+    if(!reduced){
+      dodgeAssets();const radius=28+4*Math.sin(visualTime*3)+9*dodgeLight;
+      ctx.globalAlpha=.18+.23*dodgeLight;ctx.drawImage(dodgeGlowSprite,-radius,-radius,radius*2,radius*2);ctx.globalAlpha=mode==="crash"?Math.max(.01,1-crashTime/.12):1;
+    }
+    ctx.drawImage(playerTexture(),-32,-32,64,64);
+    if(coinPulse>.05){ctx.beginPath();ctx.arc(0,0,12+coinPulse*4,0,Math.PI*2);ctx.strokeStyle=rgb(255,211,141,coinPulse*.75);ctx.lineWidth=1.2;ctx.stroke();}
+    ctx.restore();
+  }
   function drawCorridor(alpha){
     ctx.setTransform(canvas.width/W,0,0,canvas.height/H,0,0);
-    const bg=ctx.createLinearGradient(0,0,0,H);bg.addColorStop(0,"#101925");bg.addColorStop(1,"#080a12");ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
     const offset=mode==="play"?lerp(run.previousCorridorOffset,run.corridorOffset,alpha):run.corridorOffset;
     const seed=run.corridorSeed,start=run.fractureStart,first=Math.floor(offset/CORRIDOR_GRID)*CORRIDOR_GRID,points=[];
     for(let z=first;z<=offset+H+CORRIDOR_GRID;z+=CORRIDOR_GRID){const b=corridorBounds(z,seed,start);points.push({y:H+offset-z,...b});}
-    for(let i=0;i<18;i++){const x=(i*83+23)%W,y=(i*71+run.time*44)%H;line(x,y,x,y+15,"#9ecbff13",.6);}
-    for(const side of ["left","right"]){
-      const edge=side==="left"?0:W;
-      ctx.beginPath();ctx.moveTo(edge,points[0].y);for(const q of points)ctx.lineTo(q[side],q.y);ctx.lineTo(edge,points.at(-1).y);ctx.closePath();
-      const glass=ctx.createLinearGradient(0,0,W,0);glass.addColorStop(0,"#24374e");glass.addColorStop(.5,"#465b75");glass.addColorStop(1,"#24374e");ctx.fillStyle=glass;ctx.fill();
-      ctx.beginPath();ctx.moveTo(points[0][side],points[0].y);for(const q of points)ctx.lineTo(q[side],q.y);ctx.strokeStyle="#9fd9ff25";ctx.lineWidth=5;ctx.stroke();ctx.strokeStyle="#d3ecffbb";ctx.lineWidth=.9;ctx.stroke();
-      for(let z=Math.ceil(offset/65)*65;z<offset+H;z+=65){const b=corridorAt(z,seed,start),y=H+offset-z,x=b[side];line(edge,y,x,y,"#b7d4ed18",.6);if(Math.abs(x-edge)>25)line(edge,y+18,x+(edge-x)*.48,y,"#b7d4ed12",.6);}
-    }
-    for(const coin of run.corridorCoins||[]){const y=H+offset-coin.z;if(!coin.collected&&y>-30&&y<H+30)drawCrumb(coin.x,y,coin.kind);}
     const px=mode==="play"?lerp(run.dpx,run.dx,alpha):run.dx,py=mode==="play"?lerp(run.py,run.y,alpha):run.y;
-    if(mode!=="revive"&&mode!=="over"&&!(mode==="crash"&&crashTime>.12)){
-      ctx.save();ctx.translate(px,py);const ratio=Math.min(1,(canvas.width/W)/(canvas.height/H));ctx.scale(1,ratio);ctx.drawImage(playerTexture(),-32,-32,64,64);ctx.restore();
-    }
+    drawDodgeBackground(offset);
+    drawCorridorWalls(points,offset,px,py);
+    for(const coin of run.corridorCoins||[]){const y=H+offset-coin.z;if(!coin.collected&&y>-30&&y<H+30)drawCrumb(coin.x,y,coin.kind);}
+    drawDodgePlayer(px,py,offset);
     for(const p of particles){const f=p.life/p.max;disk(p.x,p.y,p.size*(.45+.55*f),rgb(...p.color,f));}
     for(const r of rings){const f=1-r.life/r.max;ctx.beginPath();ctx.arc(r.x,r.y,12+f*(r.size||43),0,Math.PI*2);ctx.strokeStyle=rgb(...r.color,(1-f)*.65);ctx.lineWidth=1.5;ctx.stroke();}
     for(const l of labels){ctx.font="600 13px system-ui";ctx.fillStyle=rgb(255,218,158,l.life/l.max);ctx.fillText("+1",l.x,l.y);}
@@ -833,9 +937,7 @@ window.NoraDot = (() => {
   function drawDodge(alpha){
     if(corridorActive()){drawCorridor(alpha);return;}
     ctx.setTransform(canvas.width/W,0,0,canvas.height/H,0,0);
-    const bg=ctx.createLinearGradient(0,0,0,H);bg.addColorStop(0,"#101925");bg.addColorStop(1,"#080a12");ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
-    ctx.strokeStyle="#9ecbff13";ctx.lineWidth=.6;
-    for(let i=0;i<15;i++){const x=(i*83+23)%W,y=(i*71+run.time*44)%H;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x,y+19);ctx.stroke();}
+    drawDodgeBackground(run.time*55);
     for(const row of run.dodgeRows){
       const y=row.y-(mode==="play"?dodgeSpeed(run.passed,run.fractureStart)*STEP*(1-alpha):0);
       for(const b of row.blocks){if(b.w<=0)continue;const x=b.x,w=b.w,k=Math.min(w*.24,5+5*b.shape);
@@ -846,9 +948,7 @@ window.NoraDot = (() => {
       if(!row.collected)drawCrumb(row.coinX,y,row.kind);
     }
     const px=mode==="play"?lerp(run.dpx,run.dx,alpha):run.dx;
-    if(mode!=="revive"&&mode!=="over"&&!(mode==="crash"&&crashTime>.12)){
-      ctx.save();ctx.translate(px,DODGE_Y);const ratio=(canvas.width/W)/(canvas.height/H);ctx.scale(1,ratio);ctx.drawImage(playerTexture(),-32,-32,64,64);ctx.restore();
-    }
+    drawDodgePlayer(px,DODGE_Y);
     for(const p of particles){const f=p.life/p.max;disk(p.x,p.y,p.size*(.45+.55*f),rgb(...p.color,f));}
     for(const r of rings){const f=1-r.life/r.max;ctx.beginPath();ctx.arc(r.x,r.y,12+f*(r.size||43),0,Math.PI*2);ctx.strokeStyle=rgb(...r.color,(1-f)*.65);ctx.lineWidth=1.5;ctx.stroke();}
     for(const l of labels){ctx.font="600 13px system-ui";ctx.fillStyle=rgb(255,218,158,l.life/l.max);ctx.fillText("+1",l.x,l.y);}
@@ -928,7 +1028,7 @@ window.NoraDot = (() => {
       if(fracture){acc=0;fractureAdvance(dt);}
       else{acc+=dt;while(acc>=STEP&&mode==="play"&&!fracture){acc-=STEP;simulate(STEP);}}
     }else acc=0;
-    dodgeHaptics(now);pumpHouse();visual(dt);
+    dodgeHaptics(now);updateDodgeVisual(now,dt);pumpHouse();visual(dt);
     if(mode==="play"||mode==="crash"||now-renderAt>=1000/30){draw(clamp(acc/STEP,0,1));renderAt=now;}
     raf=requestAnimationFrame(tick);
   }
@@ -972,7 +1072,7 @@ window.NoraDot = (() => {
     closeIntro(false);closeShop();shopPanel=shopBody=shopBalance=shopStatus=null;shopState=null;viewId++;flightId++;clearTimeout(connectTimer);connectTimer=0;initialStartPending=false;queuedTicket=null;ticketRequest=null;cancelAnimationFrame(raf);raf=0;abort?.abort();abort=null;observer?.disconnect();observer=null;
     stopHouse(true);if(audio){const old=audio;audio=null;master=null;noiseBuffer=null;try{void old.close().catch(()=>{});}catch{}}
     fracture=null;fractureLayout(false);fractureHud?.remove();fractureStyle?.remove();fractureHud=fractureStyle=practiceSelect=null;
-    resetDodgeHaptics();root=canvas=ctx=null;last=acc=0;particles=[];rings=[];labels=[];trail=[];
+    resetDodgeHaptics();resetDodgeVisual();root=canvas=ctx=null;last=acc=0;particles=[];rings=[];labels=[];trail=[];
   }
   return {screen,mount,unmount,createRun,stepSeconds:STEP,speedAt,stageAt,gateShape,segments,witnessFor};
 })();
