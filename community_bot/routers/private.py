@@ -1974,7 +1974,9 @@ async def admin_users(callback: CallbackQuery, db: Database, settings: Settings)
     if not permitted(await user_permissions(db, settings, callback.from_user.id), MEMBER_PERMISSIONS):
         await callback.answer("Недостаточно прав.", show_alert=True)
         return
-    users = await db.list_users(limit=100)
+    # Mini App renders its own controls; Telegram inline keyboards remain bounded.
+    in_miniapp = callback.chat_instance == "miniapp-admin" and callback.id.startswith("web-")
+    users = await db.list_users(limit=-1 if in_miniapp else 100)
     await callback.answer()
     await callback.message.edit_text(
         "👤 <b>Профили и балансы</b>\n\nВыберите пользователя:",
