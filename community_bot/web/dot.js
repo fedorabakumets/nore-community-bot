@@ -16,7 +16,7 @@ window.NoraDot = (() => {
   const FRACTURE_END=120,FRACTURE_COLOR=[196,222,255];
   let fracture=null,fractureStart=100,fractureDone=false,fractureHud=null,fractureStyle=null,viewLeft=0,viewRight=W,practiceLevel=0,practiceSelect=null;
   const flightGravity=()=>!dodgeActive()&&(gravityMode(run.passed)||(run.rules>=4&&fractureMode(run.passed,run.fractureStart)));
-  const currentSpeed=()=>dodgeActive()?(run.rules>=7?corridorSpeed:dodgeSpeed)(run.passed,run.fractureStart):flightSpeed(run.time,run.passed,run.fractureStart,run.rules);
+  const currentSpeed=()=>dodgeActive()?(run.rules>=7?corridorSpeed:dodgeSpeed)(run.passed,run.fractureStart,run.rules):flightSpeed(run.time,run.passed,run.fractureStart,run.rules);
   const fractureActive=()=>run&&run.rules>=4&&run.passed>=fractureStart&&run.passed<FRACTURE_END;
   const phaseActive=()=>run&&phaseMode(run.passed,run.fractureStart,run.rules);
   const dodgeActive=()=>run&&dodgeMode(run.passed,run.fractureStart,run.rules);
@@ -345,7 +345,7 @@ window.NoraDot = (() => {
   function reset(ticket=null,practice=0){
     resetDodgeHaptics();resetDodgeVisual();stopHouse(true);flightId++;flightTicket=ticket;flaps=[];moves=[];pendingMove=null;dragId=null;reviveTick=null;reviveBusy=false;resultRequest=null;initialStartPending=false;clearTimeout(connectTimer);connectTimer=0;
     fracture=null;fractureDone=false;fractureLayout(false);fractureStart=100+(ticket?((ticket.seed>>>0)%4):Math.floor(Math.random()*4));
-    run=createRun(ticket?seededRandom(ticket.seed):Math.random,ticket?(ticket.rules||1):7,practice);if(run.rules>=4)fractureStart=run.fractureStart;particles=[];trail=[];rings=[];labels=[];crashTime=impact=stretch=coinPulse=shake=trailClock=0;
+    run=createRun(ticket?seededRandom(ticket.seed):Math.random,ticket?(ticket.rules||1):8,practice);if(run.rules>=4)fractureStart=run.fractureStart;particles=[];trail=[];rings=[];labels=[];crashTime=impact=stretch=coinPulse=shake=trailClock=0;
     zoom=1;bank=cameraY=nearFlash=gravityPulse=0;nearIds.clear();lastPace=-1;lastSpeed="";acc=0;last=0;mode="ready";stageTimer=0;theme=STAGES[0].color.slice();updateStage(false);updateHud();showOverlay();
   }
   function updateStage(announce){
@@ -457,7 +457,7 @@ window.NoraDot = (() => {
   function primeTicket(){
     if(queuedTicket||ticketRequest||!root)return;
     const view=viewId;
-    const promise=api("dot/start",{rules:7}).then(ticket=>{
+    const promise=api("dot/start",{rules:8}).then(ticket=>{
       if(view===viewId&&root&&ticket&&Number.isInteger(ticket.seed)&&typeof ticket.token==="string"){
         queuedTicket=ticket;
         if(introActive&&ticket.intro_seen){try{localStorage.setItem(introKey,"1");}catch{}closeIntro(false);}

@@ -96,11 +96,14 @@ RULES_V4_PREFIX = "DOTv4_"
 RULES_V5_PREFIX = "DOTv5_"
 RULES_V6_PREFIX = "DOTv6_"
 RULES_V7_PREFIX = "DOTv7_"
+RULES_V8_PREFIX = "DOTv8_"
 RUNNER = Path(__file__).with_name("dot_replay.mjs")
 REPLAY_LIMIT = asyncio.Semaphore(2)
 
 
 def ticket_rules(token):
+    if token.startswith(RULES_V8_PREFIX):
+        return 8
     if token.startswith(RULES_V7_PREFIX):
         return 7
     if token.startswith(RULES_V6_PREFIX):
@@ -130,11 +133,11 @@ async def issue(db, uid, now=None, rules=1):
         if recent["n"] >= 60:
             raise ValueError("Слишком много попыток. Попробуй через минуту.")
         token, seed = secrets.token_urlsafe(24), secrets.randbits(32)
-        if rules in (2, 3, 4, 5, 6, 7):
-            prefix = {2: RULES_V2_PREFIX, 3: RULES_V3_PREFIX, 4: RULES_V4_PREFIX, 5: RULES_V5_PREFIX, 6: RULES_V6_PREFIX, 7: RULES_V7_PREFIX}[rules]
+        if rules in (2, 3, 4, 5, 6, 7, 8):
+            prefix = {2: RULES_V2_PREFIX, 3: RULES_V3_PREFIX, 4: RULES_V4_PREFIX, 5: RULES_V5_PREFIX, 6: RULES_V6_PREFIX, 7: RULES_V7_PREFIX, 8: RULES_V8_PREFIX}[rules]
             token = prefix + secrets.token_urlsafe(24)[:26]
         else:
-            while token.startswith((RULES_V2_PREFIX, RULES_V3_PREFIX, RULES_V4_PREFIX, RULES_V5_PREFIX, RULES_V6_PREFIX, RULES_V7_PREFIX)):
+            while token.startswith((RULES_V2_PREFIX, RULES_V3_PREFIX, RULES_V4_PREFIX, RULES_V5_PREFIX, RULES_V6_PREFIX, RULES_V7_PREFIX, RULES_V8_PREFIX)):
                 token = secrets.token_urlsafe(24)
         await conn.execute(
             "INSERT INTO mini_dot_sessions(token,user_id,seed,issued_at,expires_at) VALUES(?,?,?,?,?)",
@@ -530,7 +533,7 @@ async def revive_handler(request):
 async def start_handler(request):
     body = await request.json() if request.can_read_body else {}
     requested = body.get("rules") if isinstance(body, dict) else None
-    rules = requested if type(requested) is int and requested in (2, 3, 4, 5, 6, 7) else 1
+    rules = requested if type(requested) is int and requested in (2, 3, 4, 5, 6, 7, 8) else 1
     return web.json_response(await issue(request.app["db"], request["actor"]["id"], rules=rules))
 
 

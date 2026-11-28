@@ -27,7 +27,8 @@ globalThis.NoraDotCore=(()=>{
   const dodgeSpeed=(n,start)=>Math.min(207,175+Math.max(0,n-start)*1.7);
   const CORRIDOR_START=400,CORRIDOR_STEP=170,CORRIDOR_GRID=5;
   const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
-  const corridorSpeed=(n,start)=>lerp(105,148,clamp((n-start)/(FRACTURE_END-start),0,1));
+  // Preserve replay of v7 flights; v8 uses a constant scrolling speed.
+  const corridorSpeed=(n,start,rules=7)=>rules>=8?105:lerp(105,148,clamp((n-start)/(FRACTURE_END-start),0,1));
   function corridorBounds(z,seed,start){
     const u=Math.max(0,z-CORRIDOR_START),p=clamp(u/((FRACTURE_END-start)*CORRIDOR_STEP),0,1);
     const taper=smooth(u/450),phase=(seed>>>0)/4294967296*Math.PI*2;
@@ -270,7 +271,7 @@ globalThis.NoraDotCore=(()=>{
       const dx=r.targetX-r.dx,dy=r.targetY-r.y,dist=Math.hypot(dx,dy),factor=dist?Math.min(1,DODGE_MOVE*dt/dist):0;
       r.dx+=dx*factor;r.y+=dy*factor;
       if(r.corridorGrace>0)r.corridorGrace=Math.max(0,r.corridorGrace-dt);
-      else r.corridorOffset+=corridorSpeed(r.passed,fractureStart)*dt;
+      else r.corridorOffset+=corridorSpeed(r.passed,fractureStart,rules)*dt;
       const z=r.corridorOffset+H-r.y;
       if(corridorCollision(r.dx,z,dodgeSeed,fractureStart)){r.dead=true;emit("crash");return;}
       for(const coin of r.corridorCoins)if(!claimed.has(coin.index)&&Math.hypot(r.dx-coin.x,z-coin.z)<R+11){claimed.add(coin.index);coin.collected=true;r.cookies++;emit("cookie");}

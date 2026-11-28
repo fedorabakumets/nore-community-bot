@@ -295,3 +295,16 @@ def test_dot_v7_move_validation():
 @pytest.mark.asyncio
 async def test_dot_v7_replay_initial_flight():
     assert await dot_api.replay(42, 166, [0], rules=7, moves=[]) == {"cookies": 0, "passed": 0, "ticks": 166}
+
+
+def test_dot_v8_move_validation():
+    token = "DOTv8_" + "x" * 26
+    assert dot_api.ticket_rules(token) == 8
+    assert dot_api.validate_moves({"moves": [[3, 180, 405]]}, token, 10) == [[3, 180, 405]]
+    with pytest.raises(ValueError):
+        dot_api.validate_moves({"moves": [[3, 180]]}, token, 10)
+
+
+@pytest.mark.asyncio
+async def test_dot_v8_replay_initial_flight():
+    assert await dot_api.replay(42, 166, [0], rules=8, moves=[]) == {"cookies": 0, "passed": 0, "ticks": 166}
