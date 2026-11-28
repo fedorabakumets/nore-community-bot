@@ -11,8 +11,11 @@ function syncTelegramPalette() {
   if (scene) root.style.setProperty('--active-music-bg', color);
   else root.style.removeProperty('--active-music-bg');
   $('meta[name="theme-color"]')?.setAttribute('content', color);
+  const desktopHeader = !scene && document.body.classList.contains('nora-desktop') &&
+    !document.querySelector('#app:is([data-screen="dot"], [data-screen="poker"]), .nora-game-screen');
+  const headerColor = desktopHeader ? getComputedStyle(root).getPropertyValue('--nora-surface').trim() || color : color;
   for (const [method, version] of [['setBackgroundColor','6.1'], ['setHeaderColor','6.9'], ['setBottomBarColor','7.10']]) {
-    try { if (tg?.isVersionAtLeast?.(version)) tg[method]?.(color); } catch {}
+    try { if (tg?.isVersionAtLeast?.(version)) tg[method]?.(method === 'setHeaderColor' ? headerColor : color); } catch {}
   }
 }
 if (tg) {

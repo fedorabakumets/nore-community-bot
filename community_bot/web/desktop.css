@@ -15,6 +15,9 @@ body.nora-desktop:not(.intro-playing) {
   background: var(--nora-background);
 }
 body.nora-desktop.nora-desktop-context { --desktop-context: clamp(210px, 21vw, 268px); }
+body.nora-desktop:not(.intro-playing, .nora-profile-music):not(:has(#app:is([data-screen="dot"], [data-screen="poker"])))::before {
+  background: var(--glass-panel);
+}
 body.nora-desktop:not(.intro-playing) #nav { display: none !important; }
 body.nora-desktop:not(.intro-playing) #desktop-sidebar {
   display: grid;
@@ -57,6 +60,10 @@ body.nora-desktop:not(.intro-playing) #desktop-sidebar {
   font-weight: 650;
 }
 .desktop-link[aria-disabled="true"] { opacity: .65; }
+body.nora-desktop :is(#desktop-sidebar, #desktop-header, #desktop-context) button:focus-visible {
+  outline: 2px solid var(--glass-link);
+  outline-offset: -2px;
+}
 body.nora-desktop:not(.intro-playing) #desktop-header {
   display: flex;
   align-items: center;
@@ -173,6 +180,29 @@ body.nora-desktop .desktop-home-games .game-shortcut { width: 100%; min-height: 
 body.nora-desktop #app:has(.desktop-home-games) .home-shortcuts { display: none; }
 body.nora-desktop #sheet[open]:not(:has(#music-library-profile,#nora-now-playing)) { inset-block: 0; }
 body.nora-desktop #scroll-jump { display: none !important; }
+
+@media (min-width: 760px) {
+  body.nora-desktop:not(.intro-playing) { --desktop-nav: 184px; }
+  .desktop-brand svg { width: 94px; }
+  .desktop-link { min-height: 40px; font-size: 14px; }
+  .desktop-location, #desktop-header button { font-size: 14px; }
+  .desktop-action, .desktop-friend, .desktop-pet { font-size: 14px; }
+  .desktop-card h2 { font-size: 17px; }
+  .desktop-meter { font-size: 13px; }
+  body.nora-desktop #app .home-intro h1 { font-size: clamp(41px, 4vw, 52px); }
+  body.nora-desktop #app .home-tagline { font-size: 16px; }
+  body.nora-desktop #app .home-meetup h2 { font-size: clamp(26px, 3.3vw, 44px); }
+  body.nora-desktop .desktop-home-games .game-shortcuts {
+    grid-template-columns: repeat(auto-fit, minmax(min(100px, 100%), 1fr));
+  }
+  body.nora-desktop .desktop-home-games .game-shortcut-name { font-size: 15px; }
+}
+
+@media (min-width: 760px) and (max-width: 1119px) {
+  body.nora-desktop .desktop-home-games .game-shortcuts:has(> :nth-child(6)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
 
 @media (max-width: 759px) {
   body.nora-desktop:not(.intro-playing) { --desktop-nav: 54px; }

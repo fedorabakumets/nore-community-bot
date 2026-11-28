@@ -36,6 +36,7 @@ window.NoraDesktop = (() => {
     staffchat:'M3 4h18v13H9l-6 5z M7 9h10 M7 12h7'
   };
   let viewKey = '';
+  let chromeScreen;
   let identity;
   const label = id => NoraI18n.html(labels[id]);
   const glyph = id => glyphs[id]
@@ -90,9 +91,17 @@ window.NoraDesktop = (() => {
   function update(name) {
     if (!data || mobile || !(nativeDesktop ? compact.matches : wide.matches)) {
       document.body.classList.remove('nora-desktop', 'nora-desktop-context');
+      if (chromeScreen !== undefined) {
+        chromeScreen = undefined;
+        syncTelegramPalette();
+      }
       return;
     }
     document.body.classList.add('nora-desktop');
+    if (chromeScreen !== tab) {
+      chromeScreen = tab;
+      syncTelegramPalette();
+    }
     const roles = [data.staff_chat_available && 'staffchat', data.admin_available && 'admin'].filter(Boolean);
     const current = sectionRoots[tab] || tab;
     const groups = [['home','community','events'],['games','lobbies','world'],['friends','pet','shop','wallet','lk'],roles];
@@ -123,6 +132,9 @@ window.NoraDesktop = (() => {
   }
   for (const query of [wide, compact, contextWidth]) query.addEventListener('change', () => {
     if (identity) update(identity);
+  });
+  tg?.onEvent?.('fullscreenChanged', () => {
+    if (document.body.classList.contains('nora-desktop')) syncTelegramPalette();
   });
   document.addEventListener('click', event => {
     const world = event.target.closest('[data-desktop-world]');
