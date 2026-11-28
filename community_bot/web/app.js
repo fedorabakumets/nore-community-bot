@@ -428,6 +428,7 @@ const mainTabScreens = {
 const screenHTML = content => `${demo?("<div class=\"demo\">" + NoraI18n.html("Демонстрация · пример данных, покупки отключены") + "</div>"):''}${content}`;
 let cancelPageSwipe, pageTouchInProgress;
 
+let renderedProfile = null;
 function render(swiped = false){if(!data)return;applyProfileTheme(data.profile);if(data.onboarding){showApplication(data.onboarding);return}if (tab === 'dice' && data.beta_games_available !== true) tab='games';if(profileTabLocked(tab))tab='lk';window.NoraCabinet?.syncHistory();if(data.profile.fill_percent===100){window.NoraShop?.preloadSeasonal();window.NoraPeople?.start()}const u=data.user,name=u.profile_name||u.telegram_name||NoraI18n.t("Друг");let content=Object.hasOwn(mainTabScreens,tab)?mainTabScreens[tab]()||'':'';
 if(tab==='commands')content=NoraCommands.screen();
 if(tab==='staffchat')content=window.NoraStaffChat?.screen()||("<section class=\"nora-staff-chat\"><h1>" + NoraI18n.html("Чат Норы") + "</h1><p class=\"sub\">" + NoraI18n.html("Экран чата не загрузился. Закрой и заново открой Нору.") + "</p><button type=\"button\" data-tab=\"community\" class=\"secondary\">" + NoraI18n.html("Назад") + "</button></section>");
@@ -443,13 +444,15 @@ if(tab==='history')content=window.NoraCabinet?.historyScreen()||'';
 if(tab==='notices')content=window.NoraCabinet?.noticesScreen()||'';
 if(window.NoraSea?.handles(tab))content=NoraSea.screen(tab);else if(window.NoraInteractive?.handles(tab))content=NoraInteractive.screen(tab);
 const app=$('#app'), html=screenHTML(content);
+const sameProfile = tab === 'lk' && app.dataset.screen === 'lk' && renderedProfile === html;
+renderedProfile = tab === 'lk' ? html : null;
 const expanded=app.dataset.screen===tab
   ?new Set([...app.querySelectorAll('details[open][data-retain-open]')].map(el=>el.dataset.retainOpen))
   :null;
 app.dataset.screen=tab;
 if(tab==='dot'&&!expanded)window.scrollTo(0,0);
 if(tab==='home'&&window.NoraHome)NoraHome.render(app,html);
-else if (!(tab === 'durak' && app.querySelector('#durak-root')) &&
+else if (!sameProfile && !(tab === 'durak' && app.querySelector('#durak-root')) &&
          !(tab === 'barricade' && app.querySelector('#barricade-root')) &&
          !(tab === 'dot' && app.querySelector('#dot-root')) &&
          !(tab === 'poker' && app.querySelector('#poker-root')) &&

@@ -213,3 +213,264 @@ body.nora-desktop #scroll-jump { display: none !important; }
   .desktop-link > span, .desktop-location > span, #desktop-header .desktop-search { display: none; }
   body.nora-desktop #app .home-meetup h2 { font-size: 23px; }
 }
+
+/* The profile keeps one set of controls across window sizes. */
+body.nora-desktop.nora-profile-music:has(#app[data-screen="lk"])::before,
+body.nora-desktop.nora-profile-music:has(#app[data-screen="lk"]) :is(#desktop-header, #desktop-sidebar) {
+  background: var(--music-profile-base);
+}
+body.nora-desktop #app[data-screen="lk"] { container: desktop-profile / inline-size; }
+body.nora-desktop #app[data-screen="lk"] .lk-screen {
+  --lk-desktop-radius: 20px;
+  --lk-desktop-rim: color-mix(in srgb, var(--profile-ink) 14%, transparent);
+  --lk-desktop-glass: color-mix(in srgb, var(--profile-button) 84%, transparent);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+body.nora-desktop #app[data-screen="lk"] .lk-title { display: block; margin: 0; }
+body.nora-desktop #app[data-screen="lk"] .lk-title h1 {
+  font-size: clamp(24px, 3vw, 32px);
+  margin: 0 0 2px;
+}
+body.nora-desktop #app[data-screen="lk"] .lk-desktop-label { display: block; }
+body.nora-desktop #app[data-screen="lk"] h2.lk-desktop-label {
+  font: 650 16px/1.25 var(--body-font, system-ui);
+  letter-spacing: 0;
+  margin: 0;
+  color: var(--profile-ink);
+}
+body.nora-desktop #app[data-screen="lk"] .lk-screen > .lk-identity {
+  position: relative;
+  display: grid;
+  grid-template-columns: clamp(68px, 12cqw, 132px) minmax(0, 1fr);
+  grid-template-areas: "photo name" "audio audio" "actions actions";
+  align-items: center;
+  gap: clamp(12px, 2.3cqw, 24px);
+  padding: clamp(13px, 3cqw, 30px);
+  margin: 0;
+  border: 1px solid var(--lk-desktop-rim);
+  border-radius: calc(var(--lk-desktop-radius) + 6px);
+  background:
+    radial-gradient(ellipse at 22% 0%, color-mix(in srgb, var(--red) 11%, transparent), transparent 70%),
+    linear-gradient(138deg, var(--profile-button), var(--profile-surface) 60%);
+}
+body.nora-desktop #app[data-screen="lk"] .lk-photo-wrap {
+  grid-area: photo;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  margin: 0;
+}
+body.nora-desktop #app[data-screen="lk"] .lk-photo-wrap > #profile-photo {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  border: 1px solid var(--lk-desktop-rim);
+  border-radius: clamp(15px, 2.4cqw, 26px);
+  margin: 0;
+  color: var(--profile-ink);
+  background: var(--profile-button);
+  font-size: clamp(28px, 6cqw, 58px);
+}
+body.nora-desktop #app[data-screen="lk"] .lk-photo-wrap > #change-avatar {
+  inset: auto -4px -4px auto;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--lk-desktop-rim);
+  color: var(--profile-ink);
+  background: var(--profile-button);
+}
+body.nora-desktop #app[data-screen="lk"] #change-avatar svg { width: 17px; height: 17px; }
+body.nora-desktop #app[data-screen="lk"] .lk-identity-copy {
+  grid-area: name;
+  margin: 0;
+  text-align: start;
+}
+body.nora-desktop #app[data-screen="lk"] :is(.lk-identity-heading, .lk-person-meta) { justify-content: flex-start; }
+body.nora-desktop #app[data-screen="lk"] .lk-identity-heading { gap: 4px 8px; }
+body.nora-desktop #app[data-screen="lk"] .lk-identity-heading h2 {
+  font-size: clamp(23px, 4.8cqw, 46px);
+  letter-spacing: -.04em;
+}
+body.nora-desktop #app[data-screen="lk"] .lk-identity-heading [data-lk-settings] {
+  width: 38px;
+  height: 38px;
+  background: var(--lk-desktop-glass);
+  border: 1px solid var(--lk-desktop-rim);
+}
+body.nora-desktop #app[data-screen="lk"] .lk-profile-audio {
+  grid-area: audio;
+  display: grid;
+  align-content: center;
+  min-width: 0;
+  gap: 10px;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--lk-desktop-rim);
+}
+body.nora-desktop #app[data-screen="lk"] .lk-profile-audio > .profile-track {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  gap: 5px;
+}
+body.nora-desktop #app[data-screen="lk"] .lk-profile-audio :is(.profile-track-toggle, .profile-track-save) {
+  min-height: 38px;
+  border-color: var(--lk-desktop-rim);
+}
+body.nora-desktop #app[data-screen="lk"] .lk-profile-audio > .profile-library-open {
+  justify-self: start;
+  min-height: 38px;
+  margin: 0;
+  padding: 7px 12px;
+  color: var(--profile-ink);
+  background: var(--lk-desktop-glass);
+  border: 1px solid var(--lk-desktop-rim);
+  border-radius: 999px;
+}
+body.nora-desktop #app[data-screen="lk"] .lk-identity > .tg-profile-actions {
+  grid-area: actions;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--lk-desktop-rim);
+  border-radius: 16px;
+  background: var(--lk-desktop-glass);
+  box-shadow: inset 0 1px color-mix(in srgb, var(--profile-ink) 7%, transparent);
+}
+body.nora-desktop #app[data-screen="lk"] .tg-profile-actions > .tg-profile-action {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-content: center;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px 7px;
+  min-height: 44px;
+  max-width: none;
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 12px;
+  color: var(--profile-ink);
+  text-align: start;
+}
+body.nora-desktop #app[data-screen="lk"] .tg-profile-action .lk-desktop-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 550;
+}
+body.nora-desktop #app[data-screen="lk"] .tg-profile-action-icon {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  background: none;
+}
+body.nora-desktop #app[data-screen="lk"] .tg-profile-action-icon svg { width: 17px; height: 17px; }
+body.nora-desktop #app[data-screen="lk"] .tg-profile-action small { margin-inline-start: auto; }
+body.nora-desktop #app[data-screen="lk"] .lk-screen > :is(.lk-profile-details, .tg-profile-economy, .lk-group) {
+  min-width: 0;
+  margin: 0;
+  padding: clamp(13px, 2cqw, 22px);
+  border-radius: var(--lk-desktop-radius);
+  border: 1px solid var(--profile-rule);
+  background: var(--profile-surface);
+}
+body.nora-desktop #app[data-screen="lk"] .lk-profile-details > h2 { margin-bottom: 4px; }
+body.nora-desktop #app[data-screen="lk"] :is(.tg-profile-economy,.lk-group) > h2 { margin-bottom: 8px; }
+body.nora-desktop #app[data-screen="lk"] .tg-profile-field > span { font-size: 13px; }
+body.nora-desktop #app[data-screen="lk"] .tg-profile-field > div { white-space: pre-wrap; }
+body.nora-desktop #app[data-screen="lk"] :is(.lk-row, .lk-summary, .lk-completion) {
+  border-radius: 10px;
+}
+body.nora-desktop #app[data-screen="lk"] :is(.lk-row-copy b, .lk-summary strong) { font-weight: 550; }
+body.nora-desktop #app[data-screen="lk"] .lk-row-icon { color: var(--profile-muted); }
+body.nora-desktop #app[data-screen="lk"] button:focus-visible { outline-offset: 2px; }
+body.nora-desktop #app[data-screen="lk"] :is(.lk-profile-details, .lk-group, .tg-profile-economy, .lk-completion,
+    .tg-profile-action-icon, .profile-track, .profile-track-toggle, .profile-track-save, .profile-library-open, #change-avatar) {
+  transition: none;
+}
+
+@container desktop-profile (min-width: 680px) {
+  body.nora-desktop #app[data-screen="lk"] .lk-screen {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  }
+  body.nora-desktop #app[data-screen="lk"] .lk-screen > :is(.lk-identity, .lk-title) { grid-column: 1 / -1; }
+  body.nora-desktop #app[data-screen="lk"] .lk-screen > .lk-identity {
+    grid-template-columns: clamp(100px, 12cqw, 132px) minmax(0, 1fr) minmax(200px, 30%);
+    grid-template-areas: "photo name audio" "actions actions actions";
+  }
+  body.nora-desktop #app[data-screen="lk"] .lk-identity > .tg-profile-actions { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  body.nora-desktop #app[data-screen="lk"] .lk-profile-audio {
+    align-self: stretch;
+    border-top: 0;
+    border-inline-start: 1px solid var(--lk-desktop-rim);
+  padding: 0;
+  padding-inline-start: 18px;
+  }
+  body.nora-desktop #app[data-screen="lk"] .lk-profile-details {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 18px;
+  }
+  body.nora-desktop #app[data-screen="lk"] .lk-profile-details > :is(h2, .tg-profile-field:first-of-type, .tg-profile-field:last-of-type) {
+    grid-column: 1 / -1;
+  }
+}
+
+body.nora-desktop #sheet:has(#person-profile) {
+  width: min(610px, calc(100% - 32px));
+  max-width: none;
+}
+body.nora-desktop #sheet #person-profile .profile-heading {
+  flex-direction: row;
+  align-items: center;
+  gap: 16px;
+  margin: 0;
+  padding: 14px;
+  background: var(--profile-surface);
+  border: 1px solid var(--profile-rule);
+  border-radius: 20px;
+}
+body.nora-desktop #sheet #person-profile .profile-heading > .person-photo {
+  flex: 0 0 clamp(64px, 13vw, 112px);
+  width: clamp(64px, 13vw, 112px);
+  margin: 0;
+  border-radius: 17px;
+  background: var(--profile-button);
+  font-size: 34px;
+}
+body.nora-desktop #sheet #person-profile .profile-heading > div {
+  min-width: 0;
+  margin: 0;
+  text-align: start;
+}
+body.nora-desktop #sheet #person-profile :is(.person-name-line, .person-profile-meta) { justify-content: flex-start; }
+
+@supports ((backdrop-filter: blur(14px)) or (-webkit-backdrop-filter: blur(14px))) {
+  body.nora-desktop #app[data-screen="lk"] .lk-identity > .tg-profile-actions {
+    -webkit-backdrop-filter: blur(14px) saturate(130%);
+    backdrop-filter: blur(14px) saturate(130%);
+  }
+}
+@media (hover: hover) {
+  body.nora-desktop #app[data-screen="lk"] :is(.tg-profile-action, .lk-summary, .lk-completion, .lk-row, .profile-library-open):hover {
+    background: color-mix(in srgb, var(--profile-ink) 8%, var(--profile-button));
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  body.nora-desktop #app[data-screen="lk"] :is(.tg-profile-action, .lk-row, .lk-summary, .lk-completion, .profile-library-open) {
+    transition: transform .19s cubic-bezier(.2,.75,.25,1);
+  }
+  body.nora-desktop #app[data-screen="lk"] :is(.tg-profile-action, .lk-row, .lk-summary, .lk-completion, .profile-library-open):active {
+    transform: scale(.985);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  body.nora-desktop #app[data-screen="lk"] .lk-identity > .tg-profile-actions {
+    background: var(--profile-button);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

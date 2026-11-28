@@ -1415,6 +1415,8 @@ window.NoraEnglish = Object.freeze({
   "Моё лобби": "My lobby",
   "Мужской персонаж": "Male character",
   "Музыка": "Music",
+  "Данные профиля": "Profile details",
+  "В Норе": "In NORA",
   "Музыкальный плеер": "Music player",
   "Музыкальная пластинка «?» (S1) — dedzytwo": "Music record \"?\" (S1) - dedzytwo",
   "Музыкальная пластинка «?» — dedzytwo": "Music record \"?\" —dedzytwo",

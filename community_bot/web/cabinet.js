@@ -24,11 +24,74 @@ window.NoraCabinet=(()=>{
     const hobbies=String(u.hobbies||'').split(/[,;\n]+/).map(s=>s.trim()).filter(Boolean);
     const row=(attrs,art,title,subtitle,badge='',cls='')=>`<button class="lk-row ${cls}" ${attrs}><span class="lk-row-icon">${art}</span><span class="lk-row-copy"><b>${title}</b><small>${subtitle}</small></span>${badge}<span class="lk-chevron" aria-hidden="true">›</span></button>`;
     const field=(label,value)=>`<div class="tg-profile-field"><span>${label}</span><div>${value}</div></div>`;
-    const action=(attrs,art,label,value='')=>`<button type="button" class="tg-profile-action" ${attrs} aria-label="${esc(label)}" title="${esc(label)}"><span class="tg-profile-action-icon">${art}</span>${value!==''?`<small>${value}</small>`:''}</button>`;
+    const action = (attrs, art, label, accessibleLabel = label, value = '') => `
+      <button type="button" class="tg-profile-action" ${attrs} aria-label="${esc(accessibleLabel)}" title="${esc(accessibleLabel)}">
+        <span class="tg-profile-action-icon">${art}</span>
+        <span class="lk-desktop-label">${esc(label)}</span>
+        ${value !== '' ? `<small>${value}</small>` : ''}
+      </button>`;
+    const desktopHeading = text => `<h2 class="lk-desktop-label">${NoraI18n.html(text)}</h2>`;
     return `<section class="lk-screen"><div class="lk-title nora-page-heading"><h1>${NoraI18n.html("Профиль")}</h1></div>
       <section class="lk-identity"><div class="lk-photo-wrap"><button type="button" class="profile-photo" id="profile-photo" aria-label="${NoraI18n.html("Открыть фото профиля")}">${esc((name.match(/[\p{L}\p{N}]/u)?.[0]||'?').toUpperCase())}</button><button id="change-avatar" aria-label="${data.has_avatar?NoraI18n.t("Заменить"):NoraI18n.t("Установить")} ${NoraI18n.html("фото")}" title="${NoraI18n.html("Фото до")} ${AVATAR_MAX_MB} ${NoraI18n.html("МБ")}">${profileIcon('camera')}</button></div>
-      <div class="lk-identity-copy"><div class="lk-identity-heading"><h2>${esc(name)}</h2>${tgkLink(u.tg_channel_url)}<button data-lk-settings aria-label="${NoraI18n.html("Настройки профиля")}">${profileIcon('gear')}</button></div><div class="lk-person-meta">${NoraPrefix(p.prefix)||`<span class="lk-role">${esc(NoraI18n.t(p.role))}</span>`}<span class="social-like-count" aria-label="${NoraI18n.html("Лайки:")} ${number(p.likes??0)}">${profileLikeText(p.likes)}</span></div></div>${NoraProfileTrack.html(data.profile_track, '/api/profile/track')}${NoraProfileTrack.libraryButton()}<div class="tg-profile-actions">${action('id="edit-profile"',profileIcon('edit'),NoraI18n.t("изменить"))}${action('data-tab="wallet"',profileIcon('cookie'),NoraI18n.t("кошелёк"),number(u.cookies))}${action('data-lk-reputation',profileIcon('shield'),NoraI18n.t("репутация"),number(u.reputation))}${action('data-presence-settings',profileIcon('lock'),u.profile_private?NoraI18n.t("Приватность: скрыт"):NoraI18n.t("Приватность: открыт"))}</div><div class="tg-profile-fields">${field(NoraI18n.t("о себе"),esc(u.profile_bio||NoraI18n.t("Добавь пару слов о себе.")))}${field(NoraI18n.t("день рождения"),u.birth_date?`<time datetime="${esc(u.birth_date)}">${esc(u.birth_date.split('-').reverse().join('.'))}</time>${age?' · '+number(age)+' '+years:''}`:(age?number(age)+' '+years:NoraI18n.t("Не указана")))}${field(NoraI18n.t("город"),esc(u.city||NoraI18n.t("Не указан")))}${field(NoraI18n.t("увлечения"),hobbies.length?`<div class="lk-hobbies">${hobbies.slice(0,2).map(h=>`<span>${esc(h)}</span>`).join('')}${hobbies.length>2?`<button data-lk-hobbies aria-label="${NoraI18n.html("Все увлечения")}">+${hobbies.length-2}</button>`:''}</div>`:NoraI18n.t("Не указаны"))}</div><input hidden type="file" id="avatar-file" accept="${AVATAR_ACCEPT}"></section><section class="lk-account tg-profile-economy" aria-label="${NoraI18n.html("Репутация и лимиты")}"><button class="lk-summary" data-lk-reputation>${profileIcon('tag')}<span><strong>${esc(NoraI18n.t(p.tier))} ${NoraI18n.html("· скидка")} ${number(p.discount)}%</strong><small>${NoraI18n.html("Осталось")} ${number(p.actions_left)} ${NoraI18n.html("из")} ${number(p.daily_actions)} ${NoraI18n.html("действий")}</small></span><span class="lk-chevron" aria-hidden="true">›</span></button><button class="lk-completion" data-lk-reputation><span class="${p.fill_percent===100?'lk-complete-icon':'lk-pending-icon'}">${profileIcon('check')}</span><span>${NoraI18n.html("Профиль заполнен на")} ${number(p.fill_percent)}%</span><span class="lk-chevron" aria-hidden="true">›</span></button></section><div class="lk-group">${row('data-tab="pet"',navIcon('pet'),NoraI18n.t("Питомец"),data.pet?esc(data.pet.name):NoraI18n.t("Выбрать питомца в магазине"))}${row('data-tab="community"',navIcon('community'),NoraI18n.t("Коммьюнити"),NoraI18n.t("Друзья и команда Норы"))}</div>
-      <div class="lk-group lk-settings-group">${row('data-tab="notices"',icon('bell'),NoraI18n.t("Уведомления"),data.unread_notices?`${NoraI18n.html("Непрочитанных:")} <span class="lk-unread-count">${number(data.unread_notices)}</span>`:NoraI18n.t("Новости и настройки"),'',data.unread_notices?'lk-row-glow':'')}${row('data-lk-privacy',profileIcon('lock'),NoraI18n.t("Приватность"),NoraI18n.t("Профиль и активность"))}${data.admin_available?row('data-tab="admin"',profileIcon('shield'),NoraI18n.t("Админ-панель"),NoraI18n.t("Очередь, люди, чат и система"),`<span class="lk-admin-role">${NoraPrefix(p.prefix)||`<span class="lk-role">${esc(NoraI18n.t(p.role))}</span>`}</span>`):''}</div>
+      <div class="lk-identity-copy">
+        <div class="lk-identity-heading">
+          <h2>${esc(name)}</h2>${tgkLink(u.tg_channel_url)}
+          <button type="button" data-lk-settings aria-label="${NoraI18n.html("Настройки профиля")}">${profileIcon('gear')}</button>
+        </div>
+        <div class="lk-person-meta">
+          ${NoraPrefix(p.prefix)||`<span class="lk-role">${esc(NoraI18n.t(p.role))}</span>`}
+          <span class="social-like-count" aria-label="${NoraI18n.html("Лайки:")} ${number(p.likes??0)}">${profileLikeText(p.likes)}</span>
+        </div>
+      </div>
+      <div class="lk-profile-audio">
+        ${desktopHeading("Музыка")}
+        ${NoraProfileTrack.html(data.profile_track, '/api/profile/track')}
+        ${NoraProfileTrack.libraryButton()}
+      </div>
+      <div class="tg-profile-actions">
+        ${action('id="edit-profile"', profileIcon('edit'), NoraI18n.t("Редактировать профиль"))}
+        ${action('data-tab="wallet"', profileIcon('cookie'), NoraI18n.t("Кошелёк"), undefined, number(u.cookies))}
+        ${action('data-lk-reputation', profileIcon('shield'), NoraI18n.t("Репутация"), undefined, number(u.reputation))}
+        ${action('data-presence-settings', profileIcon('lock'), NoraI18n.t("Приватность"), u.profile_private ? NoraI18n.t("Приватность: скрыт") : NoraI18n.t("Приватность: открыт"))}
+      </div>
+      <input hidden type="file" id="avatar-file" accept="${AVATAR_ACCEPT}">
+      </section>
+      <section class="tg-profile-fields lk-profile-details">
+        ${desktopHeading("Данные профиля")}
+        ${field(NoraI18n.t("о себе"), esc(u.profile_bio || NoraI18n.t("Добавь пару слов о себе.")))}
+        ${field(NoraI18n.t("день рождения"), u.birth_date
+          ? `<time datetime="${esc(u.birth_date)}">${esc(u.birth_date.split('-').reverse().join('.'))}</time>${age ? ' · ' + number(age) + ' ' + years : ''}`
+          : age ? number(age) + ' ' + years : NoraI18n.t("Не указана"))}
+        ${field(NoraI18n.t("город"), esc(u.city || NoraI18n.t("Не указан")))}
+        ${field(NoraI18n.t("увлечения"), hobbies.length ? `<div class="lk-hobbies">
+          ${hobbies.slice(0,2).map(h=>`<span>${esc(h)}</span>`).join('')}
+          ${hobbies.length>2 ? `<button data-lk-hobbies aria-label="${NoraI18n.html("Все увлечения")}">+${hobbies.length-2}</button>` : ''}
+        </div>` : NoraI18n.t("Не указаны"))}
+      </section>
+      <section class="lk-account tg-profile-economy" aria-label="${NoraI18n.html("Репутация и лимиты")}">
+        ${desktopHeading("Репутация и лимиты")}
+        <button class="lk-summary" data-lk-reputation>
+          ${profileIcon('tag')}<span><strong>${esc(NoraI18n.t(p.tier))} ${NoraI18n.html("· скидка")} ${number(p.discount)}%</strong>
+          <small>${NoraI18n.html("Осталось")} ${number(p.actions_left)} ${NoraI18n.html("из")} ${number(p.daily_actions)} ${NoraI18n.html("действий")}</small></span>
+          <span class="lk-chevron" aria-hidden="true">›</span>
+        </button>
+        <button class="lk-completion" data-lk-reputation>
+          <span class="${p.fill_percent===100?'lk-complete-icon':'lk-pending-icon'}">${profileIcon('check')}</span>
+          <span>${NoraI18n.html("Профиль заполнен на")} ${number(p.fill_percent)}%</span>
+          <span class="lk-chevron" aria-hidden="true">›</span>
+        </button>
+      </section>
+      <div class="lk-group">
+        ${desktopHeading("В Норе")}
+        ${row('data-tab="pet"',navIcon('pet'),NoraI18n.t("Питомец"),data.pet?esc(data.pet.name):NoraI18n.t("Выбрать питомца в магазине"))}
+        ${row('data-tab="community"',navIcon('community'),NoraI18n.t("Коммьюнити"),NoraI18n.t("Друзья и команда Норы"))}
+      </div>
+      <div class="lk-group lk-settings-group">
+        ${desktopHeading("Настройки")}
+        ${row('data-tab="notices"',icon('bell'),NoraI18n.t("Уведомления"),data.unread_notices?`${NoraI18n.html("Непрочитанных:")} <span class="lk-unread-count">${number(data.unread_notices)}</span>`:NoraI18n.t("Новости и настройки"),'',data.unread_notices?'lk-row-glow':'')}
+        ${row('data-lk-privacy',profileIcon('lock'),NoraI18n.t("Приватность"),NoraI18n.t("Профиль и активность"))}
+        ${data.admin_available?row('data-tab="admin"',profileIcon('shield'),NoraI18n.t("Админ-панель"),NoraI18n.t("Очередь, люди, чат и система"),`<span class="lk-admin-role">${NoraPrefix(p.prefix)||`<span class="lk-role">${esc(NoraI18n.t(p.role))}</span>`}</span>`):''}
+      </div>
       </section>`;
   }
   function reputationSheet(){const u=data.user,p=data.profile;sheet(`${sheetHeading(NoraI18n.t("Репутация и лимиты"))}<section class="lk-reputation"><div class="lk-rep-overview"><span class="lk-medal" aria-hidden="true">${medal()}</span><div><b class="lk-tier">${esc(NoraI18n.t(p.tier))}</b><strong>${number(u.reputation)} / 100</strong><small>${NoraI18n.html("Скидка в магазине")} ${number(p.discount)}%</small></div><progress max="100" value="${Math.min(100,Math.max(0,Number(u.reputation)))}" aria-label="${NoraI18n.html("Репутация")}"></progress></div><div class="lk-limit-list">${statRow(NoraI18n.t("Действий осталось сегодня"),number(p.actions_left)+' / '+number(p.daily_actions),'daily')}${statRow(NoraI18n.t("Запросов к Норе ИИ в день"),number(p.ai_daily_requests),'ai')}${statRow(NoraI18n.t("Потолок репутации"),number(p.reputation_cap),'cap')}${statRow(NoraI18n.t("Предупреждения"),number(u.warnings),'warnings')}${statRow(NoraI18n.t("Щиты от −реп"),number(u.hate_shields),'shields')}${statRow(NoraI18n.t("Можно ставить −реп"),p.can_minus?NoraI18n.t("Да"):NoraI18n.t("Нет"),'minus')}</div><div class="lk-fill"><div><b>${NoraI18n.html("Заполнение профиля")} ${q('fill')}</b><strong>${number(p.fill_percent)}%</strong></div><div class="lk-fill-checks">${p.blocks.map(x=>`<span class="${x.filled?'filled':''}"><i>${x.filled?'✓':'○'}</i> ${esc(NoraI18n.t(x.title))}</span>`).join('')}</div>${p.fill_percent<100?("<button class=\"lk-edit\" id=\"edit-profile\">" + NoraI18n.html("Заполнить профиль") + "</button>"):''}</div><button class="text-btn lk-levels" data-lk-levels>${NoraI18n.html("Все уровни и возможности ›")}</button><p class="footer-note lk-reset">${NoraI18n.html("↻ Обновление лимитов ·")} ${esc(p.timezone==='Europe/Moscow'?NoraI18n.t("Москва"):p.timezone)}</p></section>`)}

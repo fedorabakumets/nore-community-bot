@@ -1624,12 +1624,12 @@ window.NoraProfileTrack = (() => {
       if (typeof data !== 'undefined' && data) {
         if (result.profile_track) {
           data.profile_track = result.profile_track;
-          const identity = document.querySelector('#app .lk-identity');
-          if (identity) {
-            const old = identity.querySelector(':scope > .profile-track');
+          const profileAudio = document.querySelector('#app .lk-profile-audio');
+          if (profileAudio) {
+            const old = profileAudio.querySelector('.profile-track');
             const markup = html(result.profile_track, '/api/profile/track');
             if (old) old.outerHTML = markup;
-            else identity.querySelector(':scope > .profile-library-open')?.insertAdjacentHTML('beforebegin', markup);
+            else profileAudio.querySelector('.profile-library-open')?.insertAdjacentHTML('beforebegin', markup);
           }
         } else if (data.profile_track?.id === result.id) {
           data.profile_track.saved = result.saved;
