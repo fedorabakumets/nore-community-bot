@@ -147,3 +147,11 @@
   .active .identity { transform: none; }
   .winner .identity { animation: none; }
 }
+
+@media(max-width:600px) {
+  .shell { position: relative; inset: auto; flex: 1; min-width: 0; margin: 4px 8px; display: flex; }
+  .table { height: auto; flex: 1; min-width: 0; grid-template-rows: minmax(106px,auto) minmax(100px,1fr) minmax(104px,auto); }
+  .identity em { display: inline; font-size: .43rem; margin-left: 2px; letter-spacing: 0; }
+  .bottom .hole:hover { transform: none; }
+  .action, .sitting { max-width: 100%; }
+}
