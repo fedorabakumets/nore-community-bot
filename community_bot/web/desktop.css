@@ -1,0 +1,185 @@
+#desktop-sidebar, #desktop-header, #desktop-context, .desktop-home-games { display: none; }
+
+body.nora-desktop:not(.intro-playing) {
+  --desktop-nav: 172px;
+  --desktop-context: 0px;
+  --desktop-line: var(--glass-line);
+  --desktop-top: var(--safe-top);
+  display: grid;
+  grid-template-columns: var(--desktop-nav) minmax(0, 1fr) var(--desktop-context);
+  grid-template-rows: auto 1fr;
+  align-items: start;
+  min-height: 100dvh;
+  height: auto;
+  padding: var(--desktop-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+  background: var(--nora-background);
+}
+body.nora-desktop.nora-desktop-context { --desktop-context: clamp(210px, 21vw, 268px); }
+body.nora-desktop:not(.intro-playing) #nav { display: none !important; }
+body.nora-desktop:not(.intro-playing) #desktop-sidebar {
+  display: grid;
+  align-content: start;
+  grid-column: 1;
+  grid-row: 1 / 3;
+  position: sticky;
+  top: var(--desktop-top);
+  height: calc(100dvh - var(--desktop-top) - var(--safe-bottom));
+  overflow: auto;
+  padding: 12px 10px;
+  background: var(--glass-panel);
+  border-right: 1px solid var(--desktop-line);
+}
+.desktop-brand, .desktop-link, #desktop-header button, .desktop-action, .desktop-friend {
+  background: none;
+  color: var(--nora-text);
+}
+.desktop-brand { display: flex; align-items: center; padding: 4px 8px 12px; min-height: 52px; }
+.desktop-brand svg { display: block; width: 86px; height: auto; overflow: visible; }
+.desktop-nav-group { display: grid; gap: 2px; padding: 8px 0; }
+.desktop-nav-group + .desktop-nav-group { border-top: 1px solid var(--desktop-line); }
+.desktop-link {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  min-height: 38px;
+  padding: 6px 9px;
+  text-align: left;
+  border-radius: 9px;
+  color: var(--glass-muted);
+  font-size: 13px;
+  line-height: 1.22;
+}
+.desktop-link svg { width: 18px; height: 18px; flex: none; }
+.desktop-link:hover, .desktop-friend:hover, #desktop-header button:hover { background: var(--glass-raised); color: var(--nora-text); }
+.desktop-link[aria-current="page"] {
+  color: var(--glass-link);
+  background: color-mix(in srgb, var(--red) 11%, var(--glass-panel));
+  font-weight: 650;
+}
+.desktop-link[aria-disabled="true"] { opacity: .65; }
+body.nora-desktop:not(.intro-playing) #desktop-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  grid-column: 2 / -1;
+  grid-row: 1;
+  min-height: 58px;
+  padding: 8px clamp(12px, 2vw, 26px);
+  background: var(--glass-panel);
+  border-bottom: 1px solid var(--desktop-line);
+  position: sticky;
+  top: var(--desktop-top);
+  z-index: 5;
+}
+.desktop-location, .desktop-tools { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.desktop-location { font-size: 13px; color: var(--glass-muted); }
+.desktop-location b { color: var(--nora-text); font-weight: 650; }
+.desktop-location span::after { content: "›"; padding-left: 8px; }
+#desktop-header button {
+  display: grid;
+  place-items: center;
+  min-height: 34px;
+  min-width: 34px;
+  padding: 5px 8px;
+  border: 1px solid var(--desktop-line);
+  border-radius: 9px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+#desktop-header .desktop-balance { font-weight: 650; }
+#desktop-header .desktop-avatar, #desktop-header .notice-icon { width: 34px; height: 34px; padding: 0; overflow: hidden; }
+#desktop-header .notice-icon svg { width: 17px; height: 17px; }
+#desktop-header .desktop-avatar > span { display: grid; place-items: center; width: 100%; height: 100%; background: var(--glass-raised); }
+#desktop-header .desktop-avatar img { width: 100%; height: 100%; object-fit: cover; }
+body.nora-desktop:not(.intro-playing) #app:not([data-screen="dot"], [data-screen="poker"]) {
+  grid-column: 2;
+  grid-row: 2;
+  width: 100%;
+  min-width: 0;
+  max-width: 1060px;
+  margin: 0 auto;
+  padding: clamp(12px, 2.4vw, 30px) clamp(12px, 2.4vw, 30px) 84px;
+}
+body.nora-desktop:not(.intro-playing):has(#app[data-screen="games"]) { height: auto; min-height: 100dvh; }
+body.nora-desktop:not(.intro-playing) #app[data-screen="games"] {
+  position: relative !important;
+  inset: auto;
+  display: block;
+  overflow: visible;
+  padding: clamp(12px, 2.4vw, 30px) clamp(12px, 2.4vw, 30px) 84px !important;
+}
+body.nora-desktop #app[data-screen="games"] .games-screen-fit { grid-template-rows: auto auto auto; }
+body.nora-desktop #app[data-screen="games"] .games-catalog { grid-template-rows: auto 132px; gap: 10px; }
+body.nora-desktop #app[data-screen="games"] .game-shortcuts {
+  grid-template-columns: repeat(auto-fit, minmax(min(108px, 100%), 1fr));
+  grid-template-rows: auto;
+}
+body.nora-desktop #app[data-screen="games"] .game-shortcut:nth-child(n) { grid-column: auto; min-height: 105px; }
+body.nora-desktop #game-lobbies-title { scroll-margin-top: calc(var(--desktop-top) + 70px); }
+body.nora-desktop:not(.intro-playing):is(:has(#app[data-screen="dot"]), :has(#app[data-screen="poker"])) {
+  display: block;
+  padding: 0;
+}
+body.nora-desktop:is(:has(#app[data-screen="dot"]), :has(#app[data-screen="poker"])) :is(#desktop-sidebar,#desktop-header) {
+  display: none !important;
+}
+body.nora-desktop-context:not(.intro-playing) #desktop-context {
+  display: grid;
+  gap: 12px;
+  align-self: stretch;
+  align-content: start;
+  grid-column: 3;
+  grid-row: 2;
+  min-width: 0;
+  padding: 18px 12px;
+  border-left: 1px solid var(--desktop-line);
+}
+.desktop-card { display: grid; gap: 8px; background: var(--glass-panel); padding: 12px; border-radius: 13px; }
+.desktop-card h2 { margin: 0; font-size: 16px; line-height: 1.2; }
+.desktop-action { text-align: left; color: var(--glass-link); font-size: 13px; min-height: 30px; padding: 0; }
+.desktop-action:hover { text-decoration: underline; }
+.desktop-friend, .desktop-pet { display: flex; align-items: center; gap: 8px; text-align: left; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+.desktop-friend { padding: 4px; border-radius: 8px; }
+.desktop-friend .person-avatar { width: 32px; height: 32px; flex: none; }
+.desktop-friend small, .desktop-pet small { display: block; color: var(--glass-muted); }
+.desktop-pet img { border-radius: 10px; flex: none; }
+.desktop-meter { display: grid; grid-template-columns: 1fr auto; gap: 2px 7px; font-size: 12px; color: var(--glass-muted); }
+.desktop-meter meter { grid-column: 1 / -1; grid-row: 2; width: 100%; height: 6px; }
+.desktop-meter small { font-size: inherit; }
+body.nora-desktop #app .community-home { display: grid; grid-template-columns: minmax(0, 1fr); }
+body.nora-desktop #app .home-intro { grid-template-columns: 1fr; margin-bottom: 8px; }
+body.nora-desktop #app .home-intro .home-wordmark { display: none; }
+body.nora-desktop #app .home-stories { margin-block: 4px 10px; }
+body.nora-desktop #app .home-meetup { min-height: clamp(195px, 25vw, 278px); padding: clamp(14px, 2vw, 24px); }
+body.nora-desktop #app .home-meetup::after {
+  background: linear-gradient(90deg,#110b11ef,#110b11a8 47%,#110b1138), linear-gradient(0deg,#110b11bc,transparent 60%);
+}
+body.nora-desktop #app .home-meetup-cover { opacity: .92; }
+body.nora-desktop #app .home-meetup h2 { font-size: clamp(23px, 3.3vw, 40px); }
+body.nora-desktop .desktop-home-games { display: grid; gap: 8px; margin: 14px 0; }
+body.nora-desktop .desktop-home-games .game-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(94px,100%),1fr));
+  gap: 8px;
+}
+body.nora-desktop .desktop-home-games .game-shortcut { width: 100%; min-height: 92px; aspect-ratio: auto; margin: 0; }
+.desktop-world-entry {
+  display: flex; align-items: center; justify-content: space-between;
+  min-height: 44px; padding: 9px 14px; border-radius: 11px;
+  background: var(--glass-panel); border: 1px solid var(--desktop-line);
+  color: var(--nora-text); font-weight: 650;
+}
+body.nora-desktop #app:has(.desktop-home-games) .home-shortcuts { display: none; }
+body.nora-desktop #sheet[open]:not(:has(#music-library-profile,#nora-now-playing)) { inset-block: 0; }
+body.nora-desktop #scroll-jump { display: none !important; }
+
+@media (max-width: 759px) {
+  body.nora-desktop:not(.intro-playing) { --desktop-nav: 54px; }
+  body.nora-desktop:not(.intro-playing) #desktop-sidebar { padding-inline: 5px; }
+  .desktop-brand { padding-inline: 0; }
+  .desktop-brand svg { width: 100%; }
+  .desktop-link { justify-content: center; padding-inline: 0; }
+  .desktop-link > span, .desktop-location > span, #desktop-header .desktop-search { display: none; }
+  body.nora-desktop #app .home-meetup h2 { font-size: 23px; }
+}

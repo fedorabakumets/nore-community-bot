@@ -131,6 +131,7 @@ window.addEventListener('pagehide', () => {
 let applicationScreen = null;
 
 function showCitySetup() {
+  document.body.classList.remove('nora-desktop', 'nora-desktop-context');
   applicationScreen = null;
   barricadeView?.unmount();
   unmountPoker?.();
@@ -179,6 +180,7 @@ function showCitySetup() {
 }
 
 function showApplication(application) {
+  document.body.classList.remove('nora-desktop', 'nora-desktop-context');
   cancelPageSwipe?.();
   applicationScreen = application;
   barricadeView?.unmount();
@@ -449,6 +451,7 @@ else if (!(tab === 'durak' && app.querySelector('#durak-root')) &&
          !(tab === 'dot' && app.querySelector('#dot-root')) &&
          !(tab === 'poker' && app.querySelector('#poker-root')) &&
          !(tab === 'dice' && app.querySelector('#dice-root'))) app.innerHTML=html;
+window.NoraDesktop?.sync(name);
 mountPoker();
 if(tab==='dice')window.NoraDice?.mount(app.querySelector('#dice-root'), {api,tg,exit:()=>goToTab('games')});else window.NoraDice?.unmount();
 mountDurak();
@@ -573,7 +576,7 @@ function bookEvent(button) {
   sheet(`<span class="eyebrow">${NoraI18n.html("Встретимся?")}</span><h2>${esc(event.title)}</h2><p class="sub">${event.price?NoraI18n.t("Стоимость билета"):NoraI18n.t("Участие бесплатное")}</p><div class="amount">${event.price?number(event.price)+' 🍪':'0 🍪'}</div><button class="primary" id="pay">${event.price?NoraI18n.t("Подтвердить оплату"):NoraI18n.t("Подтвердить участие")}</button>`);
   $('#pay').onclick = () => perform('events/join', payload);
 }
-function goToTab(next, prepare, refreshAfter = false, {swiped = false} = {}) {
+function goToTab(next, prepare, refreshAfter = false, {swiped = false, after} = {}) {
   if (next === 'dice' && data?.beta_games_available !== true) {toast('SOON');return;}
   if(next==='staffchat'&&!data?.staff_chat_available){toast(NoraI18n.t("Чат пока доступен только команде Норы"));return;}
   if (profileTabLocked(next)) {
@@ -588,6 +591,7 @@ function goToTab(next, prepare, refreshAfter = false, {swiped = false} = {}) {
     NoraShop.tabChanged(tab, from);
     render(swiped);
     window.scrollTo(0, 0);
+    after?.();
     if (refreshAfter && tab !== 'admin') refresh();
   });
 }

@@ -122,6 +122,11 @@ window.NoraInteractive = (() => {
     </button>`;
   }
 
+  function gameShortcuts(activeOnly = false) {
+    return gameChoices.filter(game => !activeOnly || game !== 'dice' ||
+      data.beta_games_available === true).map(game => gameShortcut(game)).join("");
+  }
+
   function noraGameCard() {
     return `<button type="button" class="nora-game-card" id="nora-game-open" aria-label="${NoraI18n.html("НОРА — войти в воксельный мир")}">
       <svg class="nora-game-card-art" viewBox="0 0 320 280" fill="none" shape-rendering="crispEdges" aria-hidden="true" focusable="false">
@@ -225,7 +230,7 @@ window.NoraInteractive = (() => {
   function gamesScreen() {
     return `<section class="games-screen-fit"><div class="games-heading nora-page-heading">${back(parent("games"), NoraI18n.t("Коммьюнити"))}<h1>${NoraI18n.html("Игры")}</h1></div>
       <div class="games-catalog">
-        <div class="game-shortcuts" role="group" aria-label="${NoraI18n.html("Выбор игры")}">${gameChoices.map(game => gameShortcut(game)).join("")}</div>
+        <div class="game-shortcuts" role="group" aria-label="${NoraI18n.html("Выбор игры")}">${gameShortcuts()}</div>
         ${noraGameCard()}
       </div>
       <section class="game-lobbies" aria-labelledby="game-lobbies-title">
@@ -518,6 +523,7 @@ window.NoraInteractive = (() => {
     }
     loadedAt[view] = performance.now();
     delete errors[view];
+    if (view === "friends") window.NoraDesktop?.renderContext();
   }
   async function load(view, force = false, roomId = undefined) {
     if (!liveViews.has(view) || !auth || !data) return;
@@ -1033,5 +1039,17 @@ window.NoraInteractive = (() => {
     handles: (view) => views.has(view),
     live: (view) => liveViews.has(view),
     friendsCount: () => state.friends?.counts?.incoming || 0,
+    gameShortcuts,
+    loadDesktopFriends() {
+      if (!fetching.friends && performance.now() - (loadedAt.friends ?? -Infinity) >= 30000) load("friends");
+    },
+    desktopFriends() {
+      return (state.friends?.friends || []).slice(0, 3).map(person =>
+        '<button type="button" class="desktop-friend" data-person-view="'+esc(person.id)+'" data-desktop-key="friend-'+
+        esc(person.id)+'"><span class="person-avatar" data-person-avatar="'+esc(person.id)+'" '+
+        (person.has_avatar===false?'data-avatar-unavailable':'')+'>'+initials(person.name)+'</span><span><b>'+
+        NoraPrefix(person.prefix)+esc(person.name)+'</b><small>'+
+        esc(window.NoraPeople?.presenceLine(person.presence)||'')+'</small></span></button>').join("");
+    },
   };
 })();
