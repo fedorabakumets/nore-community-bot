@@ -139,3 +139,33 @@
   .controls > button { min-width: 0; min-height: 44px; }
   .raise, .waitingControls { grid-column: 1 / -1; }
 }
+
+/* Fill exactly the available safe viewport. Controls reserve only their actual height. */
+.room,.loading,.joinPage { height:100%; min-height:0; max-height:100%; overflow:hidden; }
+.room { display:flex; flex-direction:column; }
+.tableStage { flex:1 1 0; min-height:0; display:flex; }
+.controls { flex:0 0 auto; min-height:0; margin-bottom:5px; }
+.topbar { flex:none; min-height:44px; }
+.reactions { flex:none; margin:2px 0 5px; }
+.roomMeta button { min-height:36px; padding:4px 8px; border-radius:10px; background:#ffffff0b; white-space:nowrap; }
+.controls button:not(:disabled):active,.roomMeta button:not(:disabled):active { transform:scale(.97); transition:transform 120ms var(--ease-out); }
+@media(max-width:600px) {
+  .controls > button { min-height:40px; }
+  .raise { padding:4px 6px; gap:2px 6px; }
+  .presets button { min-height:30px; }
+  .reactions button { width:32px; height:27px; }
+  .waitingControls { padding:5px; }
+}
+@media(max-height:480px) and (min-width:601px) {
+  .room { display:grid; grid-template-columns:minmax(0,1.7fr) minmax(0,1fr); grid-template-rows:44px minmax(0,1fr) 32px; gap:0 6px; }
+  .topbar { grid-column:1/-1; }
+  .tableStage { grid-area:2/1/3/2; }
+  .controls { grid-area:2/2/4/3; align-self:center; width:calc(100% - 10px); display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .controls > button { min-width:0; min-height:36px; font-size:.75rem; }
+  .raise,.waitingControls { grid-column:1/-1; min-width:0; padding:5px; }
+  .presets { grid-column:1/-1; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:3px; }
+  .presets button { min-width:0; min-height:26px; padding:2px; font-size:.65rem; }
+  .reactions { grid-area:3/1/4/2; }
+  .reactions button { height:26px; }
+}
+@media(prefers-reduced-motion:reduce){.controls button:not(:disabled):active,.roomMeta button:not(:disabled):active{transition:none;transform:none}}
