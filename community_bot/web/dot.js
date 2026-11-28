@@ -1,6 +1,6 @@
 "use strict";
 window.NoraDot = (() => {
-  const {W,H,X,R,PIPE,STEP,clamp,lerp,STAGES,stageAt,gravityMode,softMode,speedAt,typeNames,gateShape,crumbPosition,segments,witnessFor,createRun,seededRandom}=window.NoraDotCore;
+  const {W,H,X,R,PIPE,STEP,clamp,lerp,STAGES,stageAt,gravityMode,softMode,speedAt,fractureMode,flightSpeed,typeNames,gateShape,crumbPosition,segments,witnessFor,createRun,seededRandom}=window.NoraDotCore;
 
   let root,canvas,ctx,hud,score,progress,overlay,title,detail,button,soundButton,abort,observer;
   let raf=0,last=0,acc=0,run,mode="ready",muted=false,audio,master;
@@ -10,18 +10,19 @@ window.NoraDot = (() => {
   let reduced=false,scaleX=1,scaleY=1,paceNode,meterNode,pauseButton,lastPace=-1,lastSpeed="",renderAt=0,bank=0,cameraY=0,noiseBuffer=null,nearFlash=0,nearIds=new Set(),stageNode,stageBanner,stageTitle,stageDescription,stageTimer=0,theme=STAGES[0].color.slice();
   // Render resolution is independent of the deterministic 120 Hz physics.
   let renderDpr=2,slowFrames=0,frameAverage=0;
-  // FRACTURE is a presentation stage inside the original VOID interval. Never
-  // change the shared replay physics, gate RNG, input ticks or reward accounting.
+  // Rules v4 shares the FRACTURE physics with the server replay; older tickets retain v1–v3 behavior.
   const FRACTURE_END=120,FRACTURE_COLOR=[196,222,255];
-  let fracture=null,fractureStart=100,fractureDone=false,fractureHud=null,fractureStyle=null;
+  let fracture=null,fractureStart=100,fractureDone=false,fractureHud=null,fractureStyle=null,viewLeft=0,viewRight=W,practiceLevel=0,practiceSelect=null;
+  const flightGravity=()=>gravityMode(run.passed)||(run.rules>=4&&fractureMode(run.passed,run.fractureStart));
+  const currentSpeed=()=>flightSpeed(run.time,run.passed,run.fractureStart);
   const fractureActive=()=>run&&run.passed>=fractureStart&&run.passed<FRACTURE_END;
-  const displayStage=()=>fractureActive()?{name:"FRACTURE",color:FRACTURE_COLOR,description:NoraI18n.t("Границы разрушены")}:STAGES[run.stage];
+  const displayStage=()=>fractureActive()?{name:"FRACTURE",color:FRACTURE_COLOR,description:NoraI18n.t("Тап меняет гравитацию · отскок от краёв")}:STAGES[run.stage];
   const easeFracture=v=>{v=clamp(v,0,1);return v*v*(3-2*v);};
   function fractureLayout(on){
     if(!root||!canvas)return;
     const stage=canvas.parentElement;
     if(on===root.hasAttribute("data-dot-fracture"))return;
-    if(on)root.setAttribute("data-dot-fracture","");else{root.removeAttribute("data-dot-fracture");stage.style.transform="";stage.style.borderRadius="";}
+    if(on)root.setAttribute("data-dot-fracture","");else{root.removeAttribute("data-dot-fracture");stage.style.transform="";stage.style.borderRadius="";stage.style.clipPath="";}
     if(fractureHud)fractureHud.hidden=!on;
     resize();
   }
@@ -34,7 +35,7 @@ window.NoraDot = (() => {
     const big=stage.getBoundingClientRect();
     fracture={repair,elapsed:0,duration:reduced?.18:repair?1.1:2.45,hit:-1,
       sx:small.width/Math.max(1,big.width),sy:small.height/Math.max(1,big.height),
-      dx:small.left-big.left,dy:small.top-big.top,y:run.y};
+      dx:small.left-big.left,dy:small.top-big.top,bw:big.width,bh:big.height,y:run.y,x:X,by:run.y,vx:340,vy:-390,marks:[],tail:[]};
     stageBanner.hidden=true;stageTimer=0;acc=0;if(fractureHud)fractureHud.hidden=true;
     if(!repair){tone(120,42,.29,.23);noise(.18,.13,4200);}else tone(140,460,.46,.12);
     fractureTransform();
@@ -42,11 +43,10 @@ window.NoraDot = (() => {
   function fractureTransform(){
     if(!fracture)return;
     const f=fracture,p=clamp(f.elapsed/f.duration,0,1);
-    const a=f.repair?1-easeFracture(p):easeFracture((p-.10)/.43);
+    const a=f.repair?1-easeFracture(p):easeFracture(p/.27);
     const stage=canvas.parentElement;
-    stage.style.transformOrigin="top left";
-    stage.style.transform="translate("+((1-a)*f.dx)+"px,"+((1-a)*f.dy)+"px) scale("+lerp(f.sx,1,a)+","+lerp(f.sy,1,a)+")";
-    stage.style.borderRadius=(25*(1-a))+"px";
+    const top=Math.max(0,f.dy)*(1-a),left=Math.max(0,f.dx)*(1-a),right=Math.max(0,f.bw-f.dx-f.sx*f.bw)*(1-a),bottom=Math.max(0,f.bh-f.dy-f.sy*f.bh)*(1-a);
+    stage.style.clipPath=`inset(${top}px ${right}px ${bottom}px ${left}px round ${25*(1-a)}px)`;
   }
   function fractureImpact(){
     noise(.13,.15,5700);tone(520,94,.14,.18,0,"triangle");
@@ -55,11 +55,17 @@ window.NoraDot = (() => {
   function fractureAdvance(dt){
     if(!fracture||mode!=="play")return;
     const f=fracture;f.elapsed=Math.min(f.duration,f.elapsed+dt);
-    if(!f.repair&&!reduced){const hit=Math.floor(clamp(f.elapsed/f.duration*7,0,6));if(hit!==f.hit&&hit>0&&hit<6)fractureImpact();f.hit=hit;}
+    if(!f.repair&&!reduced){
+      const left=viewLeft+R,right=viewRight-R;f.x+=f.vx*dt;f.by+=f.vy*dt;let hit=false;
+      if(f.x<left){f.x=2*left-f.x;f.vx=Math.abs(f.vx);hit=true;}else if(f.x>right){f.x=2*right-f.x;f.vx=-Math.abs(f.vx);hit=true;}
+      if(f.by<R){f.by=2*R-f.by;f.vy=Math.abs(f.vy);hit=true;}else if(f.by>H-R){f.by=2*(H-R)-f.by;f.vy=-Math.abs(f.vy);hit=true;}
+      if(hit){f.marks.push({x:f.x,y:f.by,at:f.elapsed});if(f.marks.length>8)f.marks.shift();fractureImpact();}
+      f.tail.push([f.x,f.by]);if(f.tail.length>18)f.tail.shift();
+    }
     fractureTransform();
     if(f.elapsed>=f.duration){
       const repair=f.repair;fracture=null;acc=0;
-      canvas.parentElement.style.transform="";canvas.parentElement.style.borderRadius="";
+      canvas.parentElement.style.transform="";canvas.parentElement.style.borderRadius="";canvas.parentElement.style.clipPath="";
       if(repair){fractureLayout(false);fractureDone=true;}else{tone(66,48,.25,.20);fractureLayout(true);if(fractureHud)fractureHud.hidden=false;}
       trail=[];run.py=run.y;run.previousDistance=run.distance;run.previousTime=run.time;
       updateStage(true);
@@ -70,51 +76,56 @@ window.NoraDot = (() => {
     if(fractureActive()&&!root.hasAttribute("data-dot-fracture"))fractureBegin(false);
     else if(!fractureDone&&run.passed>=FRACTURE_END&&root.hasAttribute("data-dot-fracture"))fractureBegin(true);
   }
-  function fracturePoint(p){
-    const y=fracture.y,points=[[X,y],[W-R,clamp(y-65,R,H-R)],[W*.66,R],[R,H*.37],[W-R,H*.78],[W*.43,H-R],[R,H*.63],[X,y]];
-    const n=clamp(p,0,1)*(points.length-1),i=Math.min(points.length-2,Math.floor(n)),a=points[i],b=points[i+1];
-    return [lerp(a[0],b[0],n-i),lerp(a[1],b[1],n-i)];
-  }
   function drawFracture(){
-    const f=fracture,p=clamp(f.elapsed/f.duration,0,1),color=skin().rgb;
-    ctx.save();ctx.fillStyle=rgb(9,9,15,.65);ctx.fillRect(0,0,W,H);
-    const q=f.repair?1-p:p, edges=[[0,0,W,0],[W,0,W,H],[W,H,0,H],[0,H,0,0]];
-    // A bounded number of simple shards, no per-frame textures or blur filters.
+    const f=fracture,p=clamp(f.elapsed/f.duration,0,1),color=skin().rgb,mid=(viewLeft+viewRight)/2;
+    ctx.save();ctx.fillStyle=rgb(9,9,15,.33);ctx.fillRect(viewLeft,0,viewRight-viewLeft,H);
+    for(const m of f.marks){
+      const age=f.elapsed-m.at,alpha=clamp(1-age/1.4,0,1),radius=18+age*55;
+      ctx.strokeStyle=rgb(...FRACTURE_COLOR,alpha*.7);ctx.lineWidth=.9;
+      for(let i=0;i<6;i++){const a=i*Math.PI/3+m.x*.035;ctx.beginPath();ctx.moveTo(m.x,m.y);ctx.lineTo(m.x+Math.cos(a)*radius*.45,m.y+Math.sin(a)*radius*.45);ctx.lineTo(m.x+Math.cos(a+.2)*radius,m.y+Math.sin(a+.2)*radius);ctx.stroke();}
+    }
+    const q=f.repair?1-p:p;
+    const edges=[[viewLeft,0,viewRight,0],[viewRight,0,viewRight,H],[viewRight,H,viewLeft,H],[viewLeft,H,viewLeft,0]];
     for(let k=0;k<4;k++){
       const [ax,ay,bx,by]=edges[k],v=clamp(q*5-k,0,1);
-      ctx.strokeStyle=rgb(203,222,248,(1-v)*.65);ctx.lineWidth=1.4;ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(bx,by);ctx.stroke();
+      ctx.strokeStyle=rgb(...FRACTURE_COLOR,(1-v)*.65);ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(bx,by);ctx.stroke();
       if(!reduced)for(let i=0;i<9;i++){
-        const t=(i+.5)/9,x=lerp(ax,bx,t)+(W/2-lerp(ax,bx,t))*v*.48+Math.sin(i*5+k)*v*31,y=lerp(ay,by,t)+(H/2-lerp(ay,by,t))*v*.48+Math.cos(i*7+k)*v*31;
-        ctx.save();ctx.translate(x,y);ctx.rotate(i+v*4);ctx.fillStyle=rgb(213,231,255,Math.sin(v*Math.PI)*.76);ctx.fillRect(-3,-1,6+i%4,1.6);ctx.restore();
+        const t=(i+.5)/9,x=lerp(ax,bx,t)+(mid-lerp(ax,bx,t))*v*.35+Math.sin(i*5+k)*v*31,y=lerp(ay,by,t)+(H/2-lerp(ay,by,t))*v*.35+Math.cos(i*7+k)*v*31;
+        ctx.save();ctx.translate(x,y);ctx.rotate(i+v*4);ctx.fillStyle=rgb(...FRACTURE_COLOR,Math.sin(v*Math.PI)*.65);ctx.beginPath();ctx.moveTo(-4,-2);ctx.lineTo(5,0);ctx.lineTo(-1,3);ctx.closePath();ctx.fill();ctx.restore();
       }
     }
-    const pt=f.repair||reduced?[X,f.y]:fracturePoint(p);
-    if(!f.repair&&!reduced){for(let i=9;i>=1;i--){const a=fracturePoint(Math.max(0,p-i*.009));disk(a[0],a[1],3+i*.15,rgb(...color,(10-i)*.045));}}
+    const blend=easeFracture((p-.78)/.22),pt=f.repair||reduced?[X,f.y]:[lerp(f.x,X,blend),lerp(f.by,f.y,blend)];
+    if(!f.repair&&!reduced)for(let i=0;i<f.tail.length;i++){const a=f.tail[i],v=(i+1)/f.tail.length;disk(a[0],a[1],2+v*5,rgb(...color,v*.19*(1-blend)));}
     ctx.drawImage(playerTexture(),pt[0]-32,pt[1]-32,64,64);
-    ctx.font="700 15px system-ui";ctx.textAlign="center";ctx.fillStyle=rgb(...FRACTURE_COLOR,.9);ctx.fillText(f.repair?"RESTORING":"FRACTURE",W/2,H*.46);
-    ctx.font="500 9px system-ui";ctx.fillStyle=rgb(...FRACTURE_COLOR,.65);ctx.fillText(f.repair?"REBUILDING THE FRAME":"BOUNDARY BREACHED",W/2,H*.46+19);
+    ctx.textAlign="center";ctx.font="800 22px system-ui";ctx.fillStyle=rgb(...FRACTURE_COLOR,.94);ctx.fillText(f.repair?"RESTORING":"FRACTURE",mid,H*.46);
+    ctx.font="600 10px system-ui";ctx.fillStyle=rgb(...FRACTURE_COLOR,.75);ctx.fillText(f.repair?"REBUILDING THE FRAME":"BOUNDARY BREACHED",mid,H*.46+22);
     ctx.restore();
   }
   function mountFracture(){
     fractureStyle=document.createElement("style");
     fractureStyle.textContent=`
-      body:has(#dot-root[data-dot-fracture]) #app[data-screen="dot"]{inset:0!important;max-width:none!important;padding:0!important;z-index:120;overflow:hidden}
+      body:has(#dot-root[data-dot-fracture]) #app[data-screen="dot"]{inset:0!important;width:100%!important;height:100dvh!important;max-width:none!important;max-height:none!important;padding:0!important;z-index:120;overflow:hidden;background:#08090e}
       body:has(#dot-root[data-dot-fracture]) :is(#nav,#nora-mini-player){visibility:hidden!important;pointer-events:none!important}
       #app[data-screen="dot"] #dot-root[data-dot-fracture]{position:relative;max-width:none;width:100%;height:100%;display:block;overflow:hidden}
       #dot-root[data-dot-fracture] :is(.dot-header,.dot-hud){visibility:hidden;pointer-events:none}
       #dot-root[data-dot-fracture] .dot-field{position:absolute;inset:0;display:block;overflow:visible;container-type:normal}
       #app[data-screen="dot"] #dot-root[data-dot-fracture] .dot-stage{position:absolute;inset:0;width:100%;height:100%;max-width:none;max-height:none;aspect-ratio:auto;border:0;border-radius:0;box-shadow:none;transform-origin:top left}
       #dot-root[data-dot-fracture] .dot-stage:after{display:none}
-      .dot-fracture-hud{position:absolute;top:max(12px,calc(var(--device-top,0px) + 48px));left:16px;right:16px;z-index:3;display:flex;align-items:center;justify-content:space-between;pointer-events:none;font:600 12px system-ui;color:#dbe6f2;text-shadow:0 1px 4px #000}
+      .dot-fracture-hud{position:absolute;top:max(12px,var(--safe-top,0px),calc(var(--device-top,0px) + 48px));left:max(16px,var(--safe-left,0px));right:max(16px,var(--safe-right,0px));z-index:3;display:flex;align-items:center;justify-content:space-between;pointer-events:none;font:600 12px system-ui;color:#dbe6f2;text-shadow:0 1px 4px #000}
       .dot-fracture-hud[hidden]{display:none}
       .dot-fracture-hud button{pointer-events:auto;min-width:36px;min-height:36px;border-radius:50%;background:#101019b3;border:1px solid #ffffff32;color:#e5e9ff;font-size:15px;touch-action:manipulation}
       #dot-root:not([data-dot-state="play"]) .dot-fracture-hud{visibility:hidden}
+      .dot-practice-select{width:100%;min-height:36px;border:1px solid #ffffff25;border-radius:12px;color:#eee;background:#171520;font:600 12px system-ui;padding:6px 8px;touch-action:manipulation}
     `;
     root.append(fractureStyle);
     fractureHud=document.createElement("div");fractureHud.className="dot-fracture-hud";fractureHud.hidden=true;
     const scoreText=document.createElement("span");scoreText.dataset.fractureScore="";
     const p=document.createElement("button");p.type="button";p.textContent="Ⅱ";p.setAttribute("aria-label",NoraI18n.t("Пауза"));p.addEventListener("click",pause,{signal:abort.signal});
     fractureHud.append(scoreText,p);canvas.parentElement.append(fractureHud);
+    practiceSelect=document.createElement("select");practiceSelect.className="dot-practice-select";practiceSelect.setAttribute("aria-label","Выбор уровня DOT");
+    for(const [n,name] of [[0,"Рейтинговый полёт"],[10,"PULSE"],[25,"SHIFT"],[45,"PRESSURE"],[70,"CHAOS"],[100,"FRACTURE"],[130,"PARADOX"]]){const o=document.createElement("option");o.value=String(n);o.textContent=n?"Тренировка · "+name:name;practiceSelect.append(o);}
+    practiceSelect.addEventListener("click",e=>e.stopPropagation(),{signal:abort.signal});practiceSelect.addEventListener("change",()=>{practiceLevel=Number(practiceSelect.value);},{signal:abort.signal});
+    overlay.querySelector(".dot-overlay-card").insertBefore(practiceSelect,button);
   }
   const SKINS={
     red:{name:NoraI18n.t("Классика"),light:"#ffb4c1",mid:"#ff5977",dark:"#b8143c",rgb:[255,89,119]},
@@ -325,14 +336,14 @@ window.NoraDot = (() => {
     try{localStorage.setItem("nora.dot.muted",muted?"1":"0");}catch{}
     if(muted)stopHouse();else wakeAudio();
   }
-  function reset(ticket=null){
+  function reset(ticket=null,practice=0){
     stopHouse(true);flightId++;flightTicket=ticket;flaps=[];reviveTick=null;reviveBusy=false;resultRequest=null;initialStartPending=false;clearTimeout(connectTimer);connectTimer=0;
     fracture=null;fractureDone=false;fractureLayout(false);fractureStart=100+(ticket?((ticket.seed>>>0)%4):Math.floor(Math.random()*4));
-    run=createRun(ticket?seededRandom(ticket.seed):Math.random,ticket?(ticket.rules||1):3);particles=[];trail=[];rings=[];labels=[];crashTime=impact=stretch=coinPulse=shake=trailClock=0;
+    run=createRun(ticket?seededRandom(ticket.seed):Math.random,ticket?(ticket.rules||1):4,practice);if(run.rules>=4)fractureStart=run.fractureStart;particles=[];trail=[];rings=[];labels=[];crashTime=impact=stretch=coinPulse=shake=trailClock=0;
     zoom=1;bank=cameraY=nearFlash=gravityPulse=0;nearIds.clear();lastPace=-1;lastSpeed="";acc=0;last=0;mode="ready";stageTimer=0;theme=STAGES[0].color.slice();updateStage(false);updateHud();showOverlay();
   }
   function updateStage(announce){
-    const s=displayStage();stageNode.textContent=s.name;canvas.setAttribute("aria-label",gravityMode(run.passed)?NoraI18n.t("Игровое поле DOT. Касание, пробел или стрелка вверх меняют гравитацию."):NoraI18n.t("Игровое поле DOT. Касание, пробел или стрелка вверх для прыжка."));root.style.setProperty("--dot-phase","rgb("+s.color.join(",")+")");root.dataset.dotPhase=String(run.stage);stageBanner.hidden=!announce;stageTimer=announce?1.85:0;
+    const s=displayStage();stageNode.textContent=s.name;canvas.setAttribute("aria-label",flightGravity()?NoraI18n.t("Игровое поле DOT. Касание, пробел или стрелка вверх меняют гравитацию."):NoraI18n.t("Игровое поле DOT. Касание, пробел или стрелка вверх для прыжка."));root.style.setProperty("--dot-phase","rgb("+s.color.join(",")+")");root.dataset.dotPhase=String(run.stage);stageBanner.hidden=!announce;stageTimer=announce?1.85:0;
     if(announce){stageTitle.textContent=s.name;stageDescription.textContent=s.description;stageBanner.getAnimations?.().forEach(a=>a.cancel());if(!reduced)stageBanner.animate?.([{opacity:0,transform:"translateY(-8px) scale(.96)"},{opacity:1,transform:"none",offset:.15},{opacity:1,offset:.78},{opacity:0}],{duration:1850,easing:"ease-out"});}
   }
   function updateHud(){
@@ -347,7 +358,7 @@ window.NoraDot = (() => {
     title.textContent=mode==="over"?NoraI18n.t("Полёт завершён"):mode==="paused"?NoraI18n.t("Пауза"):"DOT";
     detail.innerHTML=mode==="over"?CRUMB+" "+run.cookies+"  ·  "+run.passed+NoraI18n.t(" пройдено"):mode==="paused"?NoraI18n.t("Продолжи, когда будешь готов"):NoraI18n.t("Касайся экрана, чтобы взлететь");
     button.textContent=mode==="over"?NoraI18n.t("Ещё раз"):mode==="paused"?NoraI18n.t("Продолжить"):NoraI18n.t("Играть");
-    overlay.querySelector(".dot-shop-open").hidden=mode!=="ready";
+    overlay.querySelector(".dot-shop-open").hidden=mode!=="ready";if(practiceSelect)practiceSelect.hidden=mode!=="ready";
     overlay.querySelector(".dot-start").hidden=mode==="revive";
     overlay.querySelector(".dot-revive-actions").hidden=mode!=="revive";
     if(mode==="revive"){title.textContent=NoraI18n.t("Вторая жизнь");detail.textContent=NoraI18n.t("Продолжить этот полёт? В запасе: ")+Number(shopState?.lives||0);}
@@ -375,6 +386,7 @@ window.NoraDot = (() => {
     if(!root||document.hidden||document.querySelector("dialog[open]")||mode==="crash"||initialStartPending)return;
     wakeAudio();
     if(mode==="over"||mode==="ready"){
+      if(practiceLevel){startFlight();return;}
       if(!queuedTicket&&!ticketRequest)primeTicket();
       if(!queuedTicket&&ticketRequest){
         initialStartPending=true;if(mode==="ready")button.textContent=NoraI18n.t("Подключаемся…");const view=viewId;
@@ -388,7 +400,7 @@ window.NoraDot = (() => {
     // Replay records at most one input per 120 Hz physics tick.
     if(flaps.at(-1)===run.ticks)return;
     run.flap();if(flaps.at(-1)!==run.ticks)flaps.push(run.ticks);stretch=1;
-    if(gravityMode(run.passed)){
+    if(flightGravity()){
       gravityPulse=1;const color=run.gravity<0?[102,224,239]:[187,148,255];
       burst(X-7,run.y,12,color,60);if(skinId==="heart")flapBurst(X,run.y,5);rings.push({x:X,y:run.y,life:.36,max:.36,color,size:65});sfx("flip");
     }else{flapBurst(X-7,run.y+4);rings.push({x:X,y:run.y,life:.19,max:.19,color:skin().rgb,size:12});sfx("flap");}
@@ -439,7 +451,7 @@ window.NoraDot = (() => {
   function primeTicket(){
     if(queuedTicket||ticketRequest||!root)return;
     const view=viewId;
-    const promise=api("dot/start",{rules:3}).then(ticket=>{
+    const promise=api("dot/start",{rules:4}).then(ticket=>{
       if(view===viewId&&root&&ticket&&Number.isInteger(ticket.seed)&&typeof ticket.token==="string"){
         queuedTicket=ticket;
         if(introActive&&ticket.intro_seen){try{localStorage.setItem(introKey,"1");}catch{}closeIntro(false);}
@@ -450,8 +462,8 @@ window.NoraDot = (() => {
   }
   function startFlight(){
     if(!root?.isConnected||document.hidden||document.querySelector("dialog[open]")){initialStartPending=false;showOverlay();return;}
-    const ticket=queuedTicket;queuedTicket=null;
-    reset(ticket);mode="play";showOverlay();canvas.focus?.({preventScroll:true});primeTicket();
+    const ticket=practiceLevel?null:queuedTicket;if(!practiceLevel)queuedTicket=null;
+    reset(ticket,practiceLevel);mode="play";showOverlay();canvas.focus?.({preventScroll:true});primeTicket();
     run.flap();flaps.push(0);stretch=1;flapBurst(X-7,run.y+4);sfx("flap");haptic("flap");
   }
   function avatarHTML(person){
@@ -519,7 +531,8 @@ window.NoraDot = (() => {
       labels.push({x:X+15,y:run.y-18,life:.65,max:.65});
     }
     if(kind==="pass")updateHud();
-    if(kind==="stage"){if(gravityMode(run.passed))gravityPulse=1;else gravityPulse=0;updateStage(true);const c=STAGES[run.stage].color;burst(X,run.y,18,c,95);rings.push({x:X,y:run.y,life:.55,max:.55,color:c,size:55});}
+    if(kind==="bounce"){gravityPulse=.65;burst(X,run.y,12,FRACTURE_COLOR,95);rings.push({x:X,y:run.y,life:.35,max:.35,color:FRACTURE_COLOR,size:36});fractureImpact();return;}
+    if(kind==="stage"){if(flightGravity())gravityPulse=1;else gravityPulse=0;updateStage(true);const c=STAGES[run.stage].color;burst(X,run.y,18,c,95);rings.push({x:X,y:run.y,life:.55,max:.55,color:c,size:55});}
     if(kind==="crash"){
       fracture=null;fractureLayout(false);
       stopHouse();mode="crash";crashTime=0;impact=1;shake=reduced?0:1;
@@ -546,7 +559,7 @@ window.NoraDot = (() => {
   function visual(dt){
     houseBreath=lerp(houseBreath,!reduced&&house&&mode==="play"&&!muted?1:0,1-Math.exp(-dt*3.2));
     visualTime+=dt;if(stageTimer>0){stageTimer=Math.max(0,stageTimer-dt);if(stageTimer===0)stageBanner.hidden=true;}theme=theme.map((v,i)=>lerp(v,displayStage().color[i],1-Math.exp(-dt*2.3)));stretch*=Math.exp(-dt*10);coinPulse*=Math.exp(-dt*5);impact*=Math.exp(-dt*8);shake*=Math.exp(-dt*10);
-    gravityPulse*=Math.exp(-dt*6);nearFlash*=Math.exp(-dt*6);const target=mode==="ready"?1:1+Math.min(.045,(speedAt(run.time,run.passed)-125)*.00019);
+    gravityPulse*=Math.exp(-dt*6);nearFlash*=Math.exp(-dt*6);const target=mode==="ready"?1:1+Math.min(.045,(currentSpeed()-125)*.00019);
     zoom=lerp(zoom,reduced?1:target,1-Math.exp(-dt*2.6));bank=lerp(bank,reduced?0:clamp(run.vy/500,-.55,.55),1-Math.exp(-dt*13));cameraY=lerp(cameraY,reduced?0:clamp((run.y-H/2)*.055,-10,10),1-Math.exp(-dt*4));
     if(mode==="crash"){crashTime+=dt;if(crashTime>=(reduced?.12:.34)){if(flightTicket&&reviveTick===null&&Number(shopState?.lives||0)>0){mode="revive";showOverlay();}else endFlight();}}
     const drag=Math.exp(-dt*2);for(const p of particles){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=85*dt;p.vx*=drag;p.angle+=p.spin*dt;p.life-=dt;}
@@ -595,8 +608,8 @@ window.NoraDot = (() => {
     return fieldTextures;
   }
   function background(distance){
-    ctx.fillStyle="#08090e";ctx.fillRect(0,0,W,H);
-    const v=clamp((speedAt(run.time,run.passed)-125)/240,0,1),cy=H*.48-cameraY*2,assets=fieldAssets(),ambient=H*.61*zoom;
+    ctx.fillStyle="#08090e";ctx.fillRect(viewLeft,0,viewRight-viewLeft,H);
+    const v=clamp((currentSpeed()-125)/240,0,1),cy=H*.48-cameraY*2,assets=fieldAssets(),ambient=H*.61*zoom;
     ctx.drawImage(assets.ambient,W*.36-ambient,cy-ambient,2*ambient,2*ambient);
     for(let i=0;i<fieldBands.length;i++){const l=fieldBands[i],offset=distance*l.p%l.s;ctx.drawImage(assets.bands[i],-offset,0,W+l.s,H);}
     if(!reduced){
@@ -656,7 +669,7 @@ window.NoraDot = (() => {
     ctx.drawImage(getCrumbSprites()[kind&3],x-r,y-r,r*2,r*2);
   }
   function drawGravity(){
-    if(!gravityMode(run.passed))return;
+    if(!flightGravity())return;
     const up=run.gravity<0,color=up?[102,224,239]:[187,148,255],edge=up?0:H;
     const g=ctx.createLinearGradient(0,edge,0,edge+(up?90:-90));
     g.addColorStop(0,rgb(...color,.23));g.addColorStop(1,rgb(...color,0));
@@ -705,7 +718,7 @@ window.NoraDot = (() => {
   }
   function drawPlayer(y,distance){
     if(mode==="over"||mode==="revive"||(mode==="crash"&&crashTime>.12))return;
-    const maxAge=.20+clamp((speedAt(run.time,run.passed)-125)/240,0,1)*.15;
+    const maxAge=.20+clamp((currentSpeed()-125)/240,0,1)*.15;
     let start=0;while(start<trail.length&&run.time-trail[start].time>maxAge)start++;
     const count=trail.length-start;
     if(count>1&&!reduced&&mode!=="crash"){
@@ -733,7 +746,7 @@ window.NoraDot = (() => {
     const moving=mode==="play"||mode==="paused";
     const distance=mode==="play"?lerp(run.previousDistance,run.distance,alpha):run.distance;
     const y=mode==="play"?lerp(run.py,run.y,alpha):run.y;
-    ctx.setTransform(scaleX,0,0,scaleY,0,0);
+    ctx.setTransform(scaleX,0,0,scaleY,-viewLeft*scaleX,0);
     background(distance);
     if(fracture){drawFracture();return;}
     ctx.save();
@@ -744,7 +757,7 @@ window.NoraDot = (() => {
     const t=mode==="play"?lerp(run.previousTime,run.time,alpha):run.time;
     for(const g of run.gates){
       const x=g.x-distance;
-      if(x>W+20||x+g.width<-20)continue;
+      if(x>viewRight+20||x+g.width<viewLeft-20)continue;
       for(const p of segments(g,t)){
         const px=x+p.offset,top=p.center-p.gap/2,bottom=p.center+p.gap/2;
         wall(px,-20,p.width,top+20,true,g.type,t);wall(px,bottom,p.width,H-bottom+20,false,g.type,t);
@@ -768,7 +781,7 @@ window.NoraDot = (() => {
     if(impact>.01&&!reduced){ctx.fillStyle=rgb(255,35,71,impact*.10);ctx.fillRect(0,0,W,H);}
     if(nearFlash>.01&&!reduced){ctx.strokeStyle=rgb(255,133,163,nearFlash*.30);ctx.lineWidth=2;ctx.strokeRect(1,1,W-2,H-2); }
     if(moving||mode==="ready"){
-      const v=mode==="ready"?1:speedAt(run.time,run.passed)/125,shown=v.toFixed(1)+"×",pace=Math.round(clamp((v-1)/1.92,0,1)*100);
+      const v=mode==="ready"?1:currentSpeed()/125,shown=v.toFixed(1)+"×",pace=Math.round(clamp((v-1)/1.92,0,1)*100);
       if(shown!==lastSpeed){paceNode.textContent=shown;lastSpeed=shown;}
       if(pace!==lastPace){meterNode.style.setProperty("--dot-pace",String(pace/100));lastPace=pace;}
     }
@@ -777,7 +790,10 @@ window.NoraDot = (() => {
     if(!canvas)return;const rect=canvas.getBoundingClientRect(),dpr=Math.min(renderDpr,Math.max(1,window.devicePixelRatio||1));
     const width=Math.max(1,Math.round((canvas.clientWidth||rect.width)*dpr)),height=Math.max(1,Math.round((canvas.clientHeight||rect.height)*dpr));
     if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
-    scaleX=width/W;scaleY=height/H;
+    if(root?.hasAttribute("data-dot-fracture")){
+      scaleX=scaleY=height/H;const visible=width/scaleX;
+      viewLeft=visible<=W?clamp(X-visible*.24,0,W-visible):(W-visible)/2;viewRight=viewLeft+visible;
+    }else{scaleX=width/W;scaleY=height/H;viewLeft=0;viewRight=W;}
   }
   function tick(now){
     raf=0;if(!root?.isConnected){unmount();return;}
@@ -809,7 +825,7 @@ window.NoraDot = (() => {
     hud=root.querySelector(".dot-hud");score=root.querySelector("[data-dot-score]");progress=root.querySelector("[data-dot-passed]");
     overlay=root.querySelector(".dot-overlay");title=overlay.querySelector("strong");detail=overlay.querySelector("small");button=overlay.querySelector("button");soundButton=root.querySelector(".dot-sound");pauseButton=root.querySelector(".dot-pause");paceNode=root.querySelector("[data-dot-speed]");meterNode=root.querySelector("[data-dot-meter]");stageNode=root.querySelector("[data-dot-phase]");stageBanner=root.querySelector(".dot-stage-banner");stageTitle=stageBanner.querySelector("strong");stageDescription=stageBanner.querySelector("span");results=root.querySelector(".dot-results");resultsBody=root.querySelector(".dot-results-body");restart=root.querySelector(".dot-restart");
     shopPanel=root.querySelector(".dot-shop-panel");shopBody=root.querySelector(".dot-shop-items");shopBalance=root.querySelector(".dot-shop-balance");shopStatus=root.querySelector(".dot-shop-status");shopState=null;shopOpen=shopBusy=false;skinId="red";
-    viewId++;queuedTicket=null;ticketRequest=null;abort=new AbortController();const options={signal:abort.signal};reduced=motion();visualTime=renderAt=0;
+    viewId++;queuedTicket=null;ticketRequest=null;practiceLevel=0;abort=new AbortController();const options={signal:abort.signal};reduced=motion();visualTime=renderAt=0;
     try{muted=localStorage.getItem("nora.dot.muted")==="1";}catch{muted=false;}
     soundButton.setAttribute("aria-pressed",String(muted));soundButton.setAttribute("aria-label",muted?NoraI18n.t("Включить звук DOT"):NoraI18n.t("Выключить звук DOT"));soundButton.classList.toggle("muted",muted);
     soundButton.addEventListener("click",()=>setMute(!muted),options);pauseButton.addEventListener("click",pause,options);
@@ -833,7 +849,7 @@ window.NoraDot = (() => {
   function unmount(){
     closeIntro(false);closeShop();shopPanel=shopBody=shopBalance=shopStatus=null;shopState=null;viewId++;flightId++;clearTimeout(connectTimer);connectTimer=0;initialStartPending=false;queuedTicket=null;ticketRequest=null;cancelAnimationFrame(raf);raf=0;abort?.abort();abort=null;observer?.disconnect();observer=null;
     stopHouse(true);if(audio){const old=audio;audio=null;master=null;noiseBuffer=null;try{void old.close().catch(()=>{});}catch{}}
-    fracture=null;fractureLayout(false);fractureHud?.remove();fractureStyle?.remove();fractureHud=fractureStyle=null;
+    fracture=null;fractureLayout(false);fractureHud?.remove();fractureStyle?.remove();fractureHud=fractureStyle=practiceSelect=null;
     root=canvas=ctx=null;last=acc=0;particles=[];rings=[];labels=[];trail=[];
   }
   return {screen,mount,unmount,createRun,stepSeconds:STEP,speedAt,stageAt,gateShape,segments,witnessFor};

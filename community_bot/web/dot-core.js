@@ -14,6 +14,7 @@ globalThis.NoraDotCore=(()=>{
     {name:"PARADOX",start:130,color:[102,224,239],gap:178,shift:108,description:translate("Тап меняет гравитацию")}
   ];
   const PARADOX_START=130, INVERT_GRAVITY=670, SOFT_GRAVITY=780;
+  const FRACTURE_END=120,fractureMode=(n,start=Infinity)=>n>=start&&n<FRACTURE_END;
   const softMode=n=>n>=45&&n<70;
   const gravityMode=n=>softMode(n)||n>=PARADOX_START;
   const acceleration=n=>softMode(n)?SOFT_GRAVITY:INVERT_GRAVITY;
@@ -49,18 +50,28 @@ globalThis.NoraDotCore=(()=>{
     }
     return false;
   }
-  function advance(s,dt,passed){
-    s.time+=dt;s.distance+=speedAt(s.time,passed)*dt;
+  function advance(s,dt,passed,start=Infinity){
+    s.time+=dt;s.distance+=flightSpeed(s.time,passed,start)*dt;
+    if(fractureMode(passed,start)){
+      s.vy=clamp(s.vy+(s.gravity||1)*510*dt,-305,305);s.y+=s.vy*dt;
+      if(s.y<=R){s.y=2*R-s.y;s.vy=Math.max(145,Math.abs(s.vy)*.82);s.gravity=1;s.bounced=true;}
+      else if(s.y>=H-R){s.y=2*(H-R)-s.y;s.vy=-Math.max(145,Math.abs(s.vy)*.82);s.gravity=-1;s.bounced=true;}
+      return;
+    }
     const limit=softMode(passed)?340:440;
     s.vy=gravityMode(passed)?clamp(s.vy+(s.gravity||1)*acceleration(passed)*dt,-limit,limit):Math.min(440,s.vy+670*dt);
     s.y+=s.vy*dt;
   }
+  const flightSpeed=(t,n,start=Infinity)=>fractureMode(n,start)?Math.min(255,speedAt(t,n)):speedAt(t,n);
+  function fractureFlip(s){s.gravity=-(s.gravity||1);s.vy=s.gravity*clamp(Math.abs(s.vy)*.65,150,215);}
   function enterParadox(s){
     // Deterministic handoff toward the center of the field.
     s.vy=clamp(s.vy,-160,160);
     s.gravity=s.y>H/2?-1:s.y<H/2?1:s.vy>0?-1:1;
   }
-  function stageHandoff(s,passed){
+  function stageHandoff(s,passed,start=Infinity){
+    if(passed===start){enterParadox(s);s.vy=s.gravity*clamp(Math.abs(s.vy),110,170);return;}
+    if(start!==Infinity&&passed===FRACTURE_END){s.gravity=0;s.vy=clamp(s.vy,-145,125);return;}
     if(passed===45||passed===PARADOX_START){
       enterParadox(s);
       if(passed===PARADOX_START)s.vy=s.gravity*clamp(Math.abs(s.vy),160,200);
@@ -80,17 +91,20 @@ globalThis.NoraDotCore=(()=>{
   }
   // A constructive witness, not a promise that every player position is recoverable.
   // Every accepted gate has an explicit collision-free continuation from the previous witness.
-  function witnessFor(start,g,passed){
+  function witnessFor(start,g,passed,fractureStart=Infinity){
     const policies=[[15,-12,0],[8,-24,0],[23,0,0],[12,-45,.12],[20,-20,.20],[5,-10,.12],[30,25,.1],[15,-65,.2],[24,-15,-.10],[12,0,-.12]];
     for(const [threshold,minVy,look] of policies){
       const s={...start};let count=0;
-      stageHandoff(s,passed);
+      stageHandoff(s,passed,fractureStart);
       while(g.x+g.width>=s.distance+X-R&&count++<1200){
         const aim=gateShape(g,s.time+look),offset=g.type==="double"&&g.x-s.distance<X-26?g.second:0;
         const target=aim.center+offset-4;
-        if(gravityMode(passed))paradoxPilot(s,target,Math.max(4,threshold*.45),passed);
+        if(fractureMode(passed,fractureStart)){
+          const stopping=s.y+s.vy*.12,desired=stopping>target+threshold?-1:stopping<target-threshold?1:s.gravity;
+          if(desired!==s.gravity&&s.time-(s.lastFlip??-1)>=.07){fractureFlip(s);s.lastFlip=s.time;}
+        }else if(gravityMode(passed))paradoxPilot(s,target,Math.max(4,threshold*.45),passed);
         else if(s.y>target+threshold&&s.vy>=minVy){s.vy=-254;s.lastFlip=s.time;}
-        advance(s,STEP,passed);
+        advance(s,STEP,passed,fractureStart);
         if(s.y<=R||s.y>=H-R||collision(s.y,s.distance,g,s.time))break;
         if(g.x+g.width<s.distance+X-R)return s;
       }
@@ -112,9 +126,13 @@ globalThis.NoraDotCore=(()=>{
     const half=(shape.gap-Math.abs(g.second))/2;
     return {y:shape.center+g.second/2+[-.54,-.18,.18,.54][hash&3]*half,kind:hash>>>2&3};
   }
-  function createRun(random=Math.random,rules=2){
+  function createRun(random=Math.random,rules=2,practice=0){
+    const fractureStart=rules>=4?(practice===100?100:100+Math.floor(random()*4)):Infinity;
+    const initial=rules>=4&&[10,25,45,70,100,130].includes(practice)?practice:0;
     const r={y:H*.48,py:H*.48,vy:0,time:0,previousTime:0,distance:0,previousDistance:0,cookies:0,passed:0,gates:[],rules,dead:false,stage:0,ticks:0,generated:0,verified:0,fallbacks:0};
-    let witness={y:r.y,vy:-254,time:0,distance:0},previous=null,startX=W-30,carryCrumb=false;
+    r.fractureStart=fractureStart;r.passed=r.generated=initial;r.stage=stageAt(initial);
+    if(initial){stageHandoff(r,initial,fractureStart);r.vy=0;}
+    let witness={y:r.y,vy:initial?0:-254,gravity:r.gravity,time:0,distance:0},previous=null,startX=W-30,carryCrumb=false;
     function typeFor(index,stage){
       const since=index-1-STAGES[stage].start;
       if(stage===0)return "static";
@@ -127,25 +145,25 @@ globalThis.NoraDotCore=(()=>{
     }
     function add(){
       const index=r.generated+1,stage=stageAt(index-1),level=STAGES[stage],type=typeFor(index,stage);
-      const baseSpeed=speedAt(witness.time,index-1),priorCenter=previous?.center??H*.48;
+      const fractured=fractureMode(index-1,fractureStart),baseSpeed=flightSpeed(witness.time,index-1,fractureStart),priorCenter=previous?.center??H*.48;
       const spacingSpeed=stage===4&&index<=82?Math.max(baseSpeed,Math.min(365,125+witness.time*3.1)*.90):baseSpeed;
       const easy=index%7===0&&index-1!==level.start;
-      const desired=easy?"static":type;
+      const desired=easy?"static":fractured?["lift","static","iris","zigzag","tunnel","static"][(index-1-fractureStart)%6]:type;
       let accepted=null,nextWitness=null;
       for(let attempt=0;attempt<16;attempt++){
         const kind=attempt<9?desired:"static",width=widths[kind];
         const amp=kind==="lift"||kind==="hybrid"?Math.min(38,20+stage*3):0;
         const squeeze=kind==="iris"||kind==="hybrid"?Math.min(34,15+stage*3):0;
         const second=kind==="double"?(random()<.5?-1:1)*(13+stage*2):0;
-        const gap=Math.max(130,level.gap+(stage===3&&index<=49?28:0)+(stage===6&&index<=PARADOX_START+4?40:0)+(easy?18:0)+(attempt>=9?28:0)+(kind==="tunnel"?14:0));
+        const gap=Math.max(130,level.gap+(stage===3&&index<=49?28:0)+(stage===6&&index<=PARADOX_START+4?40:0)+(easy?18:0)+(attempt>=9?28:0)+(kind==="tunnel"?14:0)+(fractured?42:0));
         const shift=kind==="zigzag"?level.shift*1.35:level.shift;
         const margin=gap/2+amp+Math.abs(second)+25;
         const direction=random()<.5?-1:1;
         const center=clamp(attempt>=9?witness.y:priorCenter+(kind==="zigzag"?direction*(shift*.55+random()*shift*.45):(random()-.5)*shift*2),margin,H-margin);
-        const interval=Math.max(170,spacingSpeed*(stage===3?(index===46?2.1:1.40):stage===4&&index===71?1.65:stage===6?(index===PARADOX_START+1?2.1:index<=PARADOX_START+4?1.55:1.30):stage>=4?1.02:1.16))+(previous?Math.max(0,previous.width-46):0)+(easy?55:0)+(attempt>=9?50:0);
+        const interval=Math.max(170,spacingSpeed*(stage===3?(index===46?2.1:1.40):stage===4&&index===71?1.65:stage===6?(index===PARADOX_START+1?2.1:index<=PARADOX_START+4?1.55:1.30):fractured?1.20:stage>=4?1.02:1.16))+(previous?Math.max(0,previous.width-46):0)+(easy?55:0)+(attempt>=9?50:0);
         const x=previous?previous.x+interval:startX;
         const g={index,stage,type:kind,x,width,center,gap,amp,squeeze,second,rate:.85+stage*.14,phase:random()*Math.PI*2,collected:false,passed:false};
-        const path=witnessFor(witness,g,index-1);
+        const path=witnessFor(witness,g,index-1,fractureStart);
         if(path){accepted=g;nextWitness=path;break;}
       }
       if(!accepted){
@@ -153,7 +171,7 @@ globalThis.NoraDotCore=(()=>{
         // Still verified using the same physical model before being placed.
         for(const center of [H/2,clamp(witness.y,145,H-145),priorCenter]){
           const g={index,stage,type:"static",x:previous?previous.x+Math.max(320,baseSpeed*1.7)+previous.width:startX+90,width:46,center:clamp(center,145,H-145),gap:240,amp:0,squeeze:0,second:0,rate:0,phase:0,collected:false,passed:false};
-          const path=witnessFor(witness,g,index-1);if(path){accepted=g;nextWitness=path;r.fallbacks++;break;}
+          const path=witnessFor(witness,g,index-1,fractureStart);if(path){accepted=g;nextWitness=path;r.fallbacks++;break;}
         }
       }
       if(!accepted)return false;
@@ -161,11 +179,12 @@ globalThis.NoraDotCore=(()=>{
       r.gates.push(accepted);r.generated++;r.verified++;witness=nextWitness;previous=accepted;return true;
     }
     add();
-    r.flap=()=>{if(!r.dead){if(gravityMode(r.passed))flipGravity(r,r.passed);else r.vy=-254;}};
+    r.flap=()=>{if(!r.dead){if(fractureMode(r.passed,fractureStart))fractureFlip(r);else if(gravityMode(r.passed))flipGravity(r,r.passed);else r.vy=-254;}};
     r.step=(dt,emit=()=>{})=>{
       if(r.dead)return;
       r.ticks++;r.py=r.y;r.previousDistance=r.distance;r.previousTime=r.time;
-      advance(r,dt,r.passed);
+      r.bounced=false;advance(r,dt,r.passed,fractureStart);
+      if(r.bounced)emit("bounce");
       function die(){r.dead=true;emit("crash");}
       if(r.y-R<=0||r.y+R>=H){r.y=clamp(r.y,R,H-R);die();return;}
       for(const g of r.gates){
@@ -176,7 +195,7 @@ globalThis.NoraDotCore=(()=>{
         }
         if(!g.passed&&x+g.width<X-R){
           g.passed=true;r.passed++;emit("pass");
-          const stage=stageAt(r.passed);if(stage!==r.stage){r.stage=stage;stageHandoff(r,r.passed);emit("stage");}
+          const stage=stageAt(r.passed);if(stage!==r.stage||r.passed===fractureStart||(rules>=4&&r.passed===FRACTURE_END)){r.stage=stage;stageHandoff(r,r.passed,fractureStart);emit("stage");}
         }
       }
       const tail=r.gates.at(-1);
@@ -191,9 +210,9 @@ globalThis.NoraDotCore=(()=>{
         carryCrumb=r.gates.some(g=>!g.passed&&g.collected);
         r.gates.length=0;r.generated=r.passed;previous=null;
         r.y=r.py=H/2;r.vy=0;
-        if(gravityMode(r.passed))r.gravity=1;
+        if(gravityMode(r.passed)||fractureMode(r.passed,fractureStart))r.gravity=1;
         r.previousTime=r.time;r.previousDistance=r.distance;
-        startX=r.distance+X+R+speedAt(r.time,r.passed)*1.8;
+        startX=r.distance+X+R+flightSpeed(r.time,r.passed,fractureStart)*1.8;
         witness={y:r.y,vy:r.vy,gravity:r.gravity,time:r.time,distance:r.distance};
         add();r.dead=false;r.revived=true;return true;
       }
@@ -224,5 +243,5 @@ globalThis.NoraDotCore=(()=>{
     if(!r.dead||i!==flaps.length)throw Error("flight not finished");
     return {cookies:r.cookies,passed:r.passed,ticks:r.ticks};
   }
-  return {W,H,X,R,PIPE,STEP,PARADOX_START,gravityMode,softMode,clamp,lerp,STAGES,stageAt,speedAt,typeNames,gateShape,crumbPosition,segments,witnessFor,createRun,seededRandom,replay};
+  return {W,H,X,R,PIPE,STEP,PARADOX_START,FRACTURE_END,fractureMode,flightSpeed,gravityMode,softMode,clamp,lerp,STAGES,stageAt,speedAt,typeNames,gateShape,crumbPosition,segments,witnessFor,createRun,seededRandom,replay};
 })();

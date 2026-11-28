@@ -248,3 +248,8 @@ async def test_fairness_release_reset_and_gift(tmp_path):
     await db.execute("INSERT INTO mini_dot_records VALUES(101,20,21,110)")
     assert not await dot_api.fairness_reset_once(db, now=120)
     assert await db.fetchone("SELECT * FROM mini_dot_records WHERE cookies=20")
+
+
+def test_dot_v4_ticket_prefix():
+    assert dot_api.ticket_rules("DOTv4_" + "x" * 26) == 4
+    assert dot_api.ticket_rules("DOTv3_" + "x" * 26) == 3

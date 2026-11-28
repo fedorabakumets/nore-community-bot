@@ -92,11 +92,14 @@ LIFE_PRICE = 1500
 COOKIE_RATE = 10
 RULES_V2_PREFIX = "DOTv2_"
 RULES_V3_PREFIX = "DOTv3_"
+RULES_V4_PREFIX = "DOTv4_"
 RUNNER = Path(__file__).with_name("dot_replay.mjs")
 REPLAY_LIMIT = asyncio.Semaphore(2)
 
 
 def ticket_rules(token):
+    if token.startswith(RULES_V4_PREFIX):
+        return 4
     if token.startswith(RULES_V3_PREFIX):
         return 3
     return 2 if token.startswith(RULES_V2_PREFIX) else 1
@@ -118,11 +121,11 @@ async def issue(db, uid, now=None, rules=1):
         if recent["n"] >= 60:
             raise ValueError("Слишком много попыток. Попробуй через минуту.")
         token, seed = secrets.token_urlsafe(24), secrets.randbits(32)
-        if rules in (2, 3):
-            prefix = RULES_V3_PREFIX if rules == 3 else RULES_V2_PREFIX
+        if rules in (2, 3, 4):
+            prefix = {2: RULES_V2_PREFIX, 3: RULES_V3_PREFIX, 4: RULES_V4_PREFIX}[rules]
             token = prefix + secrets.token_urlsafe(24)[:26]
         else:
-            while token.startswith((RULES_V2_PREFIX, RULES_V3_PREFIX)):
+            while token.startswith((RULES_V2_PREFIX, RULES_V3_PREFIX, RULES_V4_PREFIX)):
                 token = secrets.token_urlsafe(24)
         await conn.execute(
             "INSERT INTO mini_dot_sessions(token,user_id,seed,issued_at,expires_at) VALUES(?,?,?,?,?)",
@@ -493,7 +496,7 @@ async def revive_handler(request):
 async def start_handler(request):
     body = await request.json() if request.can_read_body else {}
     requested = body.get("rules") if isinstance(body, dict) else None
-    rules = requested if type(requested) is int and requested in (2, 3) else 1
+    rules = requested if type(requested) is int and requested in (2, 3, 4) else 1
     return web.json_response(await issue(request.app["db"], request["actor"]["id"], rules=rules))
 
 
