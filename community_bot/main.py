@@ -625,6 +625,9 @@ async def main() -> None:
         from community_bot.dot_fairness_announcement import run as publish_dot_announcement
 
         await publish_dot_announcement(db, settings, bot)
+        from community_bot.dot_dodge_announcement import run as publish_dodge_announcement
+
+        await publish_dodge_announcement(db, settings, bot)
     from community_bot.updates_feed import run as publish_updates_feed
 
     await publish_updates_feed(db, settings, bot)
