@@ -5,6 +5,7 @@ import { Lobby } from "./components/Lobby";
 import { TableRoom } from "./components/TableRoom";
 import type { RoomSnapshot } from "./lib/poker/view";
 import "./globals.css";
+import { unlockSound } from "./lib/client/sound";
 
 type PokerResponse = { canPractice?: boolean; snapshot?: RoomSnapshot | null; joinable?: boolean; url?: string; buyIn?: number; balance?: number; code?: string | null; left?: boolean; returned?: number };
 export type PokerApi = (path: string, body?: object, signal?: AbortSignal) => Promise<PokerResponse>;
@@ -40,7 +41,7 @@ export function mount(host: HTMLElement, options: PokerOptions) {
   const shadow = host.attachShadow({ mode: "open" });
   const stylesheet = document.createElement("link");
   stylesheet.rel = "stylesheet";
-  stylesheet.href = "/poker-assets/table.css?v=nora-wallet-1";
+  stylesheet.href = "/poker-assets/table.css?v=nora-poker-polish-2";
   const container = document.createElement("div");
   container.hidden = true;
   const root = createRoot(container);
@@ -52,9 +53,15 @@ export function mount(host: HTMLElement, options: PokerOptions) {
     container.hidden = false;
     container.textContent = copy("Покер не загрузился. Открой «Игры» и попробуй ещё раз.");
   };
+  container.addEventListener("pointerdown", unlockSound, { capture: true });
+  container.addEventListener("keydown", unlockSound, { capture: true });
+  container.addEventListener("click", unlockSound, { capture: true });
   shadow.append(stylesheet, container);
   return () => {
     stylesheet.onload = stylesheet.onerror = null;
+    container.removeEventListener("pointerdown", unlockSound, true);
+    container.removeEventListener("keydown", unlockSound, true);
+    container.removeEventListener("click", unlockSound, true);
     root.unmount();
     shadow.replaceChildren();
   };

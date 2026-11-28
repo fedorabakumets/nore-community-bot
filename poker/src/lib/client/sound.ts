@@ -4,9 +4,13 @@ let context: AudioContext | null = null;
 
 function audio(): AudioContext | null {
   if (typeof window === "undefined") return null;
-  context ??= new AudioContext();
-  if (context.state === "suspended") void context.resume();
-  return context;
+  try {
+    const Audio = window.AudioContext ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Audio) return null;
+    if (!context || context.state === "closed") context = new Audio();
+    if (context.state !== "running") void context.resume().catch(() => {});
+    return context;
+  } catch { return null; }
 }
 
 function tone(ctx: AudioContext, frequency: number, start: number, duration: number, volume: number, type: OscillatorType = "sine") {
@@ -42,7 +46,7 @@ function noise(ctx: AudioContext, start: number, duration: number, volume: numbe
 
 export function playSound(kind: "card" | "chip" | "turn" | "win"): void {
   const ctx = audio();
-  if (!ctx) return;
+  if (!ctx || ctx.state !== "running") return;
   const now = ctx.currentTime;
 
   if (kind === "card") {
@@ -62,4 +66,15 @@ export function playSound(kind: "card" | "chip" | "turn" | "win"): void {
   }
   [392, 494, 659, 784].forEach((frequency, index) => tone(ctx, frequency, now + index * .075, .46, .045, index % 2 ? "triangle" : "sine"));
   noise(ctx, now + .08, .18, .018);
+}
+
+const SOUND_KEY = "nora-poker-sound";
+export function soundEnabled(): boolean {
+  try { return localStorage.getItem(SOUND_KEY) !== "off"; } catch { return true; }
+}
+export function saveSound(enabled: boolean): void {
+  try { localStorage.setItem(SOUND_KEY, enabled ? "on" : "off"); } catch { /* optional */ }
+}
+export function unlockSound(): void {
+  if (soundEnabled()) audio();
 }
