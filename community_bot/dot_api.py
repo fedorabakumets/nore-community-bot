@@ -92,14 +92,14 @@ LIFE_PRICE = 1500
 COOKIE_RATE = 10
 RULES_V2_PREFIX = "DOTv2_"
 RULES_V3_PREFIX = "DOTv3_"
+RUNNER = Path(__file__).with_name("dot_replay.mjs")
+REPLAY_LIMIT = asyncio.Semaphore(2)
 
 
 def ticket_rules(token):
     if token.startswith(RULES_V3_PREFIX):
         return 3
     return 2 if token.startswith(RULES_V2_PREFIX) else 1
-RUNNER = Path(__file__).with_name("dot_replay.mjs")
-REPLAY_LIMIT = asyncio.Semaphore(2)
 
 
 async def one(connection, sql, params=()):
