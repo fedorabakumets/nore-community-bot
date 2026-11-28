@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 from aiohttp import web
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from community_bot.database import Database, utcnow
 from community_bot.rocket_api import stake_restriction
@@ -80,11 +81,16 @@ CREATE TABLE IF NOT EXISTS poker_wallet_seats (
     player_id TEXT NOT NULL UNIQUE
 );
 CREATE INDEX IF NOT EXISTS poker_wallet_room_seats ON poker_wallet_seats(code);
+CREATE TABLE IF NOT EXISTS poker_chat_invites (
+    uid INTEGER PRIMARY KEY, code TEXT NOT NULL, sent REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS poker_chat_invites_code ON poker_chat_invites(code);
 """
 ROOM_TTL = 30 * 60
 MIN_BUY_IN = 5
 MAX_BUY_IN = 1000
 DEFAULT_BUY_IN = 20
+INVITE_COOLDOWN = 120
 
 
 async def one(conn, sql, args=()):
@@ -182,9 +188,11 @@ async def wallet_action(conn, engine, uid, kind, code, body, actor, *, is_admin=
     now = time.time()
     await expire_rooms(conn, now)
     member = await one(conn, "SELECT code,player_id FROM poker_wallet_seats WHERE uid=?", (uid,))
+    if kind == "create" and body.get("practice") is True:
+        return {"error": "Тренировочные столы закрыты"}, 403
     if kind == "me":
         user = await one(conn, "SELECT cookies FROM users WHERE user_id=?", (uid,))
-        return {"balance": user["cookies"] if user else 0, "code": member["code"] if member else None, "canPractice": is_admin}, 200
+        return {"balance": user["cookies"] if user else 0, "code": member["code"] if member else None}, 200
 
     if kind == "create" and member:
         code, kind = member["code"], "state"
@@ -202,14 +210,16 @@ async def wallet_action(conn, engine, uid, kind, code, body, actor, *, is_admin=
     is_member = bool(member and member["code"] == code)
     old_seats = await seat_ids(conn, code) if old else {}
     practice = old.get("practice") is True if old else kind == "create" and body.get("practice") is True
-    if practice and (not is_admin or (old and not is_member) or kind == "link"):
-        return {"error": "Тренировочный стол доступен только создателю"}, 403
+    if practice:
+        return {"error": "Тренировочные столы закрыты"}, 403
     before = funds(old, practice=practice) if old else {}
     human_before = {p["id"] for p in old["players"] if not p.get("isBot")} if old else set()
     if human_before != set(old_seats):
         raise RuntimeError("Poker escrow membership mismatch")
-    if kind in {"command", "link"} and not is_member:
+    if kind in {"command", "link", "invite"} and not is_member:
         return {"error": "Сначала займи место за столом"}, 403
+    if kind == "command" and isinstance(body.get("command"), dict) and body["command"].get("type") in {"addBot", "removeBot"}:
+        return {"error": "За столом могут играть только люди"}, 400
     entering = kind == "create" or (kind == "join" and not is_member)
     amount = 0
     name = ""
@@ -223,7 +233,7 @@ async def wallet_action(conn, engine, uid, kind, code, body, actor, *, is_admin=
         name = user.get("profile_name") or actor.get("first_name") or "Участник"
     secret = row["secret"] if row else secrets.token_hex(32)
     payload = {
-        "action": "state" if kind == "link" else kind,
+        "action": "state" if kind in {"link", "invite"} else kind,
         "uid": str(uid), "name": name, "code": code,
         "body": body if kind == "command" else None,
         "secret": secret, "savedRoom": old, "buyIn": amount if entering else None,
@@ -274,6 +284,14 @@ async def wallet_action(conn, engine, uid, kind, code, body, actor, *, is_admin=
         )
     if entering:
         await conn.execute("INSERT INTO poker_wallet_seats(uid,code,player_id) VALUES(?,?,?)", (uid, new_code, pid))
+    if kind == "invite":
+        snapshot = result.get("snapshot")
+        if not snapshot or snapshot.get("seatsOpen", 0) < 1:
+            return {"error": "За столом нет свободных мест"}, 409
+        await conn.execute("DELETE FROM poker_chat_invites WHERE sent<=?", (now - INVITE_COOLDOWN,))
+        if await one(conn, "SELECT 1 FROM poker_chat_invites WHERE uid=? OR code=?", (uid, code)):
+            return {"error": "Приглашение уже отправляли недавно. Подожди две минуты"}, 429
+        await conn.execute("INSERT INTO poker_chat_invites(uid,code,sent) VALUES(?,?,?)", (uid, code, now))
     return result, status
 
 
@@ -282,12 +300,6 @@ async def action(request):
     kind = request.match_info.get("kind", "create" if request.method == "POST" else "state")
     if request.path.endswith("/me"):
         kind = "me"
-    # Existing escrow can still be recovered by leave or normal room expiry.
-    from community_bot.beta_games import allowed
-
-    is_admin = await allowed(request.app["db"], request.app["settings"], int(actor["id"])) if kind != "leave" else False
-    if kind not in {"me", "leave"} and not is_admin:
-        return web.json_response({"error": "SOON"}, status=403)
     code = request.match_info.get("code")
     body = {}
     if kind in {"create", "command"}:
@@ -305,20 +317,40 @@ async def action(request):
     try:
         async with request.app["db"].connect() as conn:
             await conn.execute("BEGIN IMMEDIATE")
-            result, status = await wallet_action(conn, request.app[ENGINE_KEY], int(actor["id"]), kind, code, body, actor, is_admin=is_admin)
+            result, status = await wallet_action(conn, request.app[ENGINE_KEY], int(actor["id"]), kind, code, body, actor)
             await conn.commit()
     except ValueError as error:
         return web.json_response({"error": str(error)}, status=400)
     except Exception:
         log.exception("Poker wallet transaction failed")
         return web.json_response({"error": "Покер временно недоступен. Печеньки сохранены"}, status=503)
-    if kind == "link" and status == 200:
+    if kind in {"link", "invite"} and status == 200:
         if not result.get("snapshot"):
             return web.json_response({"error": "Сначала займи место за столом"}, status=403)
         bot = request.app["bot"]
         if not bot or not (name := (await bot.me()).username):
             return web.json_response({"error": f"Приглашение недоступно. Код стола {code}"}, status=503)
-        result = {"url": f"https://t.me/{name}?startapp=nora_poker_{code}"}
+        url = f"https://t.me/{name}?startapp=nora_poker_{code}"
+        if kind == "invite":
+            group_id = getattr(request.app["settings"], "community_chat_id", 0)
+            if not group_id:
+                return web.json_response({"error": "Чат Норы не настроен"}, status=503)
+            snapshot = result["snapshot"]
+            try:
+                await bot.send_message(
+                    group_id,
+                    f"♠️ Собираемся в покер!\n\nСвободных мест: {snapshot['seatsOpen']}\nВход: 🍪 {snapshot['settings']['buyIn']}",
+                    parse_mode=None,
+                    reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                        [InlineKeyboardButton(text="Сесть за стол", url=url)]
+                    ]),
+                )
+            except Exception:
+                log.exception("Poker chat invitation failed")
+                return web.json_response({"error": "Не удалось отправить приглашение в чат"}, status=503)
+            result = {"invited": True}
+        else:
+            result = {"url": url}
     return web.json_response(result, status=status)
 
 
@@ -332,6 +364,13 @@ def register(app):
     async def lifecycle(application):
         async with application["db"].connect() as conn:
             await conn.executescript(SCHEMA)
+            # Old training tables have no wallet escrow. Remove only those rooms and their seats.
+            await conn.execute("BEGIN IMMEDIATE")
+            rows = await (await conn.execute("SELECT code,state FROM poker_wallet_rooms")).fetchall()
+            for row in rows:
+                if json.loads(row["state"]).get("practice") is True:
+                    await conn.execute("DELETE FROM poker_wallet_seats WHERE code=?", (row["code"],))
+                    await conn.execute("DELETE FROM poker_wallet_rooms WHERE code=?", (row["code"],))
             await conn.commit()
 
         async def sweep():
@@ -362,4 +401,4 @@ def register(app):
     app.router.add_post("/api/poker/rooms", action)
     app.router.add_get(room, action)
     app.router.add_get(room + "/{kind:link}", action)
-    app.router.add_post(room + "/{kind:join|command|leave}", action)
+    app.router.add_post(room + "/{kind:join|command|leave|invite}", action)

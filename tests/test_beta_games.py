@@ -1,5 +1,6 @@
 """Closed game access checks without real bot or wallet writes."""
 from unittest.mock import AsyncMock
+from contextlib import asynccontextmanager
 
 import pytest
 
@@ -17,13 +18,26 @@ async def test_beta_role(monkeypatch, role, expected):
     assert response.status == (200 if expected else 403)
 
 
-@pytest.mark.parametrize("kind", ["create", "state", "join", "command", "link"])
-async def test_poker_denies_before_wallet(monkeypatch, kind):
-    monkeypatch.setattr(beta_games, "allowed", AsyncMock(return_value=False))
+@pytest.mark.parametrize("kind", ["state", "join", "link", "invite"])
+async def test_poker_public_routes_reach_wallet(monkeypatch, kind):
+    role_check = AsyncMock(return_value=False)
+    monkeypatch.setattr(beta_games, "allowed", role_check)
+    wallet = AsyncMock(return_value=({"error": "Стол закрыт"}, 404))
+    monkeypatch.setattr(poker_api, "wallet_action", wallet)
+    conn = AsyncMock()
+
+    class DB:
+        @asynccontextmanager
+        async def connect(self):
+            yield conn
+
     class Request(dict):
-        app = {"db": None, "settings": None}
-        match_info = {"kind": kind}
-        path = "/api/poker/rooms"
-        method = "POST"
+        app = {"db": DB(), "settings": None, poker_api.ENGINE_KEY: object()}
+        match_info = {"kind": kind, "code": "ABCDEFGH"}
+        path = "/api/poker/rooms/ABCDEFGH"
+        method = "POST" if kind in {"join", "invite"} else "GET"
+
     response = await poker_api.action(Request(actor={"id": 1}))
-    assert response.status == 403
+    assert response.status == 404
+    wallet.assert_awaited_once()
+    role_check.assert_not_awaited()

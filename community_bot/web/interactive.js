@@ -115,7 +115,7 @@ window.NoraInteractive = (() => {
   function gameShortcut(game, create = false) {
     const action = create ? "data-create-match" : "data-tab";
     const glyph = gameGlyphs[game];
-    const soon = game === "dice" || game === "poker";
+    const soon = game === "dice";
     return `<button type="button" class="game-shortcut game-${game}${glyph ? " game-shortcut-mono" : ""}" ${action}="${game}">
       ${glyph ? `<span class="game-shortcut-art" aria-hidden="true"><svg viewBox="0 0 104 96" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" focusable="false">${glyph}</svg>${soon ? '<span class="game-soon">SOON</span>' : ""}</span>` : ""}
       <span class="game-shortcut-name">${games[game]}</span>
@@ -238,7 +238,7 @@ window.NoraInteractive = (() => {
   }
 
   function chooseMatch() {
-    sheet(`<div class="game-create-menu"><h2>${NoraI18n.html("Новый матч")}</h2>${gameChoices.filter(game => game !== "dot" && game !== "dice" && (game !== "poker" || data.beta_games_available === true)).map(game => gameShortcut(game, true)).join("")}</div>`);
+    sheet(`<div class="game-create-menu"><h2>${NoraI18n.html("Новый матч")}</h2>${gameChoices.filter(game => game !== "dot" && game !== "dice").map(game => gameShortcut(game, true)).join("")}</div>`);
     $("#sheet-content button")?.focus();
   }
   function friendRow(person, section) {

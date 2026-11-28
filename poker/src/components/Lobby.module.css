@@ -65,3 +65,9 @@
 .joinRow button { min-height: 44px; }
 .entry > button:not(.primary) { width: 100%; white-space: normal; }
 @media(max-width:850px) { .lobby { padding: 12px 16px; } .stage { gap: 18px; padding: 20px 0 16px; } .pitch { padding: 0; } .pitch h1 { font-size: 2.6rem; margin: 0 0 8px; } .pitch p { font-size: .9rem; line-height: 1.4; margin: 0; } .features { margin-top: 12px; } .entry { padding: 16px; } }
+
+.lobby { height:100%; min-height:0; overflow:hidden; display:flex; flex-direction:column; padding:clamp(8px,2vh,20px) clamp(12px,4vw,48px); }
+.header { flex:none; }
+.stage { flex:1; min-height:0; width:100%; padding:0; gap:clamp(10px,3vh,32px); align-content:center; }
+@media(max-width:850px) { .stage { grid-template-columns:1fr; } .entry { padding:12px; gap:6px; } .pitch h1 { font-size:clamp(1.6rem,6vh,2.6rem); } .features { margin-top:5px; } .entry > input { height:42px; } .primary { min-height:44px; } }
+@media(max-height:460px) { .stage { grid-template-columns:minmax(0,1fr) minmax(0,1.3fr); gap:10px; } .pitch h1 { font-size:1.65rem; } .pitch p { font-size:.75rem; } .entry { padding:8px; gap:4px; } .entry > input,.joinRow input,.joinRow button { height:32px; min-height:32px; } .primary { min-height:36px; } .label { font-size:.65rem; } }
