@@ -127,30 +127,26 @@ async def test_unfunded_entry_and_engine_failure(wallet):
     assert (await call(wallet, 1, "me"))[0]["code"] is None
 
 
-async def test_admin_practice_isolated_from_wallet(wallet):
-    denied, status = await call(wallet, 1, "create", body={"buyIn": 100, "practice": True})
-    assert status == 403
-    created, status = await call(wallet, 1, "create", body={"buyIn": 100, "practice": True}, is_admin=True)
-    assert status == 200
-    view = created["snapshot"]
-    assert view["practice"] is True
-    code = view["code"]
-    assert await balance(wallet, 1) == 100
-    for kind in ("state", "join"):
-        assert (await call(wallet, 2, kind, code, is_admin=True))[1] == 403
-    async def act(view, action, admin=True):
-        return await call(wallet, 1, "command", code, {"commandId": secrets.token_hex(16), "expectedVersion": view["version"], "command": action}, is_admin=admin)
-    assert (await act(view, {"type": "addBot", "style": "balanced"}, False))[1] == 403
-    result, status = await act(view, {"type": "addBot", "style": "balanced"})
-    assert status == 200
-    view = result["snapshot"]
-    assert sum(p["isBot"] for p in view["players"]) == 1
-    result, status = await act(view, {"type": "start"})
-    assert status == 200
-    assert (await call(wallet, 1, "leave", code))[0]["returned"] == 0
-    assert await balance(wallet, 1) == 100
-    normal, status = await call(wallet, 1, "create", body={"buyIn": 20}, is_admin=True)
+async def test_practice_closed_and_bots_disabled(wallet):
+    for admin in (False, True):
+        _, status = await call(wallet, 1, "create", body={"buyIn": 100, "practice": True}, is_admin=admin)
+        assert status == 403
+        assert await balance(wallet, 1) == 100
+    normal, status = await call(wallet, 1, "create", body={"buyIn": 20})
     assert status == 200
     view = normal["snapshot"]
     assert (await call(wallet, 1, "command", view["code"], {"commandId": secrets.token_hex(16), "expectedVersion": view["version"], "command": {"type": "addBot", "style": "balanced"}}, is_admin=True))[1] == 400
     assert await balance(wallet, 1) == 80
+
+
+async def test_public_invitation_membership_and_cooldown(wallet):
+    created, status = await call(wallet, 1, "create", body={"buyIn": 20})
+    assert status == 200
+    code = created["snapshot"]["code"]
+    assert (await call(wallet, 2, "invite", code))[1] == 403
+    assert (await call(wallet, 1, "invite", code))[1] == 200
+    assert (await call(wallet, 1, "invite", code))[1] == 429
+    assert (await call(wallet, 2, "join", code))[1] == 200
+    assert (await call(wallet, 2, "invite", code))[1] == 429
+    assert await balance(wallet, 1) == 80
+    assert await balance(wallet, 2) == 80
