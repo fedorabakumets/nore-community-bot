@@ -15,7 +15,16 @@ globalThis.NoraDotCore=(()=>{
   ];
   const PARADOX_START=130, INVERT_GRAVITY=670, SOFT_GRAVITY=780;
   const FRACTURE_END=120,fractureMode=(n,start=Infinity)=>n>=start&&n<FRACTURE_END;
-  const phaseMode=(n,start,rules)=>rules>=5&&fractureMode(n,start);
+  const phaseMode=(n,start,rules)=>rules===5&&fractureMode(n,start);
+  const dodgeMode=(n,start,rules)=>rules>=6&&fractureMode(n,start);
+  const DODGE_Y=H*.81, DODGE_MOVE=520, ROW_HALF=13, ROW_INTERVAL=1.5;
+  function dodgeRow(seed,index,start){
+    const rand=seededRandom((seed^Math.imul(index,0x9e3779b1))>>>0),progress=clamp((index-start-1)/19,0,1);
+    const gap=lerp(144,116,progress),center=lerp(gap/2+15,W-gap/2-15,rand()),blocks=[];
+    for(const [a,b] of [[0,center-gap/2],[center+gap/2,W]])for(let x=a;x<b-.1;){const end=Math.min(b,x+30+rand()*22);blocks.push({x:x+1.5,w:Math.max(0,end-x-3),shape:rand(),tilt:rand()});x=end;}
+    return {index,y:-ROW_HALF,center,gap,blocks,coinX:center+(rand()-.5)*(gap-48),kind:Math.floor(rand()*4),collected:false,passed:false};
+  }
+  const dodgeSpeed=(n,start)=>Math.min(207,175+Math.max(0,n-start)*1.7);
   const DRIFT=155;
   const softMode=n=>n>=45&&n<70;
   const gravityMode=n=>softMode(n)||n>=PARADOX_START;
@@ -88,6 +97,7 @@ globalThis.NoraDotCore=(()=>{
   }
   function stageHandoff(s,passed,start=Infinity,rules=4){
     if(rules>=5&&passed===start){s.gravity=s.y>H/2?-1:1;s.vy=s.gravity*DRIFT;return;}
+    if(rules>=6&&start!==Infinity&&passed===FRACTURE_END)return;
     if(rules>=5&&start!==Infinity&&passed===FRACTURE_END){s.gravity=0;s.vy=s.y>H/2?-220:65;return;}
     if(passed===start){enterParadox(s);s.vy=s.gravity*clamp(Math.abs(s.vy),110,170);return;}
     if(start!==Infinity&&passed===FRACTURE_END){s.gravity=0;s.vy=clamp(s.vy,-145,125);return;}
@@ -150,6 +160,7 @@ globalThis.NoraDotCore=(()=>{
   }
   function createRun(random=Math.random,rules=2,practice=0){
     const fractureStart=rules>=4?(practice===100?100:100+Math.floor(random()*4)):Infinity;
+    const dodgeSeed=rules>=6?Math.floor(random()*4294967296)>>>0:0;
     const initial=rules>=4&&[10,25,45,70,100,120,130].includes(practice)?practice:0;
     const r={y:H*.48,py:H*.48,vy:0,time:0,previousTime:0,distance:0,previousDistance:0,cookies:0,passed:0,gates:[],rules,dead:false,stage:0,ticks:0,generated:0,verified:0,fallbacks:0};
     r.fractureStart=fractureStart;r.passed=r.generated=initial;r.stage=stageAt(initial);
@@ -166,6 +177,7 @@ globalThis.NoraDotCore=(()=>{
       return ["hybrid","double","static","phantom","lift","tunnel","iris","zigzag","static","hybrid"][since%10];
     }
     function add(){
+      if(rules>=6&&r.generated>=fractureStart&&r.generated<FRACTURE_END)return false;
       const index=r.generated+1,stage=stageAt(index-1),level=STAGES[stage],type=typeFor(index,stage);
       const fractured=fractureMode(index-1,fractureStart),baseSpeed=flightSpeed(witness.time,index-1,fractureStart,rules),priorCenter=previous?.center??H*.48;
       const spacingSpeed=stage===4&&index<=82?Math.max(baseSpeed,Math.min(365,125+witness.time*3.1)*.90):baseSpeed;
@@ -200,11 +212,42 @@ globalThis.NoraDotCore=(()=>{
       if(carryCrumb){accepted.collected=true;carryCrumb=false;}
       r.gates.push(accepted);r.generated++;r.verified++;witness=nextWitness;previous=accepted;return true;
     }
-    add();
-    r.flap=()=>{if(!r.dead){if(phaseMode(r.passed,fractureStart,rules)){r.gravity=-(r.gravity||1);r.vy=r.gravity*DRIFT;}else if(fractureMode(r.passed,fractureStart))fractureFlip(r);else if(gravityMode(r.passed))flipGravity(r,r.passed);else r.vy=-254;}};
+    let nextRow=0,spawnClock=0,claimed=new Set();
+    function beginDodge(revive=false){
+      r.gates.length=0;r.generated=r.passed;r.dodgeRows=[];r.dx=r.dpx=r.targetX=W/2;r.y=r.py=DODGE_Y;r.vy=0;
+      nextRow=r.passed+1;spawnClock=revive?-.7:0;
+    }
+    function finishDodge(){
+      r.dodgeRows=[];r.gates.length=0;r.generated=r.passed;previous=null;
+      r.y=r.py=H/2;r.vy=-100;r.gravity=0;
+      r.previousTime=r.time;r.previousDistance=r.distance;
+      startX=r.distance+X+R+flightSpeed(r.time,r.passed,fractureStart,rules)*1.8;
+      witness={y:r.y,vy:r.vy,gravity:r.gravity,time:r.time,distance:r.distance};add();
+    }
+    function stepDodge(dt,emit){
+      r.time+=dt;r.dpx=r.dx;r.dx+=clamp(r.targetX-r.dx,-DODGE_MOVE*dt,DODGE_MOVE*dt);
+      spawnClock+=dt;
+      if(nextRow<=FRACTURE_END&&spawnClock>=0){const row=dodgeRow(dodgeSeed,nextRow++,fractureStart);row.collected=claimed.has(row.index);r.dodgeRows.push(row);spawnClock-=ROW_INTERVAL;}
+      for(const row of r.dodgeRows){
+        row.y+=dodgeSpeed(r.passed,fractureStart)*dt;
+        if(Math.abs(row.y-DODGE_Y)<ROW_HALF+R){
+          for(const b of row.blocks){if(b.w<=0)continue;const dx=r.dx-clamp(r.dx,b.x,b.x+b.w),dy=DODGE_Y-clamp(DODGE_Y,row.y-ROW_HALF,row.y+ROW_HALF);if(dx*dx+dy*dy<R*R){r.dead=true;emit("crash");return;}}
+          if(!row.collected&&Math.hypot(r.dx-row.coinX,DODGE_Y-row.y)<R+14){row.collected=true;claimed.add(row.index);r.cookies++;emit("cookie");}
+        }
+        if(!row.passed&&row.y-ROW_HALF>DODGE_Y+R){row.passed=true;r.passed++;r.generated=r.passed;emit("pass");
+          if(r.passed===FRACTURE_END){finishDodge();emit("stage");return;}
+        }
+      }
+      r.dodgeRows=r.dodgeRows.filter(row=>row.y-ROW_HALF<H);
+    }
+    r.dodgeRows=[];r.dx=r.dpx=r.targetX=W/2;
+    r.move=x=>{if(!r.dead&&dodgeMode(r.passed,fractureStart,rules)&&Number.isInteger(x))r.targetX=clamp(x,R+3,W-R-3);};
+    if(dodgeMode(r.passed,fractureStart,rules))beginDodge();else add();
+    r.flap=()=>{if(!r.dead){if(dodgeMode(r.passed,fractureStart,rules))return;if(phaseMode(r.passed,fractureStart,rules)){r.gravity=-(r.gravity||1);r.vy=r.gravity*DRIFT;}else if(fractureMode(r.passed,fractureStart))fractureFlip(r);else if(gravityMode(r.passed))flipGravity(r,r.passed);else r.vy=-254;}};
     r.step=(dt,emit=()=>{})=>{
       if(r.dead)return;
       r.ticks++;r.py=r.y;r.previousDistance=r.distance;r.previousTime=r.time;
+      if(dodgeMode(r.passed,fractureStart,rules)){stepDodge(dt,emit);return;}
       r.bounced=false;r.wrapped=false;advance(r,dt,r.passed,fractureStart,rules);
       if(r.wrapped){r.py=r.y;emit("warp");}
       if(r.bounced)emit("bounce");
@@ -218,7 +261,7 @@ globalThis.NoraDotCore=(()=>{
         }
         if(!g.passed&&x+g.width<X-R){
           g.passed=true;r.passed++;emit("pass");
-          const stage=stageAt(r.passed);if(stage!==r.stage||r.passed===fractureStart||(rules>=4&&r.passed===FRACTURE_END)){r.stage=stage;stageHandoff(r,r.passed,fractureStart,rules);emit("stage");}
+          const stage=stageAt(r.passed);if(stage!==r.stage||r.passed===fractureStart||(rules>=4&&r.passed===FRACTURE_END)){r.stage=stage;if(dodgeMode(r.passed,fractureStart,rules)){beginDodge();emit("stage");return;}stageHandoff(r,r.passed,fractureStart,rules);emit("stage");}
         }
       }
       const tail=r.gates.at(-1);
@@ -227,6 +270,7 @@ globalThis.NoraDotCore=(()=>{
     };
     r.revive=()=>{
       if(!r.dead||r.revived)return false;
+      if(dodgeMode(r.passed,fractureStart,rules)){beginDodge(true);r.dead=false;r.revived=true;return true;}
       if(rules>=3){
         // Restart the obstacle generator from the crash position, not the old witness.
         // Keep the score and stage; a previously collected pending crumb cannot be earned twice.
@@ -252,19 +296,22 @@ globalThis.NoraDotCore=(()=>{
   }
 
 
-  function replay(seed,ticks,flaps,reviveTick=null,rules=1){
+  function replay(seed,ticks,flaps,reviveTick=null,rules=1,moves=[]){
+    if(!Array.isArray(moves)||moves.length>ticks||(rules<6&&moves.length))throw Error('invalid movement');
+    let lastMove=-1;for(const m of moves){if(!Array.isArray(m)||m.length!==2||!Number.isInteger(m[0])||m[0]<=lastMove||m[0]>=ticks||!Number.isInteger(m[1])||m[1]<R+3||m[1]>W-R-3)throw Error('invalid movement');lastMove=m[0];}
     if(reviveTick!==null&&(!Number.isInteger(reviveTick)||reviveTick<=0||reviveTick>=ticks))throw Error("invalid revive");
     if(!Number.isInteger(seed)||seed<0||seed>4294967295||!Number.isInteger(ticks)||ticks<1||ticks>432000||!Array.isArray(flaps)||flaps.length>ticks||flaps[0]!==0)throw Error("invalid flight");
     let previous=-1;for(const tick of flaps){if(!Number.isInteger(tick)||tick<=previous||tick>=ticks)throw Error("invalid input");previous=tick;}
-    const r=createRun(seededRandom(seed),rules);let i=0;
+    const r=createRun(seededRandom(seed),rules);let i=0,mi=0;
     for(let tick=0;tick<ticks;tick++){
       if(tick===reviveTick&&!r.revive())throw Error("revive without crash");
       if(r.dead)throw Error("flight already ended");
+      if(moves[mi]?.[0]===tick){if(!dodgeMode(r.passed,r.fractureStart,rules))throw Error('movement outside dodge');r.move(moves[mi++][1]);}
       if(flaps[i]===tick){r.flap();i++;}
       r.step(STEP);
     }
-    if(!r.dead||i!==flaps.length)throw Error("flight not finished");
+    if(!r.dead||i!==flaps.length||mi!==moves.length)throw Error("flight not finished");
     return {cookies:r.cookies,passed:r.passed,ticks:r.ticks};
   }
-  return {W,H,X,R,PIPE,STEP,PARADOX_START,FRACTURE_END,fractureMode,phaseMode,flightSpeed,gravityMode,softMode,clamp,lerp,STAGES,stageAt,speedAt,typeNames,gateShape,crumbPosition,segments,witnessFor,createRun,seededRandom,replay};
+  return {W,H,X,R,PIPE,STEP,PARADOX_START,FRACTURE_END,fractureMode,phaseMode,dodgeMode,DODGE_Y,ROW_HALF,dodgeSpeed,flightSpeed,gravityMode,softMode,clamp,lerp,STAGES,stageAt,speedAt,typeNames,gateShape,crumbPosition,segments,witnessFor,createRun,seededRandom,replay};
 })();

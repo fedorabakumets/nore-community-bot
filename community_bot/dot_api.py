@@ -94,11 +94,14 @@ RULES_V2_PREFIX = "DOTv2_"
 RULES_V3_PREFIX = "DOTv3_"
 RULES_V4_PREFIX = "DOTv4_"
 RULES_V5_PREFIX = "DOTv5_"
+RULES_V6_PREFIX = "DOTv6_"
 RUNNER = Path(__file__).with_name("dot_replay.mjs")
 REPLAY_LIMIT = asyncio.Semaphore(2)
 
 
 def ticket_rules(token):
+    if token.startswith(RULES_V6_PREFIX):
+        return 6
     if token.startswith(RULES_V5_PREFIX):
         return 5
     if token.startswith(RULES_V4_PREFIX):
@@ -124,11 +127,11 @@ async def issue(db, uid, now=None, rules=1):
         if recent["n"] >= 60:
             raise ValueError("Слишком много попыток. Попробуй через минуту.")
         token, seed = secrets.token_urlsafe(24), secrets.randbits(32)
-        if rules in (2, 3, 4, 5):
-            prefix = {2: RULES_V2_PREFIX, 3: RULES_V3_PREFIX, 4: RULES_V4_PREFIX, 5: RULES_V5_PREFIX}[rules]
+        if rules in (2, 3, 4, 5, 6):
+            prefix = {2: RULES_V2_PREFIX, 3: RULES_V3_PREFIX, 4: RULES_V4_PREFIX, 5: RULES_V5_PREFIX, 6: RULES_V6_PREFIX}[rules]
             token = prefix + secrets.token_urlsafe(24)[:26]
         else:
-            while token.startswith((RULES_V2_PREFIX, RULES_V3_PREFIX, RULES_V4_PREFIX, RULES_V5_PREFIX)):
+            while token.startswith((RULES_V2_PREFIX, RULES_V3_PREFIX, RULES_V4_PREFIX, RULES_V5_PREFIX, RULES_V6_PREFIX)):
                 token = secrets.token_urlsafe(24)
         await conn.execute(
             "INSERT INTO mini_dot_sessions(token,user_id,seed,issued_at,expires_at) VALUES(?,?,?,?,?)",
@@ -155,7 +158,24 @@ def validate_input(body):
     return token, ticks, flaps
 
 
-async def replay(seed, ticks, flaps, revive_tick=None, rules=1):
+def validate_moves(body, token, ticks):
+    moves = body.get("moves", [])
+    if ticket_rules(token) < 6:
+        if moves:
+            raise ValueError("Некорректные движения")
+        return None
+    if not isinstance(moves, list) or len(moves) > min(ticks, 12000):
+        raise ValueError("Некорректные движения")
+    previous = -1
+    for move in moves:
+        if (not isinstance(move, list) or len(move) != 2 or type(move[0]) is not int
+                or type(move[1]) is not int or not previous < move[0] < ticks or not 13 <= move[1] <= 347):
+            raise ValueError("Некорректные движения")
+        previous = move[0]
+    return moves
+
+
+async def replay(seed, ticks, flaps, revive_tick=None, rules=1, moves=None):
     deno = shutil.which("deno")
     node = shutil.which("node")
     if deno:
@@ -171,7 +191,7 @@ async def replay(seed, ticks, flaps, revive_tick=None, rules=1):
         )
         try:
             output, _ = await asyncio.wait_for(
-                process.communicate(json.dumps({"seed": seed, "ticks": ticks, "flaps": flaps, "reviveTick": revive_tick, "rules": rules}).encode()),
+                process.communicate(json.dumps({"seed": seed, "ticks": ticks, "flaps": flaps, "reviveTick": revive_tick, "rules": rules, "moves": moves or []}).encode()),
                 timeout=12,
             )
         except (TimeoutError, asyncio.CancelledError):
@@ -197,14 +217,16 @@ async def reward_result(conn, session):
             "world_record": bool(row and row["world_record"]), "limit_reached": bool(row and row["limit_reached"])}
 
 
-def flight_hash(flaps):
-    return hashlib.sha256(json.dumps(flaps, separators=(",", ":")).encode()).hexdigest()
+def flight_hash(flaps, moves=None):
+    data = flaps if moves is None else [flaps, moves]
+    return hashlib.sha256(json.dumps(data, separators=(",", ":")).encode()).hexdigest()
 
 
 async def revive(db, uid, body, now=None):
     token, ticks, flaps = validate_input(body)
+    moves = validate_moves(body, token, ticks)
     now = time.time() if now is None else now
-    prefix = flight_hash(flaps)
+    prefix = flight_hash(flaps, moves)
     async with db.connect() as conn:
         session = await one(conn, "SELECT * FROM mini_dot_sessions WHERE token=? AND user_id=?", (token, uid))
         if not session or session["used"] or session["expires_at"] < now:
@@ -218,7 +240,9 @@ async def revive(db, uid, body, now=None):
         raise ValueError("Неверная продолжительность полёта")
     try:
         rules = ticket_rules(token)
-        if rules != 1:
+        if rules >= 6:
+            await replay(session["seed"], ticks, flaps, rules=rules, moves=moves)
+        elif rules != 1:
             await replay(session["seed"], ticks, flaps, rules=rules)
         else:
             await replay(session["seed"], ticks, flaps)
@@ -245,6 +269,7 @@ async def revive(db, uid, body, now=None):
 
 async def finish(db, uid, body, now=None):
     token, ticks, flaps = validate_input(body)
+    moves = validate_moves(body, token, ticks)
     fixed_now = now
     now = time.time() if now is None else now
     async with db.connect() as conn:
@@ -258,15 +283,17 @@ async def finish(db, uid, body, now=None):
     if revive_tick is not None:
         if (type(revive_tick) is not int or not revived or revived["tick"] != revive_tick
                 or not 0 < revive_tick < ticks
-                or revived["prefix_hash"] != flight_hash([f for f in flaps if f < revive_tick])):
+                or revived["prefix_hash"] != flight_hash([f for f in flaps if f < revive_tick], None if moves is None else [m for m in moves if m[0] < revive_tick])):
             raise ValueError("Возрождение не подтверждено")
-    elif revived and (ticks != revived["tick"] or flight_hash(flaps) != revived["prefix_hash"]):
+    elif revived and (ticks != revived["tick"] or flight_hash(flaps, moves) != revived["prefix_hash"]):
         raise ValueError("Возрождение не подтверждено")
     if ticks / 120 > now - session["issued_at"] + 2:
         raise ValueError("Неверная продолжительность полёта")
     try:
         rules = ticket_rules(token)
-        if rules != 1:
+        if rules >= 6:
+            result = await replay(session["seed"], ticks, flaps, revive_tick, rules=rules, moves=moves)
+        elif rules != 1:
             result = await replay(session["seed"], ticks, flaps, revive_tick, rules=rules)
         else:
             result = await replay(session["seed"], ticks, flaps, revive_tick) if revive_tick is not None else await replay(session["seed"], ticks, flaps)
@@ -499,7 +526,7 @@ async def revive_handler(request):
 async def start_handler(request):
     body = await request.json() if request.can_read_body else {}
     requested = body.get("rules") if isinstance(body, dict) else None
-    rules = requested if type(requested) is int and requested in (2, 3, 4, 5) else 1
+    rules = requested if type(requested) is int and requested in (2, 3, 4, 5, 6) else 1
     return web.json_response(await issue(request.app["db"], request["actor"]["id"], rules=rules))
 
 
