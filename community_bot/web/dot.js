@@ -221,7 +221,7 @@ window.NoraDot = (() => {
   }
   function reset(ticket=null){
     stopHouse(true);flightId++;flightTicket=ticket;flaps=[];reviveTick=null;reviveBusy=false;resultRequest=null;initialStartPending=false;clearTimeout(connectTimer);connectTimer=0;
-    run=createRun(ticket?seededRandom(ticket.seed):Math.random,ticket?(ticket.rules||1):2);particles=[];trail=[];rings=[];labels=[];crashTime=impact=stretch=coinPulse=shake=trailClock=0;
+    run=createRun(ticket?seededRandom(ticket.seed):Math.random,ticket?(ticket.rules||1):3);particles=[];trail=[];rings=[];labels=[];crashTime=impact=stretch=coinPulse=shake=trailClock=0;
     zoom=1;bank=cameraY=nearFlash=gravityPulse=0;nearIds.clear();lastPace=-1;lastSpeed="";acc=0;last=0;mode="ready";stageTimer=0;theme=STAGES[0].color.slice();updateStage(false);updateHud();showOverlay();
   }
   function updateStage(announce){
@@ -330,7 +330,7 @@ window.NoraDot = (() => {
   function primeTicket(){
     if(queuedTicket||ticketRequest||!root)return;
     const view=viewId;
-    const promise=api("dot/start",{rules:2}).then(ticket=>{
+    const promise=api("dot/start",{rules:3}).then(ticket=>{
       if(view===viewId&&root&&ticket&&Number.isInteger(ticket.seed)&&typeof ticket.token==="string"){
         queuedTicket=ticket;
         if(introActive&&ticket.intro_seen){try{localStorage.setItem(introKey,"1");}catch{}closeIntro(false);}
@@ -385,7 +385,7 @@ window.NoraDot = (() => {
       if(view!==viewId||id!==flightId||!root?.isConnected)return;
       ++shopRevision;applyShop(state);
       if(!run.revive())throw Error(NoraI18n.t("Не удалось восстановить полёт"));
-      reviveTick=tick;particles=[];trail=[];rings=[];labels=[];impact=shake=stretch=0;
+      reviveTick=tick;nearIds.clear();nearFlash=0;particles=[];trail=[];rings=[];labels=[];impact=shake=stretch=0;
       mode="paused";last=acc=0;showOverlay();haptic("cookie");
     }catch(e){if(view===viewId&&id===flightId&&root)detail.textContent=e?.message||NoraI18n.t("Не удалось использовать жизнь. Повтори попытку.");}
     finally{if(view===viewId&&id===flightId&&root){reviveBusy=false;controls.querySelectorAll("button").forEach(b=>b.disabled=false);}}

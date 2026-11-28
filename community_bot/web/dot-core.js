@@ -3,14 +3,15 @@ globalThis.NoraDotCore=(()=>{
   const W=360,H=500,X=87,R=10,PIPE=46,STEP=1/120;
   const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
   const lerp=(a,b,t)=>a+(b-a)*t;
+  const translate=text=>globalThis.NoraI18n?.t(text)??text;
   const STAGES=[
-    {name:"FLOW",start:0,color:[174,164,194],gap:180,shift:66,description:NoraI18n.t("Поймай ритм")},
-    {name:"PULSE",start:10,color:[103,151,255],gap:166,shift:85,description:NoraI18n.t("Темп растёт")},
-    {name:"SHIFT",start:25,color:[177,118,255],gap:158,shift:76,description:NoraI18n.t("Препятствия движутся")},
-    {name:"PRESSURE",start:45,color:[250,181,100],gap:220,shift:54,description:NoraI18n.t("Тап меняет гравитацию · мягкий режим")},
-    {name:"CHAOS",start:70,color:[255,83,112],gap:138,shift:75,description:NoraI18n.t("Скорость пульсирует")},
-    {name:"VOID",start:100,color:[230,215,255],gap:130,shift:79,description:NoraI18n.t("Предела больше нет")},
-    {name:"PARADOX",start:130,color:[102,224,239],gap:178,shift:108,description:NoraI18n.t("Тап меняет гравитацию")}
+    {name:"FLOW",start:0,color:[174,164,194],gap:180,shift:66,description:translate("Поймай ритм")},
+    {name:"PULSE",start:10,color:[103,151,255],gap:166,shift:85,description:translate("Темп растёт")},
+    {name:"SHIFT",start:25,color:[177,118,255],gap:158,shift:76,description:translate("Препятствия движутся")},
+    {name:"PRESSURE",start:45,color:[250,181,100],gap:220,shift:54,description:translate("Тап меняет гравитацию · мягкий режим")},
+    {name:"CHAOS",start:70,color:[255,83,112],gap:138,shift:75,description:translate("Скорость пульсирует")},
+    {name:"VOID",start:100,color:[230,215,255],gap:130,shift:79,description:translate("Предела больше нет")},
+    {name:"PARADOX",start:130,color:[102,224,239],gap:178,shift:108,description:translate("Тап меняет гравитацию")}
   ];
   const PARADOX_START=130, INVERT_GRAVITY=670, SOFT_GRAVITY=780;
   const softMode=n=>n>=45&&n<70;
@@ -106,14 +107,14 @@ globalThis.NoraDotCore=(()=>{
   }
   function crumbPosition(g,t,rules=2){
     const shape=gateShape(g,t),hash=crumbHash(g);
-    if(rules!==2)return {y:shape.center,kind:hash>>>2&3};
+    if(rules<2)return {y:shape.center,kind:hash>>>2&3};
     // Four slots within the shared opening, including DOUBLE gates.
     const half=(shape.gap-Math.abs(g.second))/2;
     return {y:shape.center+g.second/2+[-.54,-.18,.18,.54][hash&3]*half,kind:hash>>>2&3};
   }
   function createRun(random=Math.random,rules=2){
     const r={y:H*.48,py:H*.48,vy:0,time:0,previousTime:0,distance:0,previousDistance:0,cookies:0,passed:0,gates:[],rules,dead:false,stage:0,ticks:0,generated:0,verified:0,fallbacks:0};
-    let witness={y:r.y,vy:-254,time:0,distance:0},previous=null;
+    let witness={y:r.y,vy:-254,time:0,distance:0},previous=null,startX=W-30,carryCrumb=false;
     function typeFor(index,stage){
       const since=index-1-STAGES[stage].start;
       if(stage===0)return "static";
@@ -142,7 +143,7 @@ globalThis.NoraDotCore=(()=>{
         const direction=random()<.5?-1:1;
         const center=clamp(attempt>=9?witness.y:priorCenter+(kind==="zigzag"?direction*(shift*.55+random()*shift*.45):(random()-.5)*shift*2),margin,H-margin);
         const interval=Math.max(170,spacingSpeed*(stage===3?(index===46?2.1:1.40):stage===4&&index===71?1.65:stage===6?(index===PARADOX_START+1?2.1:index<=PARADOX_START+4?1.55:1.30):stage>=4?1.02:1.16))+(previous?Math.max(0,previous.width-46):0)+(easy?55:0)+(attempt>=9?50:0);
-        const x=previous?previous.x+interval:W-30;
+        const x=previous?previous.x+interval:startX;
         const g={index,stage,type:kind,x,width,center,gap,amp,squeeze,second,rate:.85+stage*.14,phase:random()*Math.PI*2,collected:false,passed:false};
         const path=witnessFor(witness,g,index-1);
         if(path){accepted=g;nextWitness=path;break;}
@@ -151,11 +152,12 @@ globalThis.NoraDotCore=(()=>{
         // Emergency corridor: generous enough for a bounded feedback pilot to re-center.
         // Still verified using the same physical model before being placed.
         for(const center of [H/2,clamp(witness.y,145,H-145),priorCenter]){
-          const g={index,stage,type:"static",x:previous?previous.x+Math.max(320,baseSpeed*1.7)+previous.width:W+60,width:46,center:clamp(center,145,H-145),gap:240,amp:0,squeeze:0,second:0,rate:0,phase:0,collected:false,passed:false};
+          const g={index,stage,type:"static",x:previous?previous.x+Math.max(320,baseSpeed*1.7)+previous.width:startX+90,width:46,center:clamp(center,145,H-145),gap:240,amp:0,squeeze:0,second:0,rate:0,phase:0,collected:false,passed:false};
           const path=witnessFor(witness,g,index-1);if(path){accepted=g;nextWitness=path;r.fallbacks++;break;}
         }
       }
       if(!accepted)return false;
+      if(carryCrumb){accepted.collected=true;carryCrumb=false;}
       r.gates.push(accepted);r.generated++;r.verified++;witness=nextWitness;previous=accepted;return true;
     }
     add();
@@ -183,6 +185,18 @@ globalThis.NoraDotCore=(()=>{
     };
     r.revive=()=>{
       if(!r.dead||r.revived)return false;
+      if(rules>=3){
+        // Restart the obstacle generator from the crash position, not the old witness.
+        // Keep the score and stage; a previously collected pending crumb cannot be earned twice.
+        carryCrumb=r.gates.some(g=>!g.passed&&g.collected);
+        r.gates.length=0;r.generated=r.passed;previous=null;
+        r.y=r.py=H/2;r.vy=0;
+        if(gravityMode(r.passed))r.gravity=1;
+        r.previousTime=r.time;r.previousDistance=r.distance;
+        startX=r.distance+X+R+speedAt(r.time,r.passed)*1.8;
+        witness={y:r.y,vy:r.vy,gravity:r.gravity,time:r.time,distance:r.distance};
+        add();r.dead=false;r.revived=true;return true;
+      }
       // Reposition in the nearest unpassed corridor, preserving progress and collected coins.
       const next=r.gates.find(g=>!g.passed);
       const shape=next?gateShape(next,r.time):{center:H/2};

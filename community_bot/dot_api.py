@@ -91,6 +91,13 @@ GIFT_RESET_KEY = "dot:fairness-reset:20261125:v2"
 LIFE_PRICE = 1500
 COOKIE_RATE = 10
 RULES_V2_PREFIX = "DOTv2_"
+RULES_V3_PREFIX = "DOTv3_"
+
+
+def ticket_rules(token):
+    if token.startswith(RULES_V3_PREFIX):
+        return 3
+    return 2 if token.startswith(RULES_V2_PREFIX) else 1
 RUNNER = Path(__file__).with_name("dot_replay.mjs")
 REPLAY_LIMIT = asyncio.Semaphore(2)
 
@@ -111,10 +118,11 @@ async def issue(db, uid, now=None, rules=1):
         if recent["n"] >= 60:
             raise ValueError("Слишком много попыток. Попробуй через минуту.")
         token, seed = secrets.token_urlsafe(24), secrets.randbits(32)
-        if rules == 2:
-            token = RULES_V2_PREFIX + secrets.token_urlsafe(24)[:26]
+        if rules in (2, 3):
+            prefix = RULES_V3_PREFIX if rules == 3 else RULES_V2_PREFIX
+            token = prefix + secrets.token_urlsafe(24)[:26]
         else:
-            while token.startswith(RULES_V2_PREFIX):
+            while token.startswith((RULES_V2_PREFIX, RULES_V3_PREFIX)):
                 token = secrets.token_urlsafe(24)
         await conn.execute(
             "INSERT INTO mini_dot_sessions(token,user_id,seed,issued_at,expires_at) VALUES(?,?,?,?,?)",
@@ -203,8 +211,9 @@ async def revive(db, uid, body, now=None):
     if ticks / 120 > now - session["issued_at"] + 2:
         raise ValueError("Неверная продолжительность полёта")
     try:
-        if token.startswith(RULES_V2_PREFIX):
-            await replay(session["seed"], ticks, flaps, rules=2)
+        rules = ticket_rules(token)
+        if rules != 1:
+            await replay(session["seed"], ticks, flaps, rules=rules)
         else:
             await replay(session["seed"], ticks, flaps)
     except TimeoutError:
@@ -250,8 +259,9 @@ async def finish(db, uid, body, now=None):
     if ticks / 120 > now - session["issued_at"] + 2:
         raise ValueError("Неверная продолжительность полёта")
     try:
-        if token.startswith(RULES_V2_PREFIX):
-            result = await replay(session["seed"], ticks, flaps, revive_tick, rules=2)
+        rules = ticket_rules(token)
+        if rules != 1:
+            result = await replay(session["seed"], ticks, flaps, revive_tick, rules=rules)
         else:
             result = await replay(session["seed"], ticks, flaps, revive_tick) if revive_tick is not None else await replay(session["seed"], ticks, flaps)
     except TimeoutError:
@@ -482,7 +492,8 @@ async def revive_handler(request):
 
 async def start_handler(request):
     body = await request.json() if request.can_read_body else {}
-    rules = 2 if isinstance(body, dict) and body.get("rules") == 2 else 1
+    requested = body.get("rules") if isinstance(body, dict) else None
+    rules = requested if type(requested) is int and requested in (2, 3) else 1
     return web.json_response(await issue(request.app["db"], request["actor"]["id"], rules=rules))
 
 

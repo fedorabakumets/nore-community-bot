@@ -186,6 +186,28 @@ async def test_dot_shop_accepts_nora_cookies_atomically(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_dot_v3_second_life_replay(tmp_path):
+    if not (shutil.which("deno") or shutil.which("node")):
+        pytest.skip("JavaScript runtime not installed")
+    db = Database(tmp_path / "dot.sqlite")
+    await db.initialize()
+    await db.ensure_user(101, "dot_test", "DOT Test")
+    await db.execute("INSERT INTO mini_dot_lives(user_id,balance) VALUES(?,?)", (101, 1))
+    ticket = await dot_api.issue(db, 101, now=100, rules=3)
+    assert ticket["token"].startswith(dot_api.RULES_V3_PREFIX)
+    await db.execute("UPDATE mini_dot_sessions SET seed=42 WHERE token=?", (ticket["token"],))
+    crash = {"token": ticket["token"], "ticks": 166, "flaps": [0]}
+    with pytest.raises(ValueError):
+        await dot_api.revive(db, 101, {**crash, "ticks": 1}, now=103)
+    assert (await dot_api.revive(db, 101, crash, now=103))["lives"] == 0
+    assert (await dot_api.revive(db, 101, crash, now=104))["lives"] == 0
+    continued = {**crash, "ticks": 378, "flaps": [0,187,277], "revive_tick": 166}
+    result = await dot_api.finish(db, 101, continued, now=110)
+    assert result["dot_earned"] == 0
+    assert await dot_api.finish(db, 101, continued, now=111) == result
+
+
+@pytest.mark.asyncio
 async def test_dot_v2_ticket_replay(tmp_path):
     if not (shutil.which("deno") or shutil.which("node")):
         pytest.skip("JavaScript runtime not installed")
