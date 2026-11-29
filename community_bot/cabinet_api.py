@@ -369,6 +369,7 @@ async def live_notices(request):
            LEFT JOIN durak_rooms r ON r.id=i.room
            LEFT JOIN bot_state p ON p.key='poker_notice:' || n.id
            WHERE n.user_id=? AND n.read=0
+             AND NOT EXISTS (SELECT 1 FROM notify_prefs np WHERE np.user_id=n.user_id AND np.channel=n.channel AND np.enabled=0)
 
            ORDER BY n.id ASC LIMIT 30""", (uid,),
     )
@@ -383,6 +384,7 @@ async def live_notices(request):
     widgets = await db.fetchall(
         """SELECT id,category,title,preview,target,event_key FROM widget_notifications
            WHERE recipient_id=? AND read_at IS NULL
+             AND NOT EXISTS (SELECT 1 FROM notify_prefs np WHERE np.user_id=recipient_id AND np.channel=category AND np.enabled=0)
              AND event_key NOT LIKE 'legacy-inbox:%'
            ORDER BY created_at ASC LIMIT 30""", (uid,),
     )
@@ -408,7 +410,7 @@ async def notices(request):
 
     user, db = await actor(request), request.app["db"]
     rows = await db.fetchall(
-        "SELECT id,channel,text,created_at,read FROM notify_inbox WHERE user_id=? ORDER BY id DESC LIMIT 40",
+        "SELECT id,channel,text,created_at,read FROM notify_inbox WHERE user_id=? ORDER BY read ASC,id DESC LIMIT 40",
         (user["user_id"],),
     )
     from community_bot.mafia_api import read_status
@@ -428,6 +430,7 @@ async def notices(request):
         row["mafia_invite"] = invitations.get(room_id)
         sea_id = await db.get_bot_state(f"sea_notice:{row['id']}")
         row["sea_invite"] = sea_invitations.get(sea_id)
+        row["poker_invite"] = await db.get_bot_state(f"poker_notice:{row['id']}")
     widget_rows = await db.fetchall(
         "SELECT id,category,title,preview,details,event_at,target,read_at FROM widget_notifications "
         "WHERE recipient_id=? AND event_key NOT LIKE 'legacy-inbox:%' "

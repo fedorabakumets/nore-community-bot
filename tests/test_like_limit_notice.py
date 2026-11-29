@@ -33,6 +33,12 @@ async def test_notice_contains_colored_rich_game_buttons_and_is_throttled(clock)
         send_rich_message=AsyncMock(),
     )
     actor = User(id=1, is_bot=False, first_name="Test", username="testuser")
+    from community_bot.ephemeral import current_reply_ttl
+
+    async def sent(*args, **kwargs):
+        assert current_reply_ttl() == 30
+
+    bot.send_rich_message.side_effect = sent
     for _ in range(2):
         await group._send_like_limit_notice(bot, actor, {"user_id": 2}, -100123, 44, 7)
     bot.send_rich_message.assert_awaited_once()

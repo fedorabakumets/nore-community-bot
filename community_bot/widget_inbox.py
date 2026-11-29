@@ -396,6 +396,11 @@ async def mark_notice_read(db, uid, notice_id, *, delay=0):
             "WHERE id=? AND recipient_id=? AND delivery IN ('notice_sent','notice_text')",
             (now, now + delay, notice_id, uid),
         )
+        row = await (await conn.execute("SELECT event_key FROM widget_notifications WHERE id=? AND recipient_id=? AND read_at IS NOT NULL", (notice_id, uid))).fetchone()
+        if row and row["event_key"].startswith("legacy-inbox:"):
+            number = row["event_key"].split(":", 1)[1]
+            if number.isdigit() and len(number) <= 18:
+                await conn.execute("UPDATE notify_inbox SET read=1 WHERE user_id=? AND id=?", (uid, int(number)))
         await clear_profile_notice_if_read(conn, uid)
         await conn.commit()
 
