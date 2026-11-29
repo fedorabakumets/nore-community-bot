@@ -12,6 +12,7 @@ import re
 import time
 from collections import OrderedDict
 from pathlib import Path
+from threading import Lock
 from uuid import uuid4
 from weakref import WeakValueDictionary
 
@@ -28,6 +29,7 @@ _locks = WeakValueDictionary()
 _slots = asyncio.Semaphore(2)
 _pending = 0
 _negative = OrderedDict()
+_disk_lock = Lock()
 
 
 def normalize_cover(value):
@@ -120,15 +122,18 @@ def _name(value):
 def _jpeg(raw):
     from PIL import Image, ImageOps
 
-    with Image.open(io.BytesIO(raw)) as image:
-        if image.width * image.height > 12_000_000:
-            raise ValueError("Artwork too large")
-        image.draft("RGB", (320, 320))
-        image = ImageOps.exif_transpose(image)
-        image.thumbnail((320, 320))
-        output = io.BytesIO()
-        image.convert("RGB").save(output, "JPEG", quality=80, optimize=True)
-        return output.getvalue()
+    try:
+        with Image.open(io.BytesIO(raw)) as image:
+            if image.width * image.height > 12_000_000:
+                raise ValueError("Artwork too large")
+            image.draft("RGB", (320, 320))
+            image = ImageOps.exif_transpose(image)
+            image.thumbnail((320, 320))
+            output = io.BytesIO()
+            image.convert("RGB").save(output, "JPEG", quality=80, optimize=True)
+            return output.getvalue()
+    except Image.DecompressionBombError as exc:
+        raise ValueError("Artwork too large") from exc
 
 
 class _LimitedBuffer(io.BytesIO):
@@ -223,6 +228,11 @@ def _read(path):
 
 
 def _store(path, data):
+    with _disk_lock:
+        _store_locked(path, data)
+
+
+def _store_locked(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix("." + uuid4().hex + ".tmp")
     try:
@@ -250,7 +260,7 @@ def _store(path, data):
 
 def _response(raw):
     if raw:
-        return web.Response(body=raw, content_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
+        return web.Response(body=raw, content_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
     return web.Response(status=404, headers={"Cache-Control": "no-store"})
 
 
