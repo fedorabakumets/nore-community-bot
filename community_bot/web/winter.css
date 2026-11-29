@@ -38,7 +38,7 @@
 }
 .winter-rail [data-winter-action="visit"] { padding-inline: 10px; white-space: nowrap; }
 .winter-rail[data-lit="false"] button:not([data-winter-action="ignite"]),
-.winter-rail[data-lit="true"] :is([data-winter-action="ignite"], .winter-bulbs-off) { display: none; }
+.winter-rail[data-lit="true"] [data-winter-action="ignite"] { display: none; }
 .winter-rail [data-winter-action="sound"][aria-pressed="false"] { color: var(--glass-muted); }
 
 .winter-rail [data-winter-action="garland"] {
@@ -48,13 +48,6 @@
   border-color: transparent;
   background: transparent;
   min-width: 58px;
-}
-.winter-bulbs-off {
-  height: 17px;
-  width: min(160px, 38%);
-  margin-inline-end: auto;
-  border-bottom: 1px solid var(--glass-line);
-  border-radius: 0 0 50% 45%;
 }
 .winter-bulbs {
   display: flex;

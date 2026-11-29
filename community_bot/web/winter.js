@@ -84,7 +84,6 @@ window.NoraWinter = (() => {
     rail.className = 'winter-rail';
     rail.dataset.noSwipe = '';
     rail.innerHTML =
-      '<span class="winter-bulbs-off" aria-hidden="true"></span>' +
       button('garland', words.garland, '<span class="winter-keepsake" aria-hidden="true"></span>' + bulbs) +
       button('ignite', words.ignite, icon('tree') + '<span>' + words.ignite + '</span>') +
       button('visit', words.title, icon('tree') + '<span>' + words.visit + '</span>') +
