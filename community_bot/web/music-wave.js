@@ -28,9 +28,12 @@ window.NoraMusicWave = (() => {
       </header>
       <div class="music-wave-stage">
         <div class="music-wave-orbit" aria-hidden="true"></div>
-        <div class="music-wave-orb" aria-hidden="true"><div class="music-wave-fluid"></div></div>
-        <button type="button" class="music-wave-play" data-wave-play aria-label="${html('Воспроизвести')}">
-          ${icon('play')}${icon('pause')}${icon('loading', 'music-loading')}
+        <button type="button" class="music-wave-surface" data-wave-play data-wave-play-state="idle" aria-label="${html('Воспроизвести')}">
+          <span class="music-wave-orb" aria-hidden="true">
+            <span class="music-wave-fluid"></span>
+            <span class="music-wave-ripple"></span>
+            ${icon('play', 'music-wave-start')}${icon('pause', 'music-wave-pause')}${icon('loading', 'music-loading')}
+          </span>
         </button>
       </div>
       <div class="music-wave-meta">
@@ -53,21 +56,24 @@ window.NoraMusicWave = (() => {
         </form>
       </div>`;
 
-    const orb = root.querySelector('.music-wave-orb');
+    const play = root.querySelector('[data-wave-play]');
+    const orb = play.firstElementChild;
     const fluid = orb.firstElementChild;
+    const ripple = orb.querySelector('.music-wave-ripple');
     const title = root.querySelector('[data-wave-title]');
     const byline = root.querySelector('[data-wave-artist]');
-    const play = root.querySelector('[data-wave-play]');
     const advance = root.querySelector('[data-wave-next]');
     const status = root.querySelector('.music-wave-status');
     const options = root.querySelector('[data-wave-options]');
     const form = root.querySelector('form');
     const input = form.querySelector('input');
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
+    const touchDuration = 520;
     let station = personal, tab = 'genres', artists = featured, choices = [];
     let cover = '', texture = null, pendingTexture = null, frame = 0, last = 0, lastShape = 0, elapsed = 0, energy = 0;
     let lobes = personal.lobes, targetHue = personal.hue;
     let state = null, wasPlaying = false, settlingUntil = 0, metaMotion = null, optionsMotion = null;
+    let touchedAt = -Infinity, touchMotion = null;
 
     function paintChoices() {
       const focused = options.contains(document.activeElement)
@@ -188,20 +194,48 @@ window.NoraMusicWave = (() => {
       const drive = isPlaying ? (state.beats?.[index] || 0) * .64 + (state.envelope?.[index] || 0) * .36 : 0;
       energy += (drive - energy) * (1 - Math.exp(-seconds * (drive > energy ? 14 : 4.5)));
       elapsed += seconds * (.65 + lobes * .09 + energy * .15);
+      const age = (now - touchedAt) / 1000;
+      const rebound = age < touchDuration / 1000 ? Math.sin(age * 25) * Math.exp(-age * 8) : 0;
       if (now - lastShape >= 28) {
         lastShape = now;
-        orb.style.setProperty('--wave-shape', shape(elapsed, energy));
+        orb.style.setProperty('--wave-shape', shape(elapsed, energy + Math.abs(rebound)));
       }
-      orb.style.transform = 'scale(' + (1 + .052 * energy).toFixed(3) + ')';
+      orb.style.transform = 'scale(' + (1 + .052 * energy + .13 * rebound).toFixed(3) + ')';
     }
 
     function suspend() {
       cancelAnimationFrame(frame);
       frame = 0;
       energy = 0;
+      touchedAt = -Infinity;
+      touchMotion?.cancel();
       delete root.dataset.waveMoving;
       orb.style.setProperty('--wave-shape', shape(elapsed, 0));
       orb.style.removeProperty('transform');
+    }
+
+    function syncMotion() {
+      const now = performance.now();
+      if (visible() && (playing() || now < settlingUntil) && !motion.matches) {
+        root.dataset.waveMoving = '';
+        if (!frame) { last = now; frame = requestAnimationFrame(draw); }
+      } else if (frame) suspend();
+    }
+
+    function touchWave(event) {
+      if (motion.matches) return;
+      const bounds = orb.getBoundingClientRect();
+      const origin = (point, start, size) => event.detail && size
+        ? Math.max(0, Math.min(100, (point - start) * 100 / size)) + '%' : '50%';
+      ripple.style.left = origin(event.clientX, bounds.left, bounds.width);
+      ripple.style.top = origin(event.clientY, bounds.top, bounds.height);
+      touchMotion?.cancel();
+      touchMotion = ripple.animate?.([
+        {opacity:.8, scale:.12}, {opacity:0, scale:1.85}
+      ], {duration:touchDuration, easing:'cubic-bezier(.17,.65,.32,1)'});
+      touchedAt = performance.now();
+      settlingUntil = Math.max(settlingUntil, touchedAt + touchDuration);
+      syncMotion();
     }
 
     function sync(current, {loading = false, canAdvance = false, cover = '', message = ''} = {}) {
@@ -226,22 +260,22 @@ window.NoraMusicWave = (() => {
       const localized = t(message);
       if (status.textContent !== localized) status.textContent = localized;
       if (!busy || cover) setCover(cover);
-      const playState = busy ? 'loading' : playing() ? 'playing' : 'idle';
+      const playState = busy ? 'loading' : isPlaying ? 'playing' : 'idle';
       play.dataset.wavePlayState = playState;
       play.disabled = busy;
-      play.setAttribute('aria-label', t(busy ? 'Загружаем трек' : playing() ? 'Пауза' : 'Воспроизвести'));
+      play.setAttribute('aria-label', t(busy ? 'Загружаем трек' : isPlaying ? 'Пауза' : 'Воспроизвести'));
       advance.disabled = loading || !canAdvance;
-      if (visible() && (playing() || performance.now() < settlingUntil) && !motion.matches) {
-        root.dataset.waveMoving = '';
-        if (!frame) { last = performance.now(); frame = requestAnimationFrame(draw); }
-      } else if (frame) suspend();
+      syncMotion();
     }
 
     root.addEventListener('click', event => {
       const button = event.target.closest('button');
       if (!button) return;
       if (button.hasAttribute('data-wave-back')) { back(); return; }
-      if (button.hasAttribute('data-wave-play')) { toggle(); return; }
+      if (button === play) {
+        if (!play.disabled) { touchWave(event); toggle(); }
+        return;
+      }
       if (button.hasAttribute('data-wave-next')) { next(); return; }
       if (button.hasAttribute('data-wave-personal')) { select(personal); return; }
       if (button.dataset.waveTab && tab !== button.dataset.waveTab) {

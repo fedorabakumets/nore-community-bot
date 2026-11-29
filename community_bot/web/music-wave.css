@@ -93,7 +93,9 @@
 .music-wave-orb {
   --wave-shape:49% 51% 52% 48% / 51% 48% 52% 49%;
   position:relative;
-  width:min(70%, 29dvh, 258px);
+  display:grid;
+  place-items:center;
+  width:100%;
   aspect-ratio:1;
   /* Clip the composited surface itself. Rounded overflow alone can leak square layers in WebKit. */
   -webkit-clip-path:inset(0 round var(--wave-shape));
@@ -146,24 +148,44 @@
 .music-wave-fluid img.music-wave-cover-out { animation:music-wave-cover-out 620ms ease both; }
 @keyframes music-wave-cover-out { from { opacity:.71; } to { opacity:0; } }
 .music-wave-fluid img.music-wave-cover-replaced { animation-delay:260ms; }
-#sheet .music-wave .music-wave-play {
-  position:absolute;
-  z-index:1;
-  width:54px;
-  height:54px;
+#sheet .music-wave .music-wave-surface {
+  width:var(--wave-orb-size, min(70%, 29dvh, 258px));
+  aspect-ratio:1;
   padding:0;
   border-radius:50%;
-  color:#fff;
-  background:#1e13295c;
-  border-color:#ffffff45;
-  box-shadow:inset 0 1px #ffffff29,0 3px 12px #10091f29;
+  color:#fff9ff;
+  touch-action:manipulation;
+  -webkit-tap-highlight-color:transparent;
 }
-.music-wave-play .music-icon { position:absolute; width:23px; height:23px; opacity:0; scale:.82; transition:opacity 180ms ease,scale 220ms ease; }
-.music-wave-play .music-loading { animation-play-state:paused; }
-.music-wave-play[data-wave-play-state="idle"] svg:first-child,
-.music-wave-play[data-wave-play-state="playing"] svg:nth-child(2),
-.music-wave-play[data-wave-play-state="loading"] .music-loading { opacity:1; scale:1; }
-.music-wave-play[data-wave-play-state="loading"] .music-loading { animation-play-state:running; }
+#sheet .music-wave .music-wave-surface:disabled { opacity:1; }
+#sheet .music-wave .music-wave-surface:focus-visible {
+  outline:2px solid var(--wave-ink);
+  outline-offset:6px;
+}
+.music-wave-ripple {
+  position:absolute;
+  width:92%;
+  aspect-ratio:1;
+  border-radius:50%;
+  opacity:0;
+  translate:-50% -50%;
+  background:radial-gradient(circle, #fff5, #fff0 41%, #fff7 55%, #fff0 65%);
+  pointer-events:none;
+}
+.music-wave-surface .music-icon {
+  grid-area:1 / 1;
+  position:relative;
+  width:29px;
+  height:29px;
+  opacity:0;
+  filter:drop-shadow(0 1px 1px #281339b0) drop-shadow(0 0 9px #fff4);
+  transition:opacity 160ms ease;
+}
+.music-wave-surface[data-wave-play-state="idle"] .music-wave-start { opacity:.86; }
+.music-wave-surface[data-wave-play-state="playing"] .music-wave-pause { opacity:.48; }
+.music-wave-surface[data-wave-play-state="playing"]:is(:active,:focus-visible) .music-wave-pause { opacity:.9; }
+.music-wave-surface .music-loading { animation-play-state:paused; }
+.music-wave-surface[data-wave-play-state="loading"] .music-loading { opacity:.86; animation-play-state:running; }
 .music-wave-meta {
   display:grid;
   grid-template-columns:44px minmax(0,1fr) 44px;
@@ -271,4 +293,6 @@
 @media(prefers-reduced-motion:reduce) {
   .music-wave-fluid { animation:none; }
   .music-wave-fluid img { animation:none; }
+  #sheet .music-wave .music-wave-surface:active:not(:disabled) { scale:1; filter:brightness(1.16); }
+  .music-wave-surface .music-icon { transition:none; }
 }

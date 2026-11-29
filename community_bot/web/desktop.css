@@ -805,9 +805,11 @@ body.nora-desktop #sheet[open].music-mini-docked:has([data-own-music-library]) >
   body.nora-desktop [data-own-music-library] .music-feature { min-height: 118px; padding-left: 16px; }
   body.nora-desktop [data-own-music-library] [data-music-results] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   body.nora-desktop [data-own-music-library] .music-catalog-note { grid-column: 1 / -1; }
-  body.nora-desktop [data-own-music-library] .music-wave { width: min(100%, 640px); }
+  body.nora-desktop [data-own-music-library] .music-wave {
+    --wave-orb-size: min(70%, 33dvh, 348px);
+    width: min(100%, 640px);
+  }
   body.nora-desktop [data-own-music-library] .music-wave-stage { min-height: clamp(200px, 36dvh, 410px); }
-  body.nora-desktop [data-own-music-library] .music-wave-orb { width: min(70%, 33dvh, 348px); }
   body.nora-desktop #sheet:has(#nora-now-playing) #sheet-content { max-width: 900px; }
   body.nora-desktop #nora-now-playing {
     display: grid;

@@ -931,6 +931,14 @@ document.addEventListener('click', event => {
   if (!event.isTrusted) return;
   const button = event.target.closest?.('button');
   if (!button || button.matches(':disabled, [aria-disabled="true"]') || button.closest('.nora-game-screen')) return;
+  if (button.hasAttribute('data-wave-play')) {
+    if (tg?.HapticFeedback?.impactOccurred && tg.isVersionAtLeast?.('6.1') !== false) {
+      tg.HapticFeedback.impactOccurred('soft');
+    } else {
+      navigator.vibrate?.(15);
+    }
+    return;
+  }
   tg?.HapticFeedback?.impactOccurred?.('light');
 }, {capture: true});
 
