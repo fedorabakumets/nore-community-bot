@@ -69,6 +69,13 @@ POSTS = (
         "pin": False,
         "asset_announcement": "themes-20261129",
     },
+    {
+        "id": "music-compact-20261129",
+        "revision": "1",
+        "pin": False,
+        "asset_announcement": "music-20261129",
+        "channel_only": True,
+    },
 )
 
 
@@ -123,7 +130,7 @@ def load_announcement(asset_name):
     return InputRichMessage.model_validate(rich), InlineKeyboardMarkup.model_validate(markup) if markup else None
 
 
-async def publish_post(db, bot, chat_id, post, *, markup_update=None):
+async def publish_post(db, bot, chat_id, post):
     key = f"updates_feed:{chat_id}:{post['id']}"
     message_id = await db.get_bot_state(key)
     revision_key = key + ":revision"
@@ -155,12 +162,8 @@ async def publish_post(db, bot, chat_id, post, *, markup_update=None):
         rich, markup = load_announcement(asset_name)
         if markup:
             kwargs["reply_markup"] = markup
-        if link := post.get("destination_button"):
-            rich.blocks.append(InputRichBlockButtons(buttons=[RichMessageButton(**link)]))
     else:
         rich = InputRichMessage(blocks=blocks, skip_entity_detection=True)
-    if markup_update is not None:
-        kwargs["reply_markup"] = markup_update
     if not message_id:
         if await db.get_bot_state(key + ":sending"):
             logger.warning("Updates feed delivery uncertain; duplicate suppressed: %s", post["id"])
@@ -179,14 +182,9 @@ async def publish_post(db, bot, chat_id, post, *, markup_update=None):
     elif await db.get_bot_state(revision_key) != post["revision"]:
         try:
             with keep_in_chat(), without_group_close():
-                if markup_update is not None:
-                    await bot.edit_message_reply_markup(
-                        chat_id=chat_id, message_id=int(message_id), reply_markup=markup_update,
-                    )
-                else:
-                    await bot.edit_message_text(
-                        chat_id=chat_id, message_id=int(message_id), rich_message=rich, parse_mode=None, **kwargs,
-                    )
+                await bot.edit_message_text(
+                    chat_id=chat_id, message_id=int(message_id), rich_message=rich, parse_mode=None, **kwargs,
+                )
         except TelegramBadRequest as error:
             if "not modified" not in error.message.casefold():
                 raise
@@ -209,71 +207,14 @@ async def run(db, settings, bot):
                 logger.warning("Updates feed target is not a separate configured channel or supergroup")
                 return
             for post in POSTS:
+                if post.get("channel_only") and chat.type != "channel":
+                    continue
                 try:
                     await publish_post(db, bot, chat.id, post)
                 except Exception:
                     logger.exception("Updates feed post not confirmed: %s", post["id"])
         except Exception:
             logger.exception("Updates feed chat unavailable")
-
-
-MUSIC_POST = {
-    "id": "music-20261129",
-    "revision": "1",
-    "pin": False,
-    "asset_announcement": "music-20261129",
-}
-
-
-async def publish_music_announcement(db, settings, bot):
-    if not is_production() or not settings.community_chat_id:
-        return
-
-    async with _lock:
-        channel = None
-        destination = target()
-        if destination:
-            try:
-                chat = await bot.get_chat(destination)
-                if chat.type == "channel" and is_updates_chat(chat) and chat.id != settings.community_chat_id:
-                    channel = chat
-                else:
-                    logger.warning("Music announcement updates destination is not the verified channel")
-            except Exception:
-                logger.exception("Music announcement channel lookup failed")
-
-        group_url = None
-        try:
-            group = await bot.get_chat(settings.community_chat_id)
-            if group.id == settings.community_chat_id and group.type in {"group", "supergroup"}:
-                post = dict(MUSIC_POST, revision="2")
-                if channel and channel.username:
-                    post["destination_button"] = {"text": "Канал обновлений", "url": f"https://t.me/{channel.username}"}
-                markup = InlineKeyboardMarkup(inline_keyboard=[[
-                    InlineKeyboardButton(
-                        text="НОРА - МУЗЫКА",
-                        url="https://t.me/nora_community_bot?startapp=nora_to_music",
-                        style="primary",
-                    ),
-                ]])
-                message_id = await publish_post(db, bot, group.id, post, markup_update=markup)
-                if message_id and group.username:
-                    group_url = f"https://t.me/{group.username}/{message_id}"
-                elif message_id and group.type == "supergroup":
-                    group_url = f"https://t.me/c/{str(group.id).removeprefix('-100')}/{message_id}"
-            else:
-                logger.warning("Music announcement community destination is not the configured group")
-        except Exception:
-            logger.exception("Music announcement delivery to the community not confirmed")
-
-        if channel:
-            try:
-                post = MUSIC_POST.copy()
-                if group_url:
-                    post["destination_button"] = {"text": "В чат Норы", "url": group_url}
-                await publish_post(db, bot, channel.id, post)
-            except Exception:
-                logger.exception("Music announcement delivery to the channel not confirmed")
 
 
 # A single release, independently delivered and pinned in each destination.
