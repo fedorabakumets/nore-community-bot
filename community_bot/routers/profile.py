@@ -3,18 +3,26 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 from aiogram import F, Router
-from aiogram.filters import Command, Filter
 from aiogram.exceptions import TelegramBadRequest, TelegramNotFound
+from aiogram.filters import Command, Filter
 from aiogram.fsm.context import FSMContext
 from aiogram.types import (
-    CallbackQuery, InlineKeyboardMarkup, InputRichBlockButtons, InputRichBlockParagraph,
-    InputRichMessage, Message, RichMessageButton, RichTextBold, RichTextButton,
+    CallbackQuery,
+    InlineKeyboardMarkup,
+    InputRichBlockButtons,
+    InputRichBlockParagraph,
+    InputRichMessage,
+    Message,
+    RichMessageButton,
+    RichTextBold,
+    RichTextButton,
 )
 
 from community_bot.aliases import command_or_alias
 from community_bot.blocks import cover_file, replace_block
 from community_bot.config import Settings
 from community_bot.database import Database
+from community_bot.ephemeral import keep_in_chat
 from community_bot.group_friendship import DECISION_PREFIX, group_friend_decision, group_profile_friend
 from community_bot.group_profile import FRIEND_PREFIX, _avatar, restore_group_profile_card, send_group_profile
 from community_bot.helpers import (
@@ -24,10 +32,6 @@ from community_bot.helpers import (
     render_profile,
     resolve_command_target,
 )
-from community_bot.domain import reputation_tier
-from community_bot.ephemeral import keep_in_chat
-from community_bot.reply_rich import bot_publication
-from community_bot.shop_catalog import gift_price, shop_prices_for
 from community_bot.keyboards import (
     close_btn,
     compact_profile_keyboard,
@@ -36,13 +40,16 @@ from community_bot.keyboards import (
     profile_keyboard,
     public_profile_keyboard,
 )
+from community_bot.library_rich import register_library_handlers
 from community_bot.media_cache import profile_photo_input
+from community_bot.music_library import PREFIX, change_collection, profile_music_button
 from community_bot.private_rich import text_blocks
 from community_bot.profile_fields import normalize_tg_channel_url, parse_birth_date
 from community_bot.profile_track import audio_block, get_track
-from community_bot.music_library import PREFIX, change_collection, profile_music_button
-from community_bot.library_rich import register_library_handlers
+from community_bot.profile_visibility import visible_fields
+from community_bot.reply_rich import bot_publication
 from community_bot.routers.flows import restore_private_menu
+from community_bot.shop_catalog import gift_price, shop_prices_for
 from community_bot.states import ProfileEdit
 from community_bot.ui_owner import bind_ui_owner
 
@@ -78,8 +85,7 @@ async def save_profile_music(callback: CallbackQuery, db: Database, settings: Se
         "SELECT 1 FROM mini_friend_blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?)",
         (uid, target_id, target_id, uid),
     )
-    if uid != target_id and (blocked or target.get("profile_private")
-                             or not await can_view_profile(db, settings, uid, target)):
+    if uid != target_id and (blocked or "track" not in await visible_fields(db, target, uid)):
         await callback.answer("Трек недоступен.", show_alert=True)
         return
     try:
@@ -193,6 +199,7 @@ async def send_profile_card(
     text: str,
     replace: bool = False,
     db: Database | None = None,
+    show_track: bool | None = None,
 ) -> Message | None:
     user_id = int(user["user_id"])
     markup = (
@@ -205,7 +212,9 @@ async def send_profile_card(
         )
     )
     sent: Message | None = None
-    if db and message.chat.type == "private" and (editable or not user.get("profile_private")):
+    if show_track is None:
+        show_track = editable or not user.get("profile_private")
+    if db and message.chat.type == "private" and show_track:
         track = await get_track(db, user_id)
         if track or (message.from_user and editable):
             name, closing_tag, details = text.partition("</b>")
@@ -294,12 +303,22 @@ async def show_profile(message: Message, db: Database, settings: Settings) -> No
             return
         await send_group_profile(message, db, settings, target, message.from_user.id)
         return
-    editable = int(target["user_id"]) == message.from_user.id
-    if not await can_view_profile(db, settings, message.from_user.id, target):
+    viewer = message.from_user.id
+    editable = int(target["user_id"]) == viewer
+    fields = await visible_fields(db, target, viewer)
+    if not fields and not await can_view_profile(db, settings, viewer, target):
         await message.answer("🔒 Этот профиль скрыт.")
         return
-    text = await render_profile(db, settings, target, compact=True)
-    await send_profile_card(message, target, settings, editable=editable, text=text, db=db)
+    if target.get("profile_private") and not editable:
+        from community_bot.helpers import compact_profile_text, role_title
+
+        text = compact_profile_text(target, settings, await role_title(db, target["role"]), fields=fields)
+        if "avatar" not in fields:
+            target = {**target, "avatar_file_id": None}
+    else:
+        text = await render_profile(db, settings, target, compact=True)
+    await send_profile_card(message, target, settings, editable=editable, text=text, db=db,
+                            show_track="track" in fields)
 
 
 router.callback_query.register(

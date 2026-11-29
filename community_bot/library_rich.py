@@ -39,7 +39,7 @@ def button(text, action):
 
 async def library_card(db, viewer, owner, page=0, *, profile=False, shared=False):
     target = await db.get_user(owner)
-    if shared and (target.get("profile_private") or not await is_public(db, owner)):
+    if shared and not await is_public(db, owner):
         return InputRichMessage(blocks=[
             InputRichBlockParagraph(text="🔒 Мои треки · приватная коллекция. Открой личку с Норой."),
             InputRichBlockButtons(buttons=[button("← Назад", f"back:{owner}")]),
@@ -64,7 +64,7 @@ async def library_card(db, viewer, owner, page=0, *, profile=False, shared=False
     blocks.append(InputRichBlockParagraph(text=f"Страница {page + 1} / {pages}"))
     if nav:
         blocks.append(InputRichBlockButtons(buttons=nav))
-    if viewer == owner and not shared:
+    if viewer == owner and not shared and target["profile_private"]:
         public = await is_public(db, owner)
         blocks.append(InputRichBlockButtons(buttons=[
             button("🔓 Публичная" if public else "🔒 Только я", f"{mode}public:{int(not public)}:{page}"),
@@ -219,7 +219,9 @@ async def library_callback(callback: CallbackQuery, db: Database, settings: Sett
             await change_collection(db, uid, key=keys[0], saved=False)
         elif action == "public" and len(parts) == 3 and parts[1] in {"0", "1"}:
             owner, page = uid, int(parts[2])
-            await set_public(db, uid, parts[1] == "1")
+            if not await set_public(db, uid, parts[1] == "1"):
+                await callback.answer("Сначала купи закрытый профиль в магазине.", show_alert=True)
+                return
         else:
             raise ValueError
         with standalone_rich_message(), bot_publication(), reply_ttl(None):

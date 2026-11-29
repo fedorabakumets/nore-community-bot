@@ -29,6 +29,7 @@ from community_bot.music_library import (
 )
 from community_bot.profile_fields import profile_age
 from community_bot.profile_track import get_track, track_key
+from community_bot.profile_visibility import STATE_JOIN, public_fields, public_sql, set_fields, visible_fields
 from community_bot.track_disk_cache import TrackResponse
 
 SCHEMA = """
@@ -43,11 +44,6 @@ CREATE TABLE IF NOT EXISTS mini_presence_settings (
 );
 """
 TTL = 60
-
-
-async def privacy(db, uid):
-    row = await db.fetchone("SELECT hidden FROM mini_presence_settings WHERE user_id=?", (uid,))
-    return bool(row and row["hidden"])
 
 
 async def heartbeat(db, uid, session, seq, active, now=None):
@@ -92,27 +88,29 @@ async def presence_map(db, ids, now=None):
     now = time.time() if now is None else now
     marks = ",".join("?" for _ in ids)
     rows = await db.fetchall(
-        "SELECT u.user_id,u.profile_private,COALESCE(s.hidden,0) hidden,MAX(p.seen_at) last_seen,"
+        f"SELECT u.user_id,{public_sql('presence')} visible,MAX(p.seen_at) last_seen,"
         "MAX(CASE WHEN p.active=0 THEN p.seen_at END) last_exit,"
         "MAX(CASE WHEN p.active=1 AND p.seen_at>? THEN 1 ELSE 0 END) online "
         "FROM users u LEFT JOIN mini_presence p ON p.user_id=u.user_id "
-        "LEFT JOIN mini_presence_settings s ON s.user_id=u.user_id "
-        f"WHERE u.user_id IN ({marks}) GROUP BY u.user_id",
+        + STATE_JOIN + f"WHERE u.user_id IN ({marks}) GROUP BY u.user_id",
         (now - TTL, *ids),
     )
     return {
         row["user_id"]: {
-            "visible": not bool(row["hidden"] or row["profile_private"]),
-            "online": bool(row["online"]) if not row["hidden"] and not row["profile_private"] else False,
-            "last_seen": row["last_seen"] if not row["hidden"] and not row["profile_private"] else None,
-            "last_exit": row["last_exit"] if not row["hidden"] and not row["profile_private"] else None,
+            "visible": bool(row["visible"]),
+            "online": bool(row["online"] and row["visible"]),
+            "last_seen": row["last_seen"] if row["visible"] else None,
+            "last_exit": row["last_exit"] if row["visible"] else None,
         }
         for row in rows
     }
 
 
 async def status(request):
-    return web.json_response({"hidden": await privacy(request.app["db"], request["actor"]["id"]), "ttl": TTL})
+    db, uid = request.app["db"], request["actor"]["id"]
+    user = await db.get_user(uid)
+    hidden = bool(user and "presence" not in await public_fields(db, user))
+    return web.json_response({"hidden": hidden, "ttl": TTL})
 
 
 async def update(request):
@@ -125,10 +123,8 @@ async def update(request):
 
         await actor(request)
     if set(body) == {"hidden"} and type(body["hidden"]) is bool:
-        await db.execute(
-            "INSERT INTO mini_presence_settings VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET hidden=excluded.hidden",
-            (uid, int(body["hidden"])),
-        )
+        if not await set_fields(db, uid, {"presence": not body["hidden"]}):
+            return web.json_response({"error": "Сначала купи закрытый профиль в магазине"}, status=403)
     elif set(body) == {"session", "seq", "active"}:
         await heartbeat(db, uid, body["session"], body["seq"], body["active"])
     else:
@@ -177,31 +173,35 @@ async def profile(request):
         "hidden": True,
         "private": bool(target["profile_private"]),
     }
-    if not await can_view_profile(db, settings, uid, target):
+    fields = await visible_fields(db, target, uid)
+    if not fields and not await can_view_profile(db, settings, uid, target):
         return web.json_response(result)
-    # Public presence is visible to every viewer, but per-user settings and
-    # profile_private are enforced by presence_map before any timestamps leave the server.
-    presence = (await presence_map(db, [target["user_id"]]))[target["user_id"]]
     result.update(
         hidden=False,
-        private=bool(target["profile_private"]),
-        age=profile_age(target),
-        city=target.get('city'),
-        tg_channel_url=target.get('tg_channel_url') or '',
         role=await role_title(db, await effective_role(db, settings, target["user_id"])),
-        has_avatar=bool(target["avatar_file_id"] and target["avatar_media_type"] == "photo"),
-        presence=presence,
+        has_avatar=("avatar" in fields and bool(target["avatar_file_id"] and target["avatar_media_type"] == "photo")),
+        presence=(await presence_map(db, [target["user_id"]]))[target["user_id"]],
     )
+    if "age" in fields:
+        result["age"] = profile_age(target)
+    for field, column in (("bio", "profile_bio"), ("hobbies", "hobbies"), ("city", "city"),
+                          ("channel", "tg_channel_url")):
+        if field in fields:
+            result[column if field == "channel" else field] = target.get(column)
+    if "track" in fields:
+        result["track"] = await saved_track_summary(db, uid, await get_track(db, target["user_id"]))
+    if "library" in fields:
+        result["music_library_public"] = await can_read_library(db, settings, uid, target["user_id"])
+    if "cookies" in fields:
+        result["cookies"] = target["cookies"]
+    if "reputation" in fields:
+        tier = reputation_tier(target["reputation"], settings.restricted_reputation_threshold)
+        result.update(reputation=target["reputation"], tier=tier.label)
     if not target["profile_private"] or uid == target["user_id"]:
         from community_bot.profile_theme import appearance
 
         likes, theme = await appearance(db, target["user_id"])
-        tier = reputation_tier(target["reputation"], settings.restricted_reputation_threshold)
-        result.update(bio=target["profile_bio"], hobbies=target["hobbies"],
-                      reputation=target["reputation"], tier=tier.label, cookies=target["cookies"],
-                      likes=likes, theme=theme,
-                      track=await saved_track_summary(db, uid, await get_track(db, target["user_id"])),
-                      music_library_public=await can_read_library(db, settings, uid, target["user_id"]))
+        result.update(likes=likes, theme=theme)
     return web.json_response(result)
 
 
@@ -219,14 +219,14 @@ async def avatar(request):
     from community_bot.media_cache import images
 
     target = await target_for(request)
-    if not await can_view_profile(request.app["db"], request.app["settings"], request["actor"]["id"], target):
+    if "avatar" not in await visible_fields(request.app["db"], target, request["actor"]["id"]):
         raise web.HTTPForbidden()
     if not target["avatar_file_id"] or target["avatar_media_type"] != "photo":
         raise web.HTTPNotFound()
     try:
         photo = await images(request).avatar(target["avatar_file_id"], thumb=request.query.get("size") == "thumb")
         fresh = await target_for(request)
-        if not await can_view_profile(request.app["db"], request.app["settings"], request["actor"]["id"], fresh):
+        if "avatar" not in await visible_fields(request.app["db"], fresh, request["actor"]["id"]):
             raise web.HTTPForbidden()
         if fresh["avatar_file_id"] != target["avatar_file_id"] or fresh["avatar_media_type"] != "photo":
             raise web.HTTPNotFound()
@@ -242,7 +242,7 @@ async def _profile_track_target(request):
             raise web.HTTPNotFound()
         return target
     target = await target_for(request)
-    if target["profile_private"] and target["user_id"] != request["actor"]["id"]:
+    if "track" not in await visible_fields(request.app["db"], target, request["actor"]["id"]):
         raise web.HTTPNotFound()
     return target
 
@@ -271,11 +271,9 @@ async def track_audio(request):
 
 
 async def save_profile_track(request):
-    db, settings, uid = request.app["db"], request.app["settings"], request["actor"]["id"]
+    db, uid = request.app["db"], request["actor"]["id"]
     target = await db.get_user(uid) if request.path == "/api/profile/track/save" else await target_for(request)
-    if not target or (uid != target["user_id"] and (
-        target["profile_private"] or not await can_view_profile(db, settings, uid, target)
-    )):
+    if not target or "track" not in await visible_fields(db, target, uid):
         raise web.HTTPNotFound()
     payload = await request.json()
     if (not isinstance(payload, dict) or type(payload.get("saved")) is not bool
@@ -291,8 +289,6 @@ async def save_profile_track(request):
 
 
 async def music_library(request):
-    from community_bot.music_discovery import SOCIAL_PREFIX
-
     db, uid = request.app["db"], request["actor"]["id"]
     if request.method == "POST":
         payload = await request.json()
@@ -304,9 +300,12 @@ async def music_library(request):
             return web.json_response({"error": str(error)}, status=400)
         return web.json_response(result)
     entries = await get_collection(db, uid)
+    user = await db.get_user(uid)
+    fields = await public_fields(db, user) if user else frozenset()
     return web.json_response({
-        "public": await is_public(db, uid),
-        "activity_public": await db.get_bot_state(SOCIAL_PREFIX + str(uid)) == "1",
+        "public": "library" in fields,
+        "activity_public": "music_activity" in fields,
+        "privacy_editable": bool(user and user["profile_private"]),
         "tracks": [public_track(key, track) for key, track in reversed(list(entries.items()))],
     })
 
@@ -344,8 +343,9 @@ async def library_visibility(request):
     payload = await request.json()
     if not isinstance(payload, dict) or type(payload.get("public")) is not bool:
         raise web.HTTPBadRequest()
-    await set_public(db, uid, payload["public"])
-    return web.json_response({"public": payload["public"]})
+    if not await set_public(db, uid, payload["public"]):
+        return web.json_response({"error": "Сначала купи закрытый профиль в магазине"}, status=403)
+    return web.json_response({"public": await is_public(db, uid)})
 
 
 async def public_music_library(request):
@@ -381,8 +381,8 @@ async def _share_track_source(db, settings, uid, source, revision):
     if not target:
         return None
     library = (match.group(2) or "").startswith("music-library/")
-    if owner != uid:
-        if target["profile_private"] or not await can_view_profile(db, settings, uid, target):
+    if owner != uid and not library:
+        if "track" not in await visible_fields(db, target, uid):
             return None
         if await db.fetchone(
             "SELECT 1 FROM mini_friend_blocks WHERE (blocker_id=? AND blocked_id=?) "

@@ -114,7 +114,7 @@ async def test_online_sort_uses_visible_presence_before_pagination_and_friends(e
     await heartbeat(db, 62, 'a' * 20, 1, True)
     await heartbeat(db, 61, 'b' * 20, 1, True)
     await heartbeat(db, 60, 'c' * 20, 1, True)
-    await db.execute('INSERT INTO mini_presence_settings VALUES(61,1)')
+    await db.update_profile(61, 'profile_private', 1)
     await db.execute('UPDATE users SET profile_private=1 WHERE user_id=60')
     req = SimpleNamespace(app={'db': db, 'settings': settings}, query={})
 
@@ -133,7 +133,7 @@ async def test_online_sort_uses_visible_presence_before_pagination_and_friends(e
     assert friends[0]['id'] == 62
     assert all(not p['presence']['online'] and not p['presence']['visible'] for p in friends[1:])
     # Hiding a currently online person returns them to their ordinary name order.
-    await db.execute('INSERT INTO mini_presence_settings VALUES(62,1)')
+    await db.update_profile(62, 'profile_private', 1)
     hidden = json.loads((await directory(Request(actor={'id': 4}))).body)
     assert hidden['items'][0]['id'] != 62
     await heartbeat(db, 62, 'a' * 20, 2, False)

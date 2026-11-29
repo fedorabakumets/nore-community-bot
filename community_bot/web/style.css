@@ -5710,3 +5710,16 @@ body:has(#app[data-screen="poker"]) :is(#nav,#nora-mini-player,#scroll-jump){dis
 
 /* My Wave: lightweight glass discovery tile and refresh action. */
 #music-library-profile .music-feature[data-music-go="wave"] {background:radial-gradient(ellipse at 85% 12%,#b27cf0aa,transparent 65%),linear-gradient(145deg,#28203d,#60418e);}
+
+.profile-visibility-fields {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+.profile-visibility-fields .presence-choice {
+  min-height: 44px;
+  padding: 8px 12px;
+}
+.profile-visibility-fields input {
+  flex: none;
+}

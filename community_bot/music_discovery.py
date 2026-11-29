@@ -14,6 +14,7 @@ from aiohttp import ClientError, web
 
 from community_bot.music_covers import catalog_cover
 from community_bot.music_library import add_resolved_track, get_collection, public_track, track_id
+from community_bot.profile_visibility import STATE_JOIN, public_fields, public_sql, set_fields
 from community_bot.routers import song_requests as songs
 from community_bot.track_disk_cache import START_BYTES, TrackResponse
 
@@ -219,7 +220,6 @@ async def prepare_track(request, *, save):
 
 HISTORY_LIMIT = 50
 HISTORY_PREFIX = "music_history:"
-SOCIAL_PREFIX = "music_activity_public:"
 _LIVE = {}
 
 
@@ -247,6 +247,11 @@ async def remember(db, uid, track, *, listened):
     return key
 
 
+async def activity_public(db, uid):
+    target = await db.get_user(uid)
+    return bool(target and "music_activity" in await public_fields(db, target))
+
+
 async def history(request):
     db, uid = request.app["db"], request["actor"]["id"]
     records = await read_history(db, uid)
@@ -255,7 +260,7 @@ async def history(request):
          "source": "/api/music-library/history/" + key}
         for key, record in sorted(records.items(), key=lambda item: item[1]["at"], reverse=True)
         if record["at"]
-    ], "public": await db.get_bot_state(SOCIAL_PREFIX + str(uid)) == "1"})
+    ], "public": await activity_public(db, uid)})
 
 
 async def activity_visibility(request):
@@ -263,14 +268,15 @@ async def activity_visibility(request):
     if not isinstance(payload, dict) or type(payload.get("public")) is not bool:
         return _error("Некорректная настройка.")
     db, uid = request.app["db"], request["actor"]["id"]
-    await db.set_bot_state(SOCIAL_PREFIX + str(uid), "1" if payload["public"] else "0")
-    if not payload["public"]:
+    if not await set_fields(db, uid, {"music_activity": payload["public"]}):
+        return web.json_response({"error": "Сначала купи закрытый профиль в магазине"}, status=403)
+    public = await activity_public(db, uid)
+    if not public:
         _LIVE.pop(uid, None)
-    return web.json_response({"public": payload["public"]})
+    return web.json_response({"public": public})
 
 
 async def activity_rows(db, uid, view="all"):
-    # Include only explicitly shared, currently non-private, non-blocked profiles.
     friendship = (
         "EXISTS(SELECT 1 FROM mini_friendships f WHERE f.status='accepted' "
         "AND ((f.low_id=u.user_id AND f.high_id=?) OR (f.high_id=u.user_id AND f.low_id=?)))"
@@ -284,9 +290,8 @@ async def activity_rows(db, uid, view="all"):
     )
     return await db.fetchall(
         "SELECT h.value, u.user_id, u.telegram_name" + projection + " " + source
-        + "JOIN bot_state p ON p.key='music_activity_public:' || u.user_id AND p.value='1' "
-        "JOIN bot_state h ON h.key='music_history:' || u.user_id "
-        "WHERE COALESCE(u.profile_private,0)=0 "
+        + STATE_JOIN + "JOIN bot_state h ON h.key='music_history:' || u.user_id "
+        f"WHERE {public_sql('music_activity')} "
         "AND NOT EXISTS(SELECT 1 FROM mini_friend_blocks b WHERE "
         "(b.blocker_id=? AND b.blocked_id=u.user_id) OR (b.blocker_id=u.user_id AND b.blocked_id=?))",
         (uid, uid) if view == "top" else (uid, uid, uid, uid),
@@ -478,7 +483,7 @@ async def playing(request):
     if not body["playing"]:
         _LIVE.pop(uid, None)
         return web.json_response({"ok": True})
-    if await db.get_bot_state(SOCIAL_PREFIX + str(uid)) != "1":
+    if not await activity_public(db, uid):
         _LIVE.pop(uid, None)
         return web.json_response({"ok": True, "public": False})
     source = body.get("source")

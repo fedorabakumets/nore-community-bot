@@ -39,10 +39,9 @@ window.NoraPeople = (() => {
   function discardAvatar(){if(avatarURL){URL.revokeObjectURL(avatarURL);avatarURL=null}}
   function profileHTML(p) {
     const initials=(p.name.match(/[\p{L}\p{N}]/u)?.[0]||'?').toUpperCase();
-    const locked=p.private;
     const field=(label,value)=>`<div class="tg-profile-field"><span>${label}</span><div>${value}</div></div>`;
-    const stats=`<div class="tg-profile-fields person-stats">${field(NoraI18n.t("репутация"),locked?'🔒':number(p.reputation)+' / 100 · '+esc(NoraI18n.t(p.tier)))}${field(NoraI18n.t("печеньки"),locked?'🔒':number(p.cookies)+' 🍪')}</div>`;
-    return `<div id="person-profile" data-person-id="${p.id}" data-profile-theme="${profileTheme(p)}" tabindex="-1" autofocus><div class="profile-heading"><button type="button" class="profile-photo person-photo" data-view-avatar aria-label="${NoraI18n.html("Открыть фото профиля")}" disabled>${esc(initials)}</button><div><div class="person-name-line"><h2>${esc(p.name)}</h2>${tgkLink(p.tg_channel_url)}</div>${p.hidden?'':`<p class="person-presence ${p.presence?.online?'online':''}" title="${NoraI18n.html("Это активность в миниапке, не статус Telegram")}">${esc(presenceLine(p.presence))}</p>`}<div class="person-profile-meta">${p.prefix?NoraPrefix(p.prefix):p.role?esc(p.role):NoraI18n.t("Участник Норы")}${p.likes==null?'':`<span class="social-like-count" data-person-likes aria-label="${NoraI18n.html("Лайки:")} ${number(p.likes)}">${profileLikeText(p.likes)}</span>`}</div></div></div>${p.hidden?("<section class=\"card person-locked\"><h3>" + NoraI18n.html("Профиль скрыт") + "</h3><p class=\"sub\">" + NoraI18n.html("Владелец ограничил просмотр профиля.") + "</p></section>"):`${NoraProfileTrack.html(p.track, '/api/people/'+p.id+'/track')}${p.music_library_public?NoraProfileTrack.libraryButton(p.id):''}<div class="tg-profile-fields person-details">${p.username?field(NoraI18n.t("имя пользователя"),'@'+esc(p.username)):''}${locked?'':field(NoraI18n.t("о себе"),esc(p.bio||NoraI18n.t("Пока без описания.")))}${field(NoraI18n.t("возраст"),p.age?number(p.age):NoraI18n.t("Не указан"))}${field(NoraI18n.t("город"),esc(p.city||NoraI18n.t("Не указан")))}${locked?'':field(NoraI18n.t("увлечения"),esc(p.hobbies||NoraI18n.t("Не указаны")))}${locked?field(NoraI18n.t("приватность"),NoraI18n.t("Закрытый профиль")):''}</div>`}${p.hidden&&p.username?`<div class="tg-profile-fields person-details">${field(NoraI18n.t("имя пользователя"),'@'+esc(p.username))}</div>`:''}${stats}<div class="person-actions tg-profile-actions">${p.friend?`<button type="button" class="primary" data-friend-transfer="${p.id}" data-friend-name="${esc(p.name)}">${NoraI18n.html("перевести")}</button><button type="button" class="secondary" data-friend-play="${p.id}">${NoraI18n.html("в игру")}</button>`:`<button type="button" class="secondary" data-person-add="${p.id}">${NoraI18n.html("в друзья")}</button>`}</div></div>`;
+    const stats=`<div class="tg-profile-fields person-stats">${field(NoraI18n.t("репутация"),p.reputation==null?'🔒':number(p.reputation)+' / 100 · '+esc(NoraI18n.t(p.tier)))}${field(NoraI18n.t("печеньки"),p.cookies==null?'🔒':number(p.cookies)+' 🍪')}</div>`;
+    return `<div id="person-profile" data-person-id="${p.id}" data-profile-theme="${profileTheme(p)}" tabindex="-1" autofocus><div class="profile-heading"><button type="button" class="profile-photo person-photo" data-view-avatar aria-label="${NoraI18n.html("Открыть фото профиля")}" disabled>${esc(initials)}</button><div><div class="person-name-line"><h2>${esc(p.name)}</h2>${tgkLink(p.tg_channel_url)}</div>${p.hidden?'':`<p class="person-presence ${p.presence?.online?'online':''}" title="${NoraI18n.html("Это активность в миниапке, не статус Telegram")}">${esc(presenceLine(p.presence))}</p>`}<div class="person-profile-meta">${p.prefix?NoraPrefix(p.prefix):p.role?esc(p.role):NoraI18n.t("Участник Норы")}${p.likes==null?'':`<span class="social-like-count" data-person-likes aria-label="${NoraI18n.html("Лайки:")} ${number(p.likes)}">${profileLikeText(p.likes)}</span>`}</div></div></div>${p.hidden?("<section class=\"card person-locked\"><h3>" + NoraI18n.html("Профиль скрыт") + "</h3><p class=\"sub\">" + NoraI18n.html("Владелец ограничил просмотр профиля.") + "</p></section>"):`${NoraProfileTrack.html(p.track, '/api/people/'+p.id+'/track')}${p.music_library_public?NoraProfileTrack.libraryButton(p.id):''}<div class="tg-profile-fields person-details">${p.username?field(NoraI18n.t("имя пользователя"),'@'+esc(p.username)):''}${Object.hasOwn(p,"bio")?field(NoraI18n.t("о себе"),esc(p.bio||NoraI18n.t("Пока без описания."))):''}${Object.hasOwn(p,"age")?field(NoraI18n.t("возраст"),p.age?number(p.age):NoraI18n.t("Не указан")):''}${Object.hasOwn(p,"city")?field(NoraI18n.t("город"),esc(p.city||NoraI18n.t("Не указан"))):''}${Object.hasOwn(p,"hobbies")?field(NoraI18n.t("увлечения"),esc(p.hobbies||NoraI18n.t("Не указаны"))):''}${p.private?field(NoraI18n.t("приватность"),NoraI18n.t("Закрытый профиль")):''}</div>`}${p.hidden&&p.username?`<div class="tg-profile-fields person-details">${field(NoraI18n.t("имя пользователя"),'@'+esc(p.username))}</div>`:''}${stats}<div class="person-actions tg-profile-actions">${p.friend?`<button type="button" class="primary" data-friend-transfer="${p.id}" data-friend-name="${esc(p.name)}">${NoraI18n.html("перевести")}</button><button type="button" class="secondary" data-friend-play="${p.id}">${NoraI18n.html("в игру")}</button>`:`<button type="button" class="secondary" data-person-add="${p.id}">${NoraI18n.html("в друзья")}</button>`}</div></div>`;
   }
   async function avatar(p,version) {
     if(!p.has_avatar||p.hidden)return;
@@ -50,7 +49,7 @@ window.NoraPeople = (() => {
       const r=await fetch('/api/people/'+p.id+'/avatar',{headers:{Authorization:'tma '+auth}});
       if(!r.ok)return;
       const blob=await r.blob();
-      if(version!==generation||!document.querySelector('#person-profile')||!$('#sheet').open)return;
+      if(version!==generation||person?.id!==p.id||!person.has_avatar||!$('#person-profile')||!$('#sheet').open)return;
       discardAvatar();avatarURL=URL.createObjectURL(blob);
       const el=document.querySelector('.person-photo');if(el){el.innerHTML=`<img src="${avatarURL}" alt="${NoraI18n.html("Фото профиля")}">`;el.disabled=false;}
     } catch {}
@@ -76,7 +75,9 @@ window.NoraPeople = (() => {
       const p=await api('people/'+person.id);
       const profile=$('#person-profile');
       if(version!==generation||!$('#sheet').open||!profile)return;
-      if(p.tg_channel_url!==person.tg_channel_url||p.city!==person.city||p.role!==person.role||p.hidden!==person.hidden||p.private!==person.private||p.friend!==person.friend||p.has_avatar!==person.has_avatar||p.track?.revision!==person.track?.revision||JSON.stringify(p.prefix)!==JSON.stringify(person.prefix)){
+      const changed = ['tg_channel_url', 'age', 'bio', 'hobbies', 'city', 'role', 'hidden', 'private',
+        'friend', 'has_avatar', 'music_library_public', 'cookies', 'reputation', 'tier'].some(field => p[field] !== person[field]);
+      if(changed||p.track?.revision!==person.track?.revision||JSON.stringify(p.prefix)!==JSON.stringify(person.prefix)){
         discardAvatar();person=p;$('#sheet-content').innerHTML=profileHTML(p);avatar(p,version);
       } else {
         person=p;
@@ -108,19 +109,85 @@ window.NoraPeople = (() => {
     viewer.addEventListener('close',()=>viewer.remove(),{once:true});
     viewer.append(full,close);document.body.append(viewer);viewer.showModal();
   });
+  const privacyLabels = {
+    age: "Возраст",
+    bio: "О себе",
+    avatar: "Фото профиля",
+    city: "Город",
+    hobbies: "Увлечения",
+    cookies: "Баланс печенек",
+    reputation: "Репутация",
+    channel: "Телеграм-канал",
+    presence: "Активность в Норе",
+    track: "Трек профиля",
+    library: "Коллекция музыки",
+    music_activity: "Музыкальная активность",
+  };
+
+  async function openPrivacy() {
+    const request = ++privacyRequest;
+    try {
+      const settings = await api('profile/privacy');
+      if (request !== privacyRequest) return;
+      NoraProfileTrack.setActivityPublic(settings.fields.music_activity);
+      const heading = settings.hidden ? "Закрытый профиль" : "Профиль открыт";
+      const description = settings.hidden ? "Отметь, что смогут видеть другие участники." :
+        "Профиль, активность и музыка видны всем участникам.";
+      const action = settings.hidden ? "Открыть профиль" : "Скрыть профиль";
+      const button = settings.owned
+        ? `<button type="button" class="secondary" data-privacy-toggle="${settings.hidden}">${NoraI18n.html(action)}</button>`
+        : `<button type="button" class="secondary" data-product="private_profile">${NoraI18n.html("Купить закрытый профиль")}</button>`;
+      const fields = settings.hidden ? Object.entries(privacyLabels).map(([field, label]) =>
+        `<label class="presence-choice"><span>${NoraI18n.html(label)}</span>
+          <input type="checkbox" data-privacy-field="${field}" ${settings.fields[field] ? 'checked' : ''}>
+        </label>`).join('') : '';
+      sheet(`<h2>${NoraI18n.html("Приватность")}</h2><div class="card">
+        <h3>${NoraI18n.html(heading)}</h3><p class="sub">${NoraI18n.html(description)}</p>${button}
+      </div>${fields ? `<div class="profile-visibility-fields">${fields}</div>` : ''}`);
+    } catch (error) {
+      if (request === privacyRequest) toast(error.message);
+    }
+  }
+
   document.addEventListener('click',async e=>{
     const b=e.target.closest('button');if(!b)return;
     if(b.dataset.personView)visit(Number(b.dataset.personView));
     if(b.dataset.personAdd){b.disabled=true;try{const r=await api('friends/action',{action:'request',recipient:b.dataset.personAdd});toast(r.message);b.textContent=NoraI18n.t("Заявка отправлена")}catch(err){toast(err.message);b.disabled=false}}
     if(b.id==='profile-lookup'){const recipient=document.querySelector('#friend-recipient')?.value.trim();if(recipient)visit(recipient);else toast(NoraI18n.t("Укажи точный @username или ID"))}
-    if(b.hasAttribute('data-privacy-toggle')){await perform('profile/privacy',{hidden:!data.user.profile_private});return}
-    if(b.hasAttribute('data-privacy-locked')){sheet(("<h2>" + NoraI18n.html("Закрытый профиль") + "</h2><p class=\"sub\">" + NoraI18n.html("Купи закрытый профиль в магазине, чтобы скрывать и открывать его в настройках.") + "</p><button class=\"primary\" data-product=\"private_profile\">" + NoraI18n.html("Посмотреть в магазине") + "</button>"));return}
-    if(b.hasAttribute('data-presence-settings')||b.hasAttribute('data-lk-privacy')){
-      const request=++privacyRequest;
-      try{const s=await api('presence');if(request!==privacyRequest)return;sheet(`<h2>${NoraI18n.html("Приватность")}</h2><div class="card"><h3>${data.user.profile_private?NoraI18n.t("Профиль скрыт"):NoraI18n.t("Профиль открыт")}</h3><p class="sub">${data.privacy_owned?NoraI18n.t("Скрывай и открывай профиль без повторной покупки. Описание, увлечения, баланс и репутация скрыты от других пользователей."):NoraI18n.t("Чтобы скрывать профиль, купи «Закрытый профиль» в магазине.")}</p><button class="secondary" ${data.privacy_owned?'data-privacy-toggle':'data-privacy-locked'}>${data.privacy_owned?(data.user.profile_private?NoraI18n.t("Открыть профиль"):NoraI18n.t("Скрыть профиль")):NoraI18n.t("🔒 Скрыть профиль")}</button></div><h3 class="lk-presence-title">${NoraI18n.html("Видимость активности")}</h3><p class="sub">${NoraI18n.html("Виден только статус активности в Mini App: время, «вчера» или количество дней. После недели отображается «Был в сети давно». Это не статус Telegram. Это не статус Telegram. Закрытый профиль скрывает активность автоматически.")}</p><label class="presence-choice"><span>${NoraI18n.html("Показывать активность в Норе")}</span><input type="checkbox" id="presence-visible" ${s.hidden?'':'checked'}></label>`)}catch(err){toast(err.message)}
+    if (b.hasAttribute('data-privacy-toggle')) {
+      const request = privacyRequest;
+      const hidden = b.dataset.privacyToggle === 'false';
+      b.disabled = true;
+      try {
+        await api('profile/privacy', {hidden});
+        data.user.profile_private = Number(hidden);
+        if (request === privacyRequest && b.isConnected) await openPrivacy();
+      } catch (error) {
+        toast(error.message);
+      } finally {
+        b.disabled = false;
+      }
+      return;
+    }
+    if (b.hasAttribute('data-presence-settings') || b.hasAttribute('data-lk-privacy')) void openPrivacy();
+  });
+  document.addEventListener('change', async event => {
+    const input = event.target;
+    const field = input.dataset?.privacyField;
+    if (!field) return;
+    const visible = input.checked;
+    input.disabled = true;
+    try {
+      const result = await api('profile/privacy', {fields: {[field]: visible}});
+      if (field === 'music_activity' && input.isConnected) NoraProfileTrack.setActivityPublic(visible);
+      toast(result.message);
+    } catch (error) {
+      input.checked = !visible;
+      toast(error.message);
+    } finally {
+      input.disabled = false;
     }
   });
-  document.addEventListener('change',async e=>{if(e.target.id!=='presence-visible')return;const el=e.target;el.disabled=true;try{await api('presence',{hidden:!el.checked});toast(NoraI18n.t("Видимость активности сохранена"))}catch(err){el.checked=!el.checked;toast(err.message)}finally{el.disabled=false}});
   queueMicrotask(()=>{if(typeof data!=='undefined'&&data?.user)start()});
   return {start,visit,presenceLine};
 })();

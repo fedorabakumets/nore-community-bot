@@ -847,12 +847,13 @@ window.NoraProfileTrack = (() => {
     });
     setActivityPublic(result.activity_public === true);
     activity.checked = activityPublic;
-    activity.disabled = false;
+    activity.disabled = !result.privacy_editable;
     activity.addEventListener('change', async () => {
       const value = activity.checked;
       activity.disabled = true;
       try {
         const response = await api('music-library/activity', {public:value});
+        activity.checked = response.public;
         setActivityPublic(response.public);
       }
       catch (error) { activity.checked = !value; toast(error.message); }
@@ -1082,7 +1083,7 @@ window.NoraProfileTrack = (() => {
     try {
       const result = await api(path);
       if ((!panel.isConnected && playerReturn?.panel !== panel) || !$('#sheet').open) return;
-      const visibility = owner ? '' : ("<label class=\"profile-library-visibility\"><span><strong>" + NoraI18n.html("Публичная коллекция") + "</strong><small>" + NoraI18n.html("Другие участники смогут слушать твои треки") + "</small></span><input type=\"checkbox\" role=\"switch\" data-library-visibility ") + (result.public ? 'checked' : '') + '></label>';
+      const visibility = owner ? '' : ("<label class=\"profile-library-visibility\"><span><strong>" + NoraI18n.html("Публичная коллекция") + "</strong><small>" + NoraI18n.html("Другие участники смогут слушать твои треки") + "</small></span><input type=\"checkbox\" role=\"switch\" data-library-visibility ") + (result.public ? 'checked ' : '') + (result.privacy_editable ? '' : 'disabled') + '></label>';
       if (!owner) { ownLibrary(panel, result, visibility); return; }
       panel.querySelector('[data-library-count]').textContent = libraryCount(result.tracks.length);
       panel.querySelector('.profile-library-content').innerHTML = (result.tracks.length
@@ -1127,8 +1128,9 @@ window.NoraProfileTrack = (() => {
     const value = input.checked;
     input.disabled = true;
     try {
-      await api('music-library/visibility', { public: value });
-      toast(value ? NoraI18n.t("Коллекция открыта") : NoraI18n.t("Коллекция приватная"));
+      const result = await api('music-library/visibility', { public: value });
+      input.checked = result.public;
+      toast(result.public ? NoraI18n.t("Коллекция открыта") : NoraI18n.t("Коллекция приватная"));
     } catch (error) {
       input.checked = !value;
       toast(error.message);
@@ -2000,5 +2002,5 @@ window.NoraProfileTrack = (() => {
     if (!document.hidden && active) { paint(active); void preloadNext(active); }
   });
   window.addEventListener('pagehide', () => { stop(); clearMusicCache(); });
-  return {html, libraryButton, showLibrary, back, closeNowPlaying, openNowPlaying, stepQueue, icon};
+  return {html, libraryButton, showLibrary, back, closeNowPlaying, openNowPlaying, stepQueue, icon, setActivityPublic};
 })();

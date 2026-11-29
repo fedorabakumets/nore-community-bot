@@ -141,7 +141,7 @@ async def test_direct_play_does_not_save_and_reuses_private_history(tmp_path, mo
     assert deliver.await_count == 0
 
 
-async def test_chart_is_opt_in_and_counts_unique_listeners(tmp_path):
+async def test_chart_public_by_default_with_purchased_privacy_and_unique_listeners(tmp_path):
     db = Database(tmp_path / "social.sqlite3")
     await db.initialize()
     for uid in (1, 2, 3):
@@ -152,14 +152,17 @@ async def test_chart_is_opt_in_and_counts_unique_listeners(tmp_path):
     await discovery.remember(db, 1, sample, listened=True)
     await discovery.remember(db, 2, {**sample, "file_id": "b", "revision": "b" * 32}, listened=True)
     req = Request(3, db, None)
-    assert not json.loads((await discovery.social(req)).body)["top"]
-    for uid in (1, 2):
-        await discovery.activity_visibility(Request(uid, db, None, payload={"public": True}))
+    await db.set_bot_state("music_activity_public:1", "0")
+    assert (await discovery.activity_visibility(Request(1, db, None, payload={"public": False}))).status == 403
     top = json.loads((await discovery.social(req)).body)["top"]
     assert len(top) == 1 and top[0]["listeners"] == 2
     assert "file_id" not in top[0]
     assert await discovery.resolve(db, 3, "/api/music-library/social/" + key, sample["revision"])
-    await discovery.activity_visibility(Request(1, db, None, payload={"public": False}))
+    await db.update_profile(1, "profile_private", 1)
+    request = Request(1, db, None, payload={"public": True})
+    assert (await discovery.activity_visibility(request)).status == 200
+    assert await discovery.resolve(db, 3, "/api/music-library/social/" + key, sample["revision"])
+    assert (await discovery.activity_visibility(Request(1, db, None, payload={"public": False}))).status == 200
     assert not await discovery.resolve(db, 3, "/api/music-library/social/" + key, sample["revision"])
     assert json.loads((await discovery.social(req)).body)["top"][0]["listeners"] == 1
     await db.reset_banned_user(2, None)
@@ -178,7 +181,6 @@ async def test_friend_feed_uses_friends_only_and_keeps_privacy_checks(tmp_path):
             "file_id": str(uid), "revision": "a" * 32, "title": "Track",
             "artist": "Artist", "duration": 90, "mime": "audio/mpeg",
         }, listened=True)
-        await discovery.activity_visibility(Request(uid, db, None, payload={"public": True}))
     request = Request(1, db, None, {"view": "friends"})
     result = json.loads((await discovery.social(request)).body)
     assert not result["top"]

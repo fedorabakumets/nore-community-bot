@@ -355,29 +355,33 @@ def ornate_profile_text(user: dict[str, Any], settings: Settings, role_name: str
     )
 
 
-def compact_profile_text(user: dict[str, Any], settings: Settings, role_name: str) -> str:
+def compact_profile_text(
+    user: dict[str, Any], settings: Settings, role_name: str, *, fields: frozenset[str] | None = None,
+) -> str:
     name = str(user.get("profile_name") or user.get("telegram_name") or f"ID {user['user_id']}")
-    tier = reputation_tier(int(user["reputation"]), settings.restricted_reputation_threshold)
     identity = f" · @{html.escape(str(user['username']))}" if user.get("username") else ""
     tgk = (
         f' · <a href="{html.escape(str(user["tg_channel_url"]), quote=True)}">ТГК</a>'
-        if user.get("tg_channel_url") else ""
+        if user.get("tg_channel_url") and (fields is None or "channel" in fields) else ""
     )
-    lines = [
-        f"<b>{user_link(int(user['user_id']), name)}</b>{identity}{tgk}",
-        f"{html.escape(role_display_name(str(user['role']), role_name))} · Возраст: {profile_age(user) or '—'}",
-    ]
-    lines.append(f"📍 Город: {html.escape(str(user.get('city') or 'не указан'))}")
+    role = html.escape(role_display_name(str(user["role"]), role_name))
+    age = f" · Возраст: {profile_age(user) or '—'}" if fields is None or "age" in fields else ""
+    lines = [f"<b>{user_link(int(user['user_id']), name)}</b>{identity}{tgk}", role + age]
+    if fields is None or "city" in fields:
+        lines.append(f"📍 Город: {html.escape(str(user.get('city') or 'не указан'))}")
     if user.get("profile_private"):
         lines.append("🔒 Закрытый профиль")
-    if user.get("profile_bio"):
+    if user.get("profile_bio") and (fields is None or "bio" in fields):
         lines.append(html.escape(str(user["profile_bio"])))
-    if user.get("hobbies"):
+    if user.get("hobbies") and (fields is None or "hobbies" in fields):
         lines.append(f"Увлечения: {html.escape(str(user['hobbies']))}")
-    lines.extend([
-        f"Репутация: {int(user['reputation'])}/100 · {tier.label} · скидка {tier.discount}%",
-        f"🍪 {user['cookies']} · Профиль: {profile_fill_percent(user)}% · Варны: {user['warnings']}",
-    ])
+    if fields is None or "reputation" in fields:
+        tier = reputation_tier(int(user["reputation"]), settings.restricted_reputation_threshold)
+        lines.append(f"Репутация: {int(user['reputation'])}/100 · {tier.label} · скидка {tier.discount}%")
+    if fields is None:
+        lines.append(f"🍪 {user['cookies']} · Профиль: {profile_fill_percent(user)}% · Варны: {user['warnings']}")
+    elif "cookies" in fields:
+        lines.append(f"🍪 {user['cookies']}")
     return "\n".join(lines)
 
 

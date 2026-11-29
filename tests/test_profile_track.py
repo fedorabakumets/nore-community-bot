@@ -85,6 +85,13 @@ async def test_reply_replaces_profile_audio_and_uses_same_file_in_both_profiles(
     request.query["check"] = "1"
     with pytest.raises(web.HTTPNotFound):
         await track_audio(visitor)
+    from community_bot.profile_visibility import set_fields
+
+    assert await set_fields(db, user.id, {"track": True})
+    assert (await track_audio(visitor)).status == 204
+    assert await set_fields(db, user.id, {"track": False})
+    with pytest.raises(web.HTTPNotFound):
+        await track_audio(visitor)
     del request.query["check"]
     request.path = "/api/profile/track"
     request.query["v"] = "expired-revision"

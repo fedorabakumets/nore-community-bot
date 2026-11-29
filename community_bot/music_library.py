@@ -6,6 +6,7 @@ import json
 import re
 
 from community_bot.profile_track import track_key, track_summary
+from community_bot.profile_visibility import public_fields, set_fields
 
 PREFIX = "gprofile:save:"
 
@@ -122,26 +123,24 @@ def visibility_key(uid):
 
 
 async def is_public(db, uid):
-    return await db.get_bot_state(visibility_key(uid)) == "1"
+    target = await db.get_user(uid)
+    return bool(target and "library" in await public_fields(db, target))
 
 
 async def set_public(db, uid, public):
-    await db.set_bot_state(visibility_key(uid), "1" if public else "0")
+    return await set_fields(db, uid, {"library": public})
 
 
 async def can_read_library(db, settings, viewer, owner):
     if viewer == owner:
         return bool(await db.get_user(owner))
-    from community_bot.helpers import can_view_profile
-
-    target = await db.get_user(owner)
-    if not target or target.get("profile_private") or not await is_public(db, owner):
+    if not await is_public(db, owner):
         return False
     blocked = await db.fetchone(
         "SELECT 1 FROM mini_friend_blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?)",
         (viewer, owner, owner, viewer),
     )
-    return not blocked and await can_view_profile(db, settings, viewer, target)
+    return not blocked
 
 
 def open_button(uid):

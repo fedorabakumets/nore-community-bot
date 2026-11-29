@@ -163,7 +163,7 @@ async def _counts(connection, uid: int, now: float) -> tuple[int, int]:
 
 
 async def snapshot(db, settings, uid: int) -> dict:
-    from community_bot.helpers import can_view_profile
+    from community_bot.profile_visibility import visible_fields
     from community_bot.role_prefixes import prefix_for
 
     now = time.time()
@@ -197,7 +197,7 @@ async def snapshot(db, settings, uid: int) -> dict:
             "id": other,
             "prefix": await prefix_for(db, settings, other),
             "has_avatar": bool(row["avatar_file_id"] and row["avatar_media_type"] == "photo"
-                               and await can_view_profile(db, settings, uid, row)),
+                               and "status" in row and "avatar" in await visible_fields(db, row, uid)),
             "name": row["profile_name"] or row["telegram_name"] or row["username"] or "Участник",
             "username": row["username"],
             "token": row["token"],

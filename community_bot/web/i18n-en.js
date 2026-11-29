@@ -1,6 +1,13 @@
 'use strict';
 // English UI and trusted server copy. Keys are the original Russian strings.
 window.NoraEnglish = Object.freeze({
+  "Отметь, что смогут видеть другие участники.": "Choose what other members can see.",
+  "Профиль, активность и музыка видны всем участникам.": "Your profile, activity and music are visible to all members.",
+  "Купить закрытый профиль": "Buy private profile",
+  "Баланс печенек": "Cookie balance",
+  "Коллекция музыки": "Music collection",
+  "Телеграм-канал": "Telegram channel",
+  "Активность в Норе": "Activity on Nora",
   "Профиль в Норе": "NORA profile",
   "Добавить все треки": "Add all tracks",
   "Все треки добавлены": "All tracks added",

@@ -473,11 +473,27 @@ def _normalized_photo(source, *, profile_upload: bool) -> bytes:
 
 
 async def profile_privacy(request):
+    from community_bot.profile_visibility import FIELDS, public_fields, set_fields
+
     user = await actor(request)
+    db, uid = request.app['db'], user['user_id']
+    if request.method == 'GET':
+        visible = await public_fields(db, user)
+        return web.json_response({
+            'owned': await db.owns_profile_privacy(uid),
+            'hidden': bool(user['profile_private']),
+            'fields': {field: field in visible for field in FIELDS},
+        })
     payload = await request.json()
-    if not isinstance(payload, dict) or set(payload) != {'hidden'} or type(payload['hidden']) is not bool:
+    if not isinstance(payload, dict):
         raise ValueError('Укажи настройку приватности')
-    if not await request.app['db'].set_profile_privacy(user['user_id'], payload['hidden']):
+    if set(payload) == {'hidden'} and type(payload['hidden']) is bool:
+        changed = await db.set_profile_privacy(uid, payload['hidden'])
+    elif set(payload) == {'fields'} and isinstance(payload['fields'], dict):
+        changed = await set_fields(db, uid, payload['fields'])
+    else:
+        raise ValueError('Укажи настройку приватности')
+    if not changed:
         return web.json_response({'error': 'Сначала купи закрытый профиль в магазине'}, status=403)
     return web.json_response({'ok': True, 'message': 'Настройки профиля сохранены'})
 
@@ -654,6 +670,7 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
     app.router.add_post('/api/application', submit_application)
     app.router.add_post('/api/application/photo', upload_application_photo)
     app.router.add_post('/api/profile', save_profile)
+    app.router.add_get('/api/profile/privacy', profile_privacy)
     app.router.add_post('/api/profile/privacy', profile_privacy)
     app.router.add_post('/api/profile/theme', save_profile_theme)
     app.router.add_post('/api/profile/avatar', upload_avatar)

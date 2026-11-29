@@ -266,6 +266,8 @@ async def restore_group_profile_card(
     message: Message, db: Database, settings: Settings, user: dict[str, Any], requester_id: int,
 ) -> bool:
     """Return an edited purchase confirmation to the original profile in place."""
+    if user["profile_private"]:
+        return False
     body, avatar, track, *_ = await group_profile_body(
         db, settings, user, requester_id, message.bot,
     )

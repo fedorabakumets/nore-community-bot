@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 
 from aiohttp import web
 
-from community_bot.helpers import can_view_profile
+from community_bot.profile_visibility import visible_fields
 from community_bot.role_prefixes import prefix_for
 from community_bot.social_likes import COUNT_PREFIX
 from community_bot.social_profiles import presence_map
@@ -54,7 +54,7 @@ async def card(db, settings, viewer, row):
         'name': row['profile_name'] or row['telegram_name'] or row['username'] or 'Участник',
         'username': row['username'],
         'has_avatar': bool(row['avatar_file_id'] and row['avatar_media_type'] == 'photo'
-                           and await can_view_profile(db, settings, viewer, row)),
+                           and "avatar" in await visible_fields(db, row, viewer)),
     }
 
 

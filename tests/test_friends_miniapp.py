@@ -68,9 +68,7 @@ async def test_friends_sorted_online_first_then_by_last_activity_with_privacy(en
     await heartbeat(env.db, 5, "d" * 20, 2, False, now=now - 35)
     # Hidden activity must not affect sorting or leak the timestamp.
     await heartbeat(env.db, 6, "e" * 20, 1, True, now=now - 1)
-    await env.db.execute(
-        "INSERT INTO mini_presence_settings(user_id,hidden) VALUES (?,1)", (6,)
-    )
+    await env.db.update_profile(6, "profile_private", 1)
 
     friends = (await snapshot(env.db, env.settings, 1))["friends"]
     assert [p["id"] for p in friends[:4]] == [3, 2, 5, 4]

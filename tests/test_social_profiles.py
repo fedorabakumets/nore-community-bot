@@ -48,6 +48,7 @@ class Request(dict):
         self.app = {"db": env.db, "settings": env.settings, "bot": None}
         self.match_info = {"user_id": target} if target else {}
         self.query = {}
+        self.method = "GET" if body is None else "POST"
         self.body = body
 
     async def json(self):
@@ -68,6 +69,10 @@ async def test_stored_photo_has_a_thumbnail_and_obeys_profile_privacy(env):
     await env.db.update_profile(9, 'profile_private', 1)
     with pytest.raises(web.HTTPForbidden):
         await avatar(request)
+    from community_bot.profile_visibility import set_fields
+
+    assert await set_fields(env.db, 9, {"avatar": True})
+    assert (await avatar(request)).body == result.body
 
 
 async def befriend(env, a=7, b=8):
@@ -92,8 +97,8 @@ async def test_presence_tracks_foreground_sessions_stale_sequences_and_expiry(en
     await heartbeat(env.db, 8, "b" * 20, 3, True, now=150)
     expired = (await presence_map(env.db, [8], now=211))[8]
     assert not expired["online"]  # missed offline falls back to TTL
-    assert expired["last_seen"] == 150 and expired["last_exit"] == 140
-    # Only the earlier off packet is authoritative; 150 was just an active ping.
+    assert expired["last_seen"] == 150 and expired["last_exit"] == 115
+    # Session b replaced its exit at 140 with a new active heartbeat.
     for n in range(10):
         await heartbeat(env.db, 8, str(n) * 20, 1, True, now=250 + n)
     assert (await env.db.fetchone("SELECT COUNT(*) n FROM mini_presence WHERE user_id=8"))["n"] <= 5
@@ -101,17 +106,20 @@ async def test_presence_tracks_foreground_sessions_stale_sequences_and_expiry(en
         await heartbeat(env.db, 8, "bad", True, True)
 
 
-async def test_presence_privacy_and_private_profile_hide_all_activity(env):
+async def test_presence_is_public_without_purchase_and_configurable_when_closed(env):
     await befriend(env)
     await heartbeat(env.db, 8, "a" * 20, 1, True)
+    await env.db.execute("INSERT INTO mini_presence_settings VALUES(8,1)")
+    denied = await update(Request(env, body={"hidden": True}))
+    assert denied.status == 403
     assert (await snapshot(env.db, env.settings, 7))["friends"][0]["presence"]["online"]
-    await update(Request(env, body={"hidden": True}))
+    assert (await env.db.buy_item(8, "private_profile", 10))[0]
     p = (await snapshot(env.db, env.settings, 7))["friends"][0]["presence"]
     assert not p["visible"] and p["last_seen"] is None and p["last_exit"] is None and not p["online"]
-    await update(Request(env, body={"hidden": False}))
-    await env.db.update_profile(8, "profile_private", 1)
-    private = (await presence_map(env.db, [8]))[8]
-    assert not private["visible"] and private["last_seen"] is None and private["last_exit"] is None
+    assert (await update(Request(env, body={"hidden": False}))).status == 200
+    assert (await presence_map(env.db, [8]))[8]["online"]
+    assert (await update(Request(env, body={"hidden": True}))).status == 200
+    assert not (await presence_map(env.db, [8]))[8]["visible"]
     with pytest.raises(ValueError):
         await update(Request(env, body={"hidden": True, "user_id": 9}))
 
@@ -131,10 +139,6 @@ async def test_public_profile_shows_balance_and_presence_to_nonfriends(env):
     exit_status = json.loads((await profile(Request(env))).body)["presence"]
     assert not exit_status["online"] and exit_status["last_exit"] == exit_status["last_seen"]
     assert exit_status["last_exit"] is not None
-    await update(Request(env, uid=9, body={"hidden": True}))
-    hidden = json.loads((await profile(Request(env))).body)["presence"]
-    assert not hidden["visible"] and hidden["last_seen"] is None and hidden["last_exit"] is None
-    await update(Request(env, uid=9, body={"hidden": False}))
     await befriend(env, 8, 9)
     assert json.loads((await profile(Request(env))).body)["presence"]["visible"]
     lookup = Request(env, target=None)
@@ -230,6 +234,46 @@ async def test_privacy_requires_purchase_and_survives_reopening(env):
         await profile_privacy(Request(env, body={'hidden': 'false'}))
     with pytest.raises(ValueError):
         await profile_privacy(Request(env, body={'hidden': True, 'user_id': 9}))
+
+
+async def test_closed_profile_publishes_only_selected_fields_and_remembers_them(env):
+    from community_bot.miniapp import profile_privacy
+
+    uid = 9
+    async def settings():
+        return json.loads((await profile_privacy(Request(env, uid=uid))).body)
+
+    before = await settings()
+    assert not before["owned"] and not before["hidden"] and all(before["fields"].values())
+    assert (await profile_privacy(Request(env, uid=uid, body={"fields": {"age": False}}))).status == 403
+    assert (await env.db.buy_item(uid, "private_profile", 10))[0]
+    initial = await settings()
+    assert initial["owned"] and initial["hidden"] and not any(initial["fields"].values())
+    with pytest.raises(ValueError):
+        await profile_privacy(Request(env, uid=uid, body={"fields": {"birth_date": True}}))
+
+    async def set_fields(**fields):
+        response = await profile_privacy(Request(env, uid=uid, body={"fields": fields}))
+        assert response.status == 200
+
+    await asyncio.gather(set_fields(age=True), set_fields(bio=True), set_fields(avatar=True))
+    visitor = json.loads((await profile(Request(env))).body)
+    assert visitor["age"] and visitor["bio"] == "Био участника" and visitor["has_avatar"]
+    assert "birth_date" not in visitor and "hobbies" not in visitor
+    assert not visitor["presence"]["visible"]
+    assert "cookies" not in visitor and "reputation" not in visitor
+    await set_fields(age=False, avatar=False, cookies=True)
+    visitor = json.loads((await profile(Request(env))).body)
+    assert "age" not in visitor and not visitor["has_avatar"] and "bio" in visitor
+    assert visitor["cookies"] == 90 and "reputation" not in visitor
+    privileged = json.loads((await profile(Request(env, uid=7))).body)
+    assert "age" not in privileged and not privileged["has_avatar"]
+    with pytest.raises(web.HTTPForbidden):
+        await avatar(Request(env, uid=7))
+    assert await env.db.set_profile_privacy(uid, False)
+    assert all((await settings())["fields"].values())
+    assert await env.db.set_profile_privacy(uid, True)
+    assert {field for field, visible in (await settings())["fields"].items() if visible} == {"bio", "cookies"}
 
 
 async def test_privacy_gifts_and_legacy_hidden_profiles(env):

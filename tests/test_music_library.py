@@ -81,9 +81,11 @@ async def test_library_visibility_and_rich_pages(tmp_path):
     await db.ensure_user(1, telegram_name="Владелец")
     await db.ensure_user(2, telegram_name="Гость")
     settings = SimpleNamespace()
-    assert not await is_public(db, 1)
+    await db.set_bot_state("music_library_public:1", "0")
+    assert await is_public(db, 1)
     assert await can_read_library(db, settings, 1, 1)
-    assert not await can_read_library(db, settings, 2, 1)
+    assert await can_read_library(db, settings, 2, 1)
+    assert not await set_public(db, 1, False)
     for i in range(6):
         track = sample(f"audio-{i}", f"{i:032x}")
         await db.set_bot_state(track_key(2), json.dumps(track))
@@ -94,16 +96,19 @@ async def test_library_visibility_and_rich_pages(tmp_path):
     assert sum(block.type == "audio" for block in card.blocks) == 5
     assert any(button.callback_data.startswith("mlib:del:") for block in card.blocks
                if block.type == "buttons" for button in block.buttons)
-    await set_public(db, 1, True)
+    await db.update_profile(1, "profile_private", 1)
+    assert not await can_read_library(db, settings, 2, 1)
+    assert await set_public(db, 1, True)
     assert await can_read_library(db, settings, 2, 1)
     guest_card = await library_card(db, 2, 1, 1)
     assert sum(block.type == "audio" for block in guest_card.blocks) == 1
     assert not any(button.callback_data.startswith(("mlib:del:", "mlib:public:"))
                    for block in guest_card.blocks if block.type == "buttons" for button in block.buttons)
-    await db.update_profile(1, "profile_private", 1)
+    assert await set_public(db, 1, False)
     assert not await can_read_library(db, settings, 2, 1)
     await db.reset_banned_user(1, None)
-    assert not await is_public(db, 1)
+    assert not await get_collection(db, 1)
+    assert await is_public(db, 1)
 
 
 async def test_legacy_music_requests_only_explain_new_commands():
@@ -129,6 +134,7 @@ async def test_in_profile_library_never_leaks_private_audio(tmp_path):
     track = sample()
     await db.set_bot_state(track_key(1), json.dumps(track))
     await change_collection(db, 1, target_id=1, revision=track["revision"], saved=True)
+    await db.update_profile(1, "profile_private", 1)
     hidden = await library_card(db, 1, 1, profile=True, shared=True)
     assert not any(block.type == "audio" for block in hidden.blocks)
     assert hidden.blocks[-1].buttons[0].callback_data == "mlib:back:1"
