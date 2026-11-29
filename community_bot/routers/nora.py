@@ -371,7 +371,9 @@ async def nora_rules(message: Message, settings: Settings) -> None:
         InputRichBlockParagraph(text=intro),
         *(InputRichBlockDetails(summary=title, blocks=[InputRichBlockParagraph(text=p) for p in body.splitlines()])
           for title, body in _RULES_SECTIONS),
-        InputRichBlockButtons(buttons=[RichMessageButton(text="Обратиться к администрации", url=contact, style="primary")], align="center"),
+        InputRichBlockButtons(buttons=[
+            RichMessageButton(text="Обратиться к администрации", url=contact, style="primary"),
+        ], align="center"),
     ], skip_entity_detection=True)
     options = {"message_thread_id": message.message_thread_id if message.is_topic_message else None}
     with standalone_rich_message(), reply_ttl(180 if message.chat.type != "private" else None), bot_publication():
