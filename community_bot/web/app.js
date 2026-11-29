@@ -807,7 +807,7 @@ async function openApp(result) {
   openPersonFromLink();
   void openWidgetNoticeFromLink();
   void openGameProfileFromLink();
-  if (!linked && !/^nora_(?:lobby|home_screen|notice_|person_|game_)/.test(telegramStartParam()) && tab === 'home') void window.NoraAppTour?.start();
+  if (!linked && !/^nora_(?:lobby|home_screen|notice_|person_|game_|card_|profile_)/.test(telegramStartParam()) && tab === 'home') void window.NoraAppTour?.start();
 }
 
 async function startApp() {
