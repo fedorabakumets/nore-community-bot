@@ -508,6 +508,92 @@ window.NoraProfileTrack = (() => {
     if (image?.matches?.('img.music-cover, img.music-full-cover, img.music-mini-cover')) image.remove();
   }, true);
 
+  // Lock screen, Control Center and headset use the existing active player.
+  let systemTrack = null, systemPlayback = '', systemPositionAt = -Infinity;
+  const systemActions = new Map();
+
+  function systemSeek(position) {
+    const state = active;
+    if (!state || state.loading || !Number.isFinite(position)) return;
+    const audio = state.audio;
+    if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+    state.seeking = true;
+    try { audio.currentTime = Math.max(0, Math.min(audio.duration, position)); }
+    catch { state.seeking = false; return; }
+    if (!document.hidden) paintProgress(state);
+    syncSystemPosition(state, true);
+  }
+
+  function syncSystemActions() {
+    const session = navigator.mediaSession;
+    if (!session) return;
+    const handlers = {
+      play: () => { if (active) void playActive(active); },
+      pause: () => {
+        if (active) { active.wantsPlayback = false; active.audio.pause(); }
+      },
+      previoustrack: () => {
+        if (canStep(-1)) void stepQueue(-1);
+        else systemSeek(0);
+      },
+      nexttrack: canStep(1) ? () => { void stepQueue(1); } : null,
+      seekto: details => systemSeek(details.seekTime),
+      stop: () => { ++playIntent; queueLoading = null; stop(); },
+    };
+    for (const [action, handler] of Object.entries(handlers)) {
+      const enabled = Boolean(active && handler);
+      if (systemActions.get(action) === enabled) continue;
+      try { session.setActionHandler(action, enabled ? handler : null); } catch {}
+      systemActions.set(action, enabled);
+    }
+  }
+
+  function syncSystemPosition(state, force = false) {
+    const session = navigator.mediaSession;
+    if (!session || active !== state || !session.setPositionState) return;
+    const audio = state.audio, duration = audio.duration, rate = audio.playbackRate;
+    if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(rate) || rate === 0 ||
+        !Number.isFinite(audio.currentTime)) return;
+    const now = performance.now();
+    if (!force && now - systemPositionAt < 1000) return;
+    try {
+      session.setPositionState({duration, playbackRate:rate,
+        position:Math.max(0, Math.min(duration, audio.currentTime))});
+      systemPositionAt = now;
+    } catch {}
+  }
+
+  function syncSystemMedia(state) {
+    const session = navigator.mediaSession;
+    if (!session || active !== state) return;
+    if (systemTrack !== state && typeof MediaMetadata === 'function') {
+      try {
+        const cover = coverUrl(state.track) || '/intro/nora-logo-ru.jpg';
+        session.metadata = new MediaMetadata({
+          title:state.track.title || 'Нора',
+          artist:state.track.artist || '',
+          album:'Нора • Музыка',
+          artwork:[{src:new URL(cover, location.href).href}],
+        });
+        systemTrack = state;
+      } catch {}
+    }
+    const playback = state.audio.paused || state.audio.ended ? 'paused' : 'playing';
+    if (systemPlayback !== playback) {
+      try { session.playbackState = playback; systemPlayback = playback; } catch {}
+    }
+  }
+
+  function clearSystemMedia() {
+    const session = navigator.mediaSession;
+    if (!session) return;
+    try { session.metadata = null; } catch {}
+    try { session.playbackState = 'none'; } catch {}
+    try { session.setPositionState?.(); } catch {}
+    systemTrack = null; systemPlayback = ''; systemPositionAt = -Infinity;
+    syncSystemActions();
+  }
+
   function coverImage(track, className = 'music-cover') {
     const url = coverUrl(track);
     if (!url) return '';
@@ -1330,6 +1416,7 @@ window.NoraProfileTrack = (() => {
 
   function paint(state) {
     const {audio, loading} = state;
+    if (active === state) syncSystemMedia(state);
     const playing = active === state && !audio.paused && !audio.ended;
     const duration = Number.isFinite(audio.duration) ? audio.duration : 0;
     const rows = matchingRows(state);
@@ -1400,7 +1487,7 @@ window.NoraProfileTrack = (() => {
       if (preload?.blob === blob) rememberTrack(key, blob);
       installBlob(state, blob);
       state.loading = false; paint(state);
-      await toggleActive(state);
+      if (state.wantsPlayback) await playActive(state);
       return;
     }
 
@@ -1414,7 +1501,7 @@ window.NoraProfileTrack = (() => {
       if (active !== state) return;
       rememberTrack(key, blob); installBlob(state, blob);
       state.loading = false; paint(state);
-      await toggleActive(state);
+      if (state.wantsPlayback) await playActive(state);
       return;
     }
 
@@ -1446,7 +1533,7 @@ window.NoraProfileTrack = (() => {
               started = true;
               state.loading = false; paint(state);
               // play() may wait for more media; never block the download on it.
-              void toggleActive(state);
+              if (state.wantsPlayback) void playActive(state);
             }
           } catch { state.progressiveFailed = true; }
         }
@@ -1467,7 +1554,7 @@ window.NoraProfileTrack = (() => {
     }
     if (state.progressiveFailed || !started) {
       const position = state.audio.currentTime || 0;
-      const resume = !started || state.wantsPlayback;
+      const resume = state.wantsPlayback;
       state.audio.pause();
       installBlob(state, blob);
       if (position) state.audio.addEventListener('loadedmetadata', () => {
@@ -1475,7 +1562,7 @@ window.NoraProfileTrack = (() => {
       }, {once:true});
       state.progressive = false;
       state.loading = false; paint(state);
-      if (resume) await toggleActive(state);
+      if (resume) await playActive(state);
     } else {
       // The same downloaded bytes power the existing offline beat analysis.
       state.blob = blob;
@@ -1489,6 +1576,7 @@ window.NoraProfileTrack = (() => {
     const state = active;
     if (!state) return;
     active = null;
+    clearSystemMedia();
     announcePresence(state, false);
     state.controller.abort();
     state.blob=null;state.envelope=null;state.beats=null;state.hits=null;state.hitOrdinals=null;
@@ -1507,12 +1595,18 @@ window.NoraProfileTrack = (() => {
       state.audio.pause();
       return;
     }
+    await playActive(state);
+  }
+
+  async function playActive(state) {
+    if (!state || active !== state) return;
     state.wantsPlayback = true;
+    if (state.loading || !state.audio.paused) return;
     const source = state.url;
     try {
       await state.audio.play();
     } catch (error) {
-      if (active !== state || state.url !== source) return;
+      if (active !== state || state.url !== source || !state.wantsPlayback) return;
       if (error.name === 'NotAllowedError') toast(NoraI18n.t("Нажми «Включить трек» ещё раз"));
       else if (state.progressive) state.progressiveFailed = true;
       else {
@@ -1826,12 +1920,13 @@ window.NoraProfileTrack = (() => {
     stop();
     const audio = new Audio();
     active = {audio, element:null, src:item.src, catalogId:item.catalogId, wave:item.wave, station:item.station,
-      controller:new AbortController(), loading:true, track:item.track};
+      controller:new AbortController(), loading:true, wantsPlayback:true, track:item.track};
     const state = active;
     let listened = 0, last = 0;
-    for (const name of ['loadedmetadata','timeupdate','play','playing','pause','ended']) {
+    for (const name of ['loadedmetadata','durationchange','ratechange','seeked','timeupdate','play','playing','pause','ended']) {
       audio.addEventListener(name, () => {
         if (active !== state) return;
+        syncSystemPosition(state, name !== 'timeupdate');
         if (name === 'playing') {
           if (!state.presenceAnnounced) announcePresence(state, true);
           void preloadNext(state);
@@ -1861,7 +1956,7 @@ window.NoraProfileTrack = (() => {
         }
         paint(state);
         if (name === 'ended') {
-          if (repeat) { audio.currentTime=0; void toggleActive(state); }
+          if (repeat) { audio.currentTime=0; void playActive(state); }
           else void stepQueue(1);
         }
       });
@@ -1898,6 +1993,7 @@ window.NoraProfileTrack = (() => {
   }
 
   function paintQueue() {
+    syncSystemActions();
     visibleLibrary?.paintWave?.();
     const panel = $('#nora-now-playing');
     if (!panel) return;
@@ -1970,9 +2066,7 @@ window.NoraProfileTrack = (() => {
     delete seek.dataset.scrubbing;
     const state = seekState(seek);
     if (!state) return;
-    state.seeking = true;
-    state.audio.currentTime = Number(seek.value) * state.audio.duration;
-    paintProgress(state);
+    systemSeek(Number(seek.value) * state.audio.duration);
   });
   document.addEventListener('pointercancel', event => {
     const seek = event.target;
@@ -1999,7 +2093,7 @@ window.NoraProfileTrack = (() => {
   }
   observer.observe($('#sheet'), {attributes:true, attributeFilter:['open']});
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && active) { paint(active); void preloadNext(active); }
+    if (!document.hidden && active) { paint(active); syncSystemPosition(active, true); void preloadNext(active); }
   });
   window.addEventListener('pagehide', () => { stop(); clearMusicCache(); });
   return {html, libraryButton, showLibrary, back, closeNowPlaying, openNowPlaying, stepQueue, icon, setActivityPublic};
