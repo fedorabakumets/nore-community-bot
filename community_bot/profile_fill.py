@@ -18,7 +18,7 @@ PROFILE_BLOCKS: tuple[tuple[str, str], ...] = (
 def _filled(user: dict[str, Any], field: str) -> bool:
     value = user.get(field)
     if field == "birth_date":
-        return (profile_age(user) or 0) >= 14
+        return bool(value) and (profile_age(user) or 0) >= 14
     return bool(str(value or "").strip())
 
 
