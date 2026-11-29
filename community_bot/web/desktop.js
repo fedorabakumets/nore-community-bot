@@ -18,7 +18,7 @@ window.NoraDesktop = (() => {
   $('#app').after(context);
 
   const labels = {
-    home:'Главная', community:'Коммьюнити', events:'События', games:'Игры', lobbies:'Лобби',
+    home:'Главная', community:'Коммьюнити', events:'События', games:'Игры', music:'Музыка',
     world:'Войти в Нору', friends:'Друзья', pet:'Питомец', shop:'Магазин', wallet:'Кошелёк',
     lk:'Профиль', notices:'Уведомления', commands:'Гайд по командам', admin:'Админ-панель',
     staffchat:'Чат Норы', history:'История операций', durak:'Дурак', barricade:'Баррикада',
@@ -29,8 +29,6 @@ window.NoraDesktop = (() => {
     dot:'games', poker:'games', dice:'games', sea:'games', mafia:'games', history:'wallet'
   };
   const glyphs = {
-    lobbies:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
-    world:'M12 2 3 7v10l9 5 9-5V7z M3 7l9 5 9-5 M12 12v10',
     friends:'M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M2 22v-3a7 7 0 0 1 14 0v3 M17 3a4 4 0 0 1 0 8 M19 14a6 6 0 0 1 3 5v3',
     admin:'M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z M8 11l3 3 5-5',
     staffchat:'M3 4h18v13H9l-6 5z M7 9h10 M7 12h7'
@@ -39,9 +37,13 @@ window.NoraDesktop = (() => {
   let chromeScreen;
   let identity;
   const label = id => NoraI18n.html(labels[id]);
-  const glyph = id => glyphs[id]
-    ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + glyphs[id] + '"/></svg>'
-    : navIcon(id === 'games' ? 'interactive' : id);
+  const glyph = id => {
+    if (id === 'world') return '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 2h8v2h4v4h2v14H2V8h2V4h4zm2 4v2H8v2H6v8h2V9h8v9h2v-8h-2V8h-2V6z" fill-rule="evenodd"/><path d="M12 13h2v2h-2z" fill="var(--red)"/></svg>';
+    if (id === 'music') return window.NoraProfileTrack.icon('note');
+    return glyphs[id]
+      ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + glyphs[id] + '"/></svg>'
+      : navIcon(id === 'games' ? 'interactive' : id);
+  };
   const replace = (target, html) => {
     if (target.noraMarkup === html) return;
     target.noraMarkup = html;
@@ -52,11 +54,12 @@ window.NoraDesktop = (() => {
   };
 
   function link(id, current) {
-    const target = ['lobbies', 'world'].includes(id) ? 'games' : id;
-    const locked = profileTabLocked(target);
-    const action = id === 'lobbies' && !locked ? 'data-desktop-lobbies' :
+    const target = id === 'world' ? 'games' : id;
+    const locked = id !== 'music' && profileTabLocked(target);
+    const action = id === 'music' ? 'data-desktop-music aria-haspopup="dialog" aria-controls="sheet"' :
       id === 'world' && !locked ? 'data-desktop-world' : 'data-tab="' + target + '"';
-    return '<button type="button" class="desktop-link" '+action+' data-desktop-key="'+id+
+    const style = id === 'world' ? ' desktop-link-world' : '';
+    return '<button type="button" class="desktop-link'+style+'" '+action+' data-desktop-key="'+id+
       '" aria-label="'+label(id)+'" title="'+label(id)+'" aria-current="'+(id===current?'page':'false')+
       '" aria-disabled="'+locked+'">'+glyph(id)+'<span>'+label(id)+'</span></button>';
   }
@@ -104,7 +107,7 @@ window.NoraDesktop = (() => {
     }
     const roles = [data.staff_chat_available && 'staffchat', data.admin_available && 'admin'].filter(Boolean);
     const current = sectionRoots[tab] || tab;
-    const groups = [['home','community','events'],['games','lobbies','world'],['friends','pet','shop','wallet','lk'],roles];
+    const groups = [['home','community','events','music'],['games','world'],['friends','pet','shop','wallet','lk'],roles];
     const navKey = [NoraI18n.language, current, data.profile.fill_percent, !!data.events_admin, ...roles].join('|');
     if (viewKey !== navKey) {
       viewKey = navKey;
@@ -141,15 +144,10 @@ window.NoraDesktop = (() => {
     if (world && data && !profileTabLocked('games')) {
       NoraShop.leaveGameTo('games', () => window.NoraGame?.open(null, world));
     }
-    if (event.target.closest('[data-desktop-lobbies]') && data) {
-      goToTab('games', null, true, {after: () => {
-        const title = $('#game-lobbies-title');
-        title?.scrollIntoView({block:'start'});
-        if (title) {
-          title.tabIndex = -1;
-          title.focus({preventScroll:true});
-        }
-      }});
+    if (event.target.closest('[data-desktop-music]') && data) {
+      const open = () => window.NoraProfileTrack?.showLibrary();
+      if (currentGame()) goToTab('games', null, false, {after: open});
+      else open();
     }
   });
   return {sync, renderContext};

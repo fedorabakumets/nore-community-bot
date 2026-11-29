@@ -535,8 +535,9 @@ window.NoraProfileTrack = (() => {
     return `<button type="button" class="profile-library-open" data-music-library="${esc(owner)}">${owner ? NoraI18n.t("Треки") : NoraI18n.t("Мои треки")} ${icon('arrow')}</button>`;
   }
 
-  function libraryScreen(title, subtitle, content) {
-    return '<section id="music-library-profile" tabindex="-1" autofocus data-music-library-panel>' +
+  function libraryScreen(title, subtitle, content, own) {
+    return '<section id="music-library-profile" tabindex="-1" autofocus data-music-library-panel' +
+      (own ? ' data-own-music-library' : '') + '>' +
       '<header class="profile-library-header"><div class="profile-library-symbol" aria-hidden="true">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14v-3a9 9 0 0 1 18 0v3M3 13h2a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a1 1 0 0 1-1-1v-7Zm18 0h-2a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h1a1 1 0 0 0 1-1v-7Z"/></svg></div>' +
       '<h2>' + esc(title) + '</h2><p data-library-count>' + esc(subtitle) + '</p></header>' +
@@ -581,7 +582,6 @@ window.NoraProfileTrack = (() => {
 
   function ownLibrary(panel, result, visibility) {
     panel.classList.add('music-discovery');
-    panel.querySelector('.profile-library-header h2').textContent = NoraI18n.t("Музыка");
     const content = panel.querySelector('.profile-library-content');
     const t = NoraI18n.html;
     content.innerHTML = '<form class="music-search" data-music-search>' + icon('search') +
@@ -1061,10 +1061,10 @@ window.NoraProfileTrack = (() => {
 
   async function showLibrary(owner = '') {
     const path = owner ? 'people/' + encodeURIComponent(owner) + '/music-library' : 'music-library';
-    const title = owner ? NoraI18n.t("Треки") : NoraI18n.t("Мои треки");
+    const title = NoraI18n.t(owner ? "Треки" : "Музыка");
     const person = $('#person-profile');
     libraryReturn = person ? Number(person.dataset.personId) : null;
-    sheet(libraryScreen(title, NoraI18n.t("Загрузка…"), ("<div class=\"profile-library-empty\" role=\"status\">" + NoraI18n.html("Загрузка…") + "</div>")));
+    sheet(libraryScreen(title, NoraI18n.t("Загрузка…"), ("<div class=\"profile-library-empty\" role=\"status\">" + NoraI18n.html("Загрузка…") + "</div>"), !owner));
     const panel = $('#music-library-profile');
     panel.focus({preventScroll:true});
     $('#sheet').scrollTop = 0;
@@ -1985,5 +1985,5 @@ window.NoraProfileTrack = (() => {
     if (!document.hidden && active) { paint(active); void preloadNext(active); }
   });
   window.addEventListener('pagehide', () => { stop(); clearMusicCache(); });
-  return {html, libraryButton, back, closeNowPlaying, openNowPlaying, stepQueue, icon};
+  return {html, libraryButton, showLibrary, back, closeNowPlaying, openNowPlaying, stepQueue, icon};
 })();
