@@ -396,6 +396,9 @@ body:has(.nora-game-screen) .winter-rail { visibility: hidden; }
 [data-app-theme="winter"] #nav {
   border-top-color: #9cf4c976;
 }
+[data-app-theme="winter"] :is(#nav .nav-drop, .home-intro h1, .nora-logo) {
+  --red: #ff0750;
+}
 [data-app-theme="winter"] .winter-rail {
   background: linear-gradient(95deg, #173f2d, #153528 51%, #223b29);
   border: 1px solid #a3f8c941;
