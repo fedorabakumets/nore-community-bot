@@ -11,6 +11,7 @@ from aiogram.types import Message, User
 # Staff aliases exist so moderators can type them, but they are not listed in /commands.
 COMMAND_ALIASES: dict[str, tuple[str, ...]] = {
     "commands": ("команды", "справка"),
+    "rules": ("правила",),
     "help": ("помощь", "хелп"),
     "start": ("старт",),
     "apply": ("анкета", "заявка"),
@@ -135,6 +136,7 @@ _EXACT_TEXT_COMMANDS = {
     "stats",
     "question",
     "reputation",
+    "rules",
     "roulette",
     "shop",
     "start",
