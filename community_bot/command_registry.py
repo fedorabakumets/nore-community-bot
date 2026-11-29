@@ -10,6 +10,7 @@ _WORD = re.compile(r"^[\w][\w \-]{0,40}$", re.UNICODE)
 
 BUILTIN_TITLES: dict[str, tuple[str, str]] = {
     "commands": ("Команды", "Полный список команд."),
+    "rules": ("Правила", "Правила сообщества Норы, санкции и обжалование."),
     "cinema": ("В кино", "Добавить видео из группы Telegram в кинотеатр Норы."),
     "help": ("Помощь", "Короткая справка."),
     "start": ("Старт", "Приветствие в личке."),
@@ -116,6 +117,8 @@ def set_default_reply_ttl(seconds: float) -> None:
 def catalog_ttl(slug: str) -> float | None:
     if slug == "pogoda":
         return 60.0
+    if slug == "rules":
+        return 180.0
     return None
 
 
