@@ -807,6 +807,7 @@ async function openApp(result) {
   openPersonFromLink();
   void openWidgetNoticeFromLink();
   void openGameProfileFromLink();
+  if (!linked && !/^nora_(?:lobby|home_screen|notice_|person_|game_|card_|profile_)/.test(telegramStartParam()) && tab === 'home') void window.NoraAppTour?.start();
 }
 
 async function startApp() {
@@ -1276,4 +1277,197 @@ window.NoraPrefix = p => {
       event.stopImmediatePropagation();
     }
   }, true);
+})();
+
+
+// Account-wide guided tour. Keep it separate from the logo and DOT intros.
+window.NoraAppTour = (() => {
+  let dialog, style, index = 0, busy = false, starting = false, steps = [], key, origin, touch;
+  let observer, frame = 0, timer = 0;
+  const en = () => NoraI18n.language === 'en';
+  const tr = (ru, eng) => en() ? eng : ru;
+  const makeSteps = () => [
+    ['home','Главная','Home','Истории, быстрые переходы и всё самое важное. Внизу находится панель разделов.','Stories, shortcuts and highlights. The navigation bar is at the bottom.'],
+    ['shop','Магазин','Shop','Трать печеньки на предметы, питомцев и другие возможности.','Spend cookies on items, pets and other features.'],
+    ['community','Коммьюнити','Community','Здесь друзья, рейтинг, игры и случайный анонимный чат Инкогнито (18+).','Friends, rankings, games and random anonymous Incognito chat (18+).'],
+    ['games','Игры','Games','Открывай DOT, Дурака, Баррикаду и другие доступные игры.','Play DOT, Durak, Barricade and other available games.'],
+    ['events','События','Events','Следи за мероприятиями, конкурсами и записывайся на встречи.','Discover events, contests and sign up for meetups.'],
+    ['lk','Профиль','Profile','Здесь твои печеньки, репутация, лайки, настройки, питомец и музыка.','Your cookies, reputation, likes, settings, pet and music live here.']
+  ];
+  const visible = el => {
+    if (!el || !el.getClientRects().length) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight &&
+      r.right > 0 && r.left < innerWidth && getComputedStyle(el).visibility !== 'hidden';
+  };
+  function targetFor(route) {
+    const parent = route === 'games' ? 'community' : route;
+    const selectors = ['.desktop-link[data-tab="'+route+'"]', '#nav [data-tab="'+parent+'"]'];
+    if (route === 'games') selectors.unshift('#app [data-tab="games"]');
+    return selectors.flatMap(s => [...document.querySelectorAll(s)]).find(visible);
+  }
+  function position() {
+    if (!dialog?.open) return;
+    const route = steps[index][0], target = targetFor(route);
+    const spot = dialog.querySelector('.tour-spot'), panel = dialog.querySelector('.tour-panel');
+    const r = target?.getBoundingClientRect();
+    const left = r ? Math.max(4, r.left-5) : 0;
+    const top = r ? Math.max(4, r.top-5) : 0;
+    const width = r ? Math.min(innerWidth-left-4, r.right+5-left) : 0;
+    const height = r ? Math.min(innerHeight-top-4, r.bottom+5-top) : 0;
+    spot.style.opacity = r ? '1' : '0';
+    spot.style.pointerEvents = r ? 'auto' : 'none';
+    spot.disabled = !r;
+    spot.style.transform = 'translate3d('+left+'px,'+top+'px,0)';
+    spot.style.width = width+'px'; spot.style.height = height+'px';
+    dialog.classList.toggle('tour-no-spot', !r);
+    const nav = document.querySelector('#nav');
+    const bottom = visible(nav) ? Math.max(16, innerHeight-nav.getBoundingClientRect().top+14) : 24;
+    panel.style.bottom = Math.min(bottom, innerHeight*.24)+'px';
+    // If a desktop sidebar target overlaps the panel, keep the card to its right.
+    panel.classList.toggle('tour-desktop', !!r && left < 220 && innerWidth > 760 && !visible(nav));
+  }
+  function queuePosition() {
+    if (!dialog || frame) return;
+    frame = requestAnimationFrame(() => {frame = 0; position();});
+  }
+  function show(step) {
+    if (!dialog || busy) return;
+    index = Math.max(0, Math.min(steps.length-1, step));
+    const [route, ru, eng, desc, english] = steps[index];
+    const locked = profileTabLocked(route);
+    const panel = dialog.querySelector('.tour-panel');
+    const heading = dialog.querySelector('#nora-tour-title');
+    heading.textContent = tr(ru,eng);
+    dialog.querySelector('.tour-copy').textContent = tr(desc,english) +
+      (locked ? ' '+tr('Раздел откроется после заполнения профиля на 100%.','Complete your profile to unlock this section.') : '');
+    dialog.querySelector('.tour-hint').textContent = index === 0 ?
+      tr('Нажимай на иконки или листай экраны влево и вправо.','Tap icons or swipe left and right between screens.') :
+      tr('Листай, нажми подсвеченную иконку или «Далее».','Swipe, tap the highlighted icon or tap Next.');
+    dialog.querySelector('.tour-count').textContent = (index+1)+' / '+steps.length;
+    dialog.querySelector('.tour-progress').style.width = ((index+1)/steps.length*100)+'%';
+    dialog.querySelector('.tour-back').disabled = index === 0;
+    dialog.querySelector('.tour-next').textContent = index === steps.length-1 ? tr('В Нору','Explore Nora') : tr('Далее','Next');
+    if (panel.animate && !navReducedMotion.matches) panel.animate(
+      [{opacity:.65,transform:'translateY(7px)'},{opacity:1,transform:'translateY(0)'}],
+      {duration:280,easing:'cubic-bezier(.22,.72,.25,1)'});
+    try { tg?.HapticFeedback?.selectionChanged(); } catch {}
+    if (!locked && tab !== route) goToTab(route, undefined, false, {after:queuePosition});
+    queuePosition();
+    clearTimeout(timer); timer = setTimeout(queuePosition, 330);
+  }
+  async function remember(storageKey) {
+    try { localStorage.setItem(storageKey,'pending'); } catch {}
+    try {
+      await api('app-tour', {}, undefined, true);
+      try { localStorage.setItem(storageKey,'1'); } catch {}
+    } catch { /* Retry the acknowledgement on the next launch. */ }
+  }
+  function finish() {
+    if (!dialog || busy) return;
+    busy = true;
+    const old = dialog;
+    const storageKey = key;
+    dialog = null;
+    observer?.disconnect(); observer = null;
+    window.removeEventListener('resize',queuePosition);
+    window.visualViewport?.removeEventListener('resize',queuePosition);
+    window.removeEventListener('scroll',queuePosition,true);
+    cancelAnimationFrame(frame); frame = 0;
+    clearTimeout(timer);
+    old.close(); old.remove(); style?.remove(); style = null;
+    if (tab !== origin && !profileTabLocked(origin)) goToTab(origin);
+    busy = false;
+    void remember(storageKey);
+  }
+  function advance() {
+    if (index === steps.length-1) finish();
+    else show(index+1);
+  }
+  function mount() {
+    origin = tab; steps = makeSteps(); index = 0;
+    style = document.createElement('style');
+    style.textContent = [
+      '#nora-app-tour{position:fixed!important;inset:0!important;width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;margin:0!important;padding:0!important;border:0!important;border-radius:0!important;box-shadow:none!important;background:transparent!important;color:inherit;overflow:hidden!important;touch-action:none;overscroll-behavior:none}',
+      '#nora-app-tour::backdrop{background:transparent!important;backdrop-filter:none!important}',
+      '#nora-app-tour .tour-spot{position:absolute;left:0;top:0;pointer-events:none;border-radius:19px;border:1px solid rgba(255,255,255,.75);box-shadow:0 0 0 200vmax rgba(4,4,9,.67),0 0 25px rgba(255,255,255,.22);transition:transform .32s cubic-bezier(.22,.72,.25,1),width .32s,height .32s,opacity .2s}',
+      '#nora-app-tour.tour-no-spot{background:rgba(4,4,9,.67)!important}',
+      '#nora-app-tour .tour-panel{position:absolute;left:50%;translate:-50% 0;width:min(420px,calc(100% - 28px));max-height:calc(100% - 28px);overflow:auto;box-sizing:border-box;padding:20px;border-radius:28px;background:rgba(25,25,32,.91);color:#fff;border:1px solid rgba(255,255,255,.17);box-shadow:0 16px 60px rgba(0,0,0,.35);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);font:inherit}',
+      '#nora-app-tour .tour-panel.tour-desktop{left:max(50%,320px)}',
+      '#nora-app-tour .tour-top,#nora-app-tour .tour-actions{display:flex;align-items:center;justify-content:space-between;gap:10px}',
+      '#nora-app-tour .tour-brand{font-size:11px;letter-spacing:.18em;font-weight:800;color:#ff777c}',
+      '#nora-app-tour .tour-count,#nora-app-tour .tour-hint{font-size:12px;color:#b5b5c0}',
+      '#nora-app-tour .tour-track{height:3px;background:#ffffff24;border-radius:9px;margin:12px 0 17px;overflow:hidden}',
+      '#nora-app-tour .tour-progress{display:block;height:100%;background:#ff6b72;border-radius:9px;transition:width .3s}',
+      '#nora-app-tour h2{font-size:27px;letter-spacing:-.035em;line-height:1.1;margin:0 0 10px;color:#fff}',
+      '#nora-app-tour .tour-copy{font-size:15px;line-height:1.48;margin:0 0 12px;color:#f4f4f6}',
+      '#nora-app-tour .tour-hint{margin:0 0 17px;line-height:1.35}',
+      '#nora-app-tour button{min-height:44px;padding:9px 13px;border:0;border-radius:16px;background:#ffffff13;color:white;font:inherit;font-size:14px;cursor:pointer}',
+      '#nora-app-tour .tour-next{flex:1;background:#fff;color:#111;font-weight:700}',
+      '#nora-app-tour .tour-skip{background:transparent;color:#c1c1cb;padding:5px;min-height:32px;font-size:12px}',
+      '#nora-app-tour button:disabled{opacity:.3;cursor:default}',
+      '#nora-app-tour button.tour-spot{min-height:0;padding:0;background:transparent;border:1px solid #ffffffbf;border-radius:19px}',
+      '@media(max-height:450px){#nora-app-tour .tour-panel{padding:12px;max-height:76%;}#nora-app-tour h2{font-size:20px}#nora-app-tour .tour-hint{margin-bottom:5px}#nora-app-tour .tour-track{margin:5px 0}}',
+      '@media(prefers-reduced-motion:reduce){#nora-app-tour *{transition:none!important;animation:none!important}}'
+    ].join('\n');
+    document.head.append(style);
+    dialog = document.createElement('dialog');
+    dialog.id = 'nora-app-tour';
+    dialog.setAttribute('aria-labelledby','nora-tour-title');
+    dialog.setAttribute('aria-describedby','nora-tour-copy');
+    dialog.innerHTML = '<button type="button" class="tour-spot" tabindex="-1" aria-label="'+tr('Следующий экран','Next screen')+'"></button><section class="tour-panel">'+
+      '<div class="tour-top"><span class="tour-brand">NORA / GUIDE</span><span class="tour-count"></span><button type="button" class="tour-skip">'+tr('Пропустить','Skip')+'</button></div>'+
+      '<div class="tour-track" aria-hidden="true"><i class="tour-progress"></i></div><h2 id="nora-tour-title"></h2><p id="nora-tour-copy" class="tour-copy"></p><p class="tour-hint"></p>'+
+      '<div class="tour-actions"><button type="button" class="tour-back" aria-label="'+tr('Назад','Back')+'">←</button><button type="button" class="tour-next"></button></div></section>';
+    document.body.append(dialog);
+    dialog.querySelector('.tour-next').addEventListener('click',advance);
+    dialog.querySelector('.tour-spot').addEventListener('click',advance);
+    dialog.querySelector('.tour-back').addEventListener('click',()=>show(index-1));
+    dialog.querySelector('.tour-skip').addEventListener('click',finish);
+    dialog.addEventListener('cancel',event=>{event.preventDefault();finish();});
+    dialog.addEventListener('touchstart',event=>{
+      const p=event.touches[0]; touch=p ? [p.clientX,p.clientY] : null;
+    },{passive:true});
+    dialog.addEventListener('touchend',event=>{
+      const p=event.changedTouches[0], start=touch; touch=null;
+      if (!p || !start) return;
+      const dx=p.clientX-start[0],dy=p.clientY-start[1];
+      if (Math.abs(dx)>60 && Math.abs(dx)>Math.abs(dy)*1.4) {
+        if (event.cancelable) event.preventDefault();
+        if (dx<0) advance(); else show(index-1);
+      }
+    },{passive:false});
+    dialog.addEventListener('touchcancel',()=>{touch=null;});
+    dialog.showModal();
+    observer = new MutationObserver(queuePosition);
+    observer.observe(document.querySelector('#nav'),{childList:true,subtree:true,attributes:true,attributeFilter:['class']});
+    window.addEventListener('resize',queuePosition,{passive:true});
+    window.visualViewport?.addEventListener('resize',queuePosition,{passive:true});
+    window.addEventListener('scroll',queuePosition,{capture:true,passive:true});
+    show(0);
+    dialog.querySelector('.tour-next').focus({preventScroll:true});
+  }
+  async function start() {
+    if (starting || dialog || !data?.user?.user_id || demo) return;
+    starting = true;
+    key = 'nora.app-tour.v1.'+data.user.user_id;
+    const uid = data.user.user_id;
+    try {
+      let stored;
+      try { stored=localStorage.getItem(key); } catch {}
+      if (stored === 'pending') { await remember(key); return; }
+      if (stored === '1') return;
+      const status = await api('app-tour');
+      if (status.seen) return;
+      // Wait for the original opening animation; never cover city setup or a deep link.
+      for (let i=0;i<80 && document.body.classList.contains('intro-playing');i++) {
+        await new Promise(resolve=>setTimeout(resolve,100));
+      }
+      if (data?.user?.user_id !== uid || tab !== 'home' || document.hidden ||
+          document.querySelector('dialog[open]') || document.body.classList.contains('intro-playing')) return;
+      mount();
+    } catch { /* A tour failure must never block access to the app. */ }
+    finally { starting = false; }
+  }
+  return {start};
 })();
