@@ -19,7 +19,7 @@ window.NoraMusicWave = (() => {
       hue:key === 'dedzytwo' ? 351 : hash % 360, lobes:3 + hash % 4};
   };
 
-  function create(root, {icon, select, back, toggle, next}) {
+  function create(root, {icon, select, back, like, next}) {
     const {t, html} = NoraI18n;
     root.innerHTML = `
       <header class="music-wave-header">
@@ -28,11 +28,12 @@ window.NoraMusicWave = (() => {
       </header>
       <div class="music-wave-stage">
         <div class="music-wave-orbit" aria-hidden="true"></div>
-        <button type="button" class="music-wave-surface" data-wave-play data-wave-play-state="idle" aria-label="${html('Воспроизвести')}">
+        <button type="button" class="music-wave-surface" data-wave-like aria-label="${html('Поставить лайк треку')}" aria-pressed="false" disabled>
           <span class="music-wave-orb" aria-hidden="true">
             <span class="music-wave-fluid"></span>
             <span class="music-wave-ripple"></span>
-            ${icon('play', 'music-wave-start')}${icon('pause', 'music-wave-pause')}${icon('loading', 'music-loading')}
+            <span class="music-wave-outline"></span>
+            ${icon('heart', 'music-wave-heart')}${icon('loading', 'music-loading')}
           </span>
         </button>
       </div>
@@ -56,8 +57,8 @@ window.NoraMusicWave = (() => {
         </form>
       </div>`;
 
-    const play = root.querySelector('[data-wave-play]');
-    const orb = play.firstElementChild;
+    const likeButton = root.querySelector('[data-wave-like]');
+    const orb = likeButton.firstElementChild;
     const fluid = orb.firstElementChild;
     const ripple = orb.querySelector('.music-wave-ripple');
     const title = root.querySelector('[data-wave-title]');
@@ -260,10 +261,9 @@ window.NoraMusicWave = (() => {
       const localized = t(message);
       if (status.textContent !== localized) status.textContent = localized;
       if (!busy || cover) setCover(cover);
-      const playState = busy ? 'loading' : isPlaying ? 'playing' : 'idle';
-      play.dataset.wavePlayState = playState;
-      play.disabled = busy;
-      play.setAttribute('aria-label', t(busy ? 'Загружаем трек' : isPlaying ? 'Пауза' : 'Воспроизвести'));
+      likeButton.disabled = busy || !current || Boolean(current.savePending || current.saveStatusLoading);
+      likeButton.toggleAttribute('data-wave-loading', busy);
+      likeButton.setAttribute('aria-pressed', String(current?.saved === true));
       advance.disabled = loading || !canAdvance;
       syncMotion();
     }
@@ -272,8 +272,8 @@ window.NoraMusicWave = (() => {
       const button = event.target.closest('button');
       if (!button) return;
       if (button.hasAttribute('data-wave-back')) { back(); return; }
-      if (button === play) {
-        if (!play.disabled) { touchWave(event); toggle(); }
+      if (button === likeButton) {
+        if (!likeButton.disabled) { touchWave(event); like(); }
         return;
       }
       if (button.hasAttribute('data-wave-next')) { next(); return; }

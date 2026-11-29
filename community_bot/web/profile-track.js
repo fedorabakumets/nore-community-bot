@@ -889,10 +889,13 @@ window.NoraProfileTrack = (() => {
     panel.paintWave = () => {
       if (mode !== 'wave' || !waveView) return;
       const current = active?.station?.key === waveStation.key ? active : null;
+      const loading = waveLoading || Boolean(queueLoading && queue[queueIndex]?.station?.key === waveStation.key);
       waveView.sync(current, {
-        loading:waveLoading || Boolean(queueLoading && queue[queueIndex]?.station?.key === waveStation.key),
+        loading,
         canAdvance:Boolean(current && canStep(1)), cover:coverUrl(current?.track), message:waveMessage
       });
+      if (current && !loading && !current.loading && !document.hidden && current.saved == null &&
+          !current.saveStatusRequest) void loadNowSaved(current, {quiet:true});
       if (current && !current.audio.paused && !document.hidden) void prepareMusicEnvelope(current);
     };
 
@@ -900,8 +903,9 @@ window.NoraProfileTrack = (() => {
       const entering = !waveView;
       waveView ||= NoraMusicWave.create(waveRoot, {
         icon, select:chooseWave, back:() => setMode('home'), next:() => void stepQueue(1),
-        toggle:() => active?.station?.key === waveStation.key && !active.audio.ended
-          ? void toggleActive(active) : chooseWave(waveStation, true)
+        like:() => {
+          if (active?.station?.key === waveStation.key) void addNowTrack('like', {feedback:false});
+        }
       });
       waveRoot.querySelector('h2').focus({preventScroll:true});
       if (entering) waveView.setArtists(waveArtists);
@@ -1555,6 +1559,7 @@ window.NoraProfileTrack = (() => {
   }
 
   function paintNowSaved(state) {
+    visibleLibrary?.paintWave?.();
     const panel = $('#nora-now-playing');
     if (!panel || panel.dataset.trackSrc !== state.src) return;
     const button = panel.querySelector('[data-now-save]');
@@ -1569,32 +1574,34 @@ window.NoraProfileTrack = (() => {
     profile.setAttribute('aria-label', state.inProfile ? NoraI18n.t("Трек уже в профиле") : NoraI18n.t("Добавить трек в профиль"));
   }
 
-  async function loadNowSaved(state) {
-    if (state.saveStatusLoading || state.saved != null) return;
+  async function loadNowSaved(state, {quiet = false} = {}) {
+    if (state.saveStatusLoading || (state.saved != null && state.inProfile != null)) return;
     state.saveStatusLoading = true;
     const request = state.saveStatusRequest = (state.saveStatusRequest || 0) + 1;
+    paintNowSaved(state);
     try {
       const result = await api('music-library/current?' + new URLSearchParams(trackReference(state)));
       if (active !== state || state.savePending || request !== state.saveStatusRequest) return;
       state.saved = result.saved === true;
       state.inProfile = result.in_profile === true;
-      paintNowSaved(state);
     } catch (error) {
-      if (active === state && !state.savePending && request === state.saveStatusRequest) {
+      if (!quiet && active === state && !state.savePending && request === state.saveStatusRequest) {
         toast(error.message);
-        paintNowSaved(state);
       }
     } finally {
       state.saveStatusLoading = false;
+      if (active === state) paintNowSaved(state);
       if (active === state && !state.savePending && state.saved == null &&
           request !== state.saveStatusRequest && $('#nora-now-playing')) void loadNowSaved(state);
     }
   }
 
-  async function addNowTrack(action = 'like') {
+  async function addNowTrack(action = 'like', {feedback = true} = {}) {
     const state = active;
-    if (!state || state.savePending || state.saved == null || state.inProfile == null ||
-        (action === 'profile' && state.inProfile)) return;
+    if (!state || state.savePending || state.saveStatusLoading) return;
+    if (state.saved == null || (action === 'profile' && state.inProfile == null)) await loadNowSaved(state);
+    if (active !== state || state.savePending || state.saved == null ||
+        (action === 'profile' && state.inProfile !== false)) return;
     state.savePending = true;
     state.saveStatusRequest = (state.saveStatusRequest || 0) + 1;
     paintNowSaved(state);
@@ -1610,7 +1617,7 @@ window.NoraProfileTrack = (() => {
         if (item.dataset.trackId === result.id) paintSaved(item, result.saved);
       }
       if (action === 'like') {
-        const panel = playerReturn?.panel;
+        const panel = $('#music-library-profile[data-own-music-library]') || playerReturn?.panel;
         const list = panel?.querySelector('.profile-library-content > .profile-library-list');
         if (panel?.classList.contains('music-discovery') && list) {
           const row = list.querySelector('[data-track-src][data-track-id="' + result.id + '"]');
@@ -1635,8 +1642,10 @@ window.NoraProfileTrack = (() => {
           data.profile_track.saved = result.saved;
         }
       }
-      toast(action === 'profile' ? NoraI18n.t("Трек добавлен в профиль") : result.saved ? NoraI18n.t("Добавлено в Мои треки") : NoraI18n.t("Убрано из лайков"));
-      window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success');
+      if (feedback) {
+        toast(action === 'profile' ? NoraI18n.t("Трек добавлен в профиль") : result.saved ? NoraI18n.t("Добавлено в Мои треки") : NoraI18n.t("Убрано из лайков"));
+        window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success');
+      }
     } catch (error) {
       toast(error.message);
     } finally {
