@@ -1,0 +1,158 @@
+{
+  "rich_message": {
+    "blocks": [
+      {
+        "type": "heading",
+        "size": 1,
+        "text": "Нора в твоих цветах"
+      },
+      {
+        "type": "photo",
+        "photo": {
+          "type": "photo",
+          "media": "attach://cover_png"
+        }
+      },
+      {
+        "type": "paragraph",
+        "text": "В Норе появилась персонализация! Теперь можно выбрать оформление всего приложения и своей карточки профиля. Восемь цветов: от классического чёрного и белого до нежных пастельных оттенков."
+      },
+      {
+        "type": "heading",
+        "size": 3,
+        "text": "Розовое оформление"
+      },
+      {
+        "type": "collage",
+        "blocks": [
+          {
+            "type": "photo",
+            "photo": {
+              "type": "photo",
+              "media": "attach://pink_profile_jpeg"
+            }
+          },
+          {
+            "type": "photo",
+            "photo": {
+              "type": "photo",
+              "media": "attach://pink_home_jpeg"
+            }
+          }
+        ]
+      },
+      {
+        "type": "heading",
+        "size": 3,
+        "text": "Фиолетовое оформление"
+      },
+      {
+        "type": "collage",
+        "blocks": [
+          {
+            "type": "photo",
+            "photo": {
+              "type": "photo",
+              "media": "attach://purple_profile_jpeg"
+            }
+          },
+          {
+            "type": "photo",
+            "photo": {
+              "type": "photo",
+              "media": "attach://purple_home_jpeg"
+            }
+          }
+        ]
+      },
+      {
+        "type": "heading",
+        "size": 3,
+        "text": "Мятное оформление"
+      },
+      {
+        "type": "collage",
+        "blocks": [
+          {
+            "type": "photo",
+            "photo": {
+              "type": "photo",
+              "media": "attach://mint_profile_jpeg"
+            }
+          },
+          {
+            "type": "photo",
+            "photo": {
+              "type": "photo",
+              "media": "attach://mint_home_jpeg"
+            }
+          }
+        ]
+      },
+      {
+        "type": "heading",
+        "size": 3,
+        "text": "Нежно-голубое оформление"
+      },
+      {
+        "type": "collage",
+        "blocks": [
+          {
+            "type": "photo",
+            "photo": {
+              "type": "photo",
+              "media": "attach://blue_profile_jpeg"
+            }
+          },
+          {
+            "type": "photo",
+            "photo": {
+              "type": "photo",
+              "media": "attach://blue_home_jpeg"
+            }
+          }
+        ]
+      },
+      {
+        "type": "heading",
+        "size": 2,
+        "text": "Как изменить оформление?"
+      },
+      {
+        "type": "paragraph",
+        "text": "Открой свой профиль, нажми на шестерёнку рядом с именем и выбери понравившийся цвет в разделе «Цвет оформления». Изменения применяются сразу."
+      },
+      {
+        "type": "buttons",
+        "buttons": [
+          {
+            "text": "Открыть Нору",
+            "url": "https://t.me/nora_community_bot?startapp",
+            "style": "primary"
+          }
+        ]
+      },
+      {
+        "type": "buttons",
+        "buttons": [
+          {
+            "text": "📲 Добавить Нору на экран",
+            "url": "https://t.me/nora_community_bot?startapp=nora_home_screen",
+            "style": "primary"
+          }
+        ]
+      }
+    ],
+    "skip_entity_detection": true
+  },
+  "reply_markup": {
+    "inline_keyboard": [
+      [
+        {
+          "text": "НОРА",
+          "url": "https://t.me/nora_community_bot?startapp"
+        }
+      ]
+    ]
+  }
+}

@@ -26,6 +26,7 @@ def group(username="noranoranoranoranora", chat_id=-100123):
 
 
 async def test_publish_once_and_edit(monkeypatch):
+    monkeypatch.setattr(updates_feed, "POSTS", (updates_feed.POSTS[0],))
     monkeypatch.setenv("UPDATES_CHAT_ID", "@noranoranoranoranora")
     monkeypatch.setattr(updates_feed, "is_production", lambda: True)
     db = FakeDB()
@@ -80,6 +81,7 @@ async def test_feed_ignored_without_leaving_other_groups(monkeypatch):
 
 
 async def test_uncertain_delivery_does_not_duplicate(monkeypatch):
+    monkeypatch.setattr(updates_feed, "POSTS", (updates_feed.POSTS[0],))
     monkeypatch.setenv("UPDATES_CHAT_ID", "@noranoranoranoranora")
     monkeypatch.setattr(updates_feed, "is_production", lambda: True)
     db = FakeDB()
@@ -93,6 +95,7 @@ async def test_uncertain_delivery_does_not_duplicate(monkeypatch):
 
 
 async def test_channel_publish_and_membership(monkeypatch):
+    monkeypatch.setattr(updates_feed, "POSTS", (updates_feed.POSTS[0],))
     monkeypatch.setenv("UPDATES_CHAT_ID", "@noranoranoranoranora")
     monkeypatch.setattr(updates_feed, "is_production", lambda: True)
     chat = group()
