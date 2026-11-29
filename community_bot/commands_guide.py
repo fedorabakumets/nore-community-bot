@@ -56,6 +56,9 @@ async def send_commands_card(message: Message, bot: Bot, *, requester_id: int | 
     app = await nora_link_block(bot, "commands_guide", set(), "")
     rich_message = InputRichMessage(blocks=[
         InputRichBlockPhoto(photo=InputMediaPhoto(media=FSInputFile(COMMANDS_ART))),
+        InputRichBlockDetails(summary="📜 Правила сообщества", blocks=[
+            InputRichBlockParagraph(text="«Нора правила» — права участников, правила общения, санкции и порядок обжалования."),
+        ]),
         InputRichBlockDetails(summary="❤️ Лайки и репутация", blocks=[
             InputRichBlockParagraph(
                 text="Нажми ❤️ в профиле или ответь «Лайк», «Лайк лайк», «Нора, лайк», «Поцеловать», "
