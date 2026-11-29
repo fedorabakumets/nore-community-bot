@@ -112,12 +112,40 @@ window.NoraInteractive = (() => {
     rocket: `<g transform="rotate(35 52 48)"><path d="M43 51c-10 3-13 11-12 20l12-6m18-14c10 3 13 11 12 20l-12-6" fill="#414147" stroke="currentColor"/><path d="M52 12c-12 9-17 24-13 45l4 9h18l4-9c4-21-1-36-13-45Z" fill="#4b4b51" stroke="currentColor"/><circle cx="52" cy="36" r="7" fill="#202024" stroke="currentColor"/><path d="M43 58h18" stroke="#c0c0c6"/><path d="M47 71c-2 5 0 10 5 15 5-5 7-10 5-15Z" fill="var(--game-accent)" stroke="none"/></g>`
   };
 
+  // Decorative activity counter; deliberately independent of real matchmaking and metrics.
+  const activityRanges = { durak:[1,4], barricade:[1,3], poker:[1,4], dot:[2,7], rocket:[1,4], incognito:[2,6] };
+  function activityCount(key, now = Date.now()) {
+    if (key === "games") return Object.keys(activityRanges).filter(k => k !== "incognito").reduce((sum,k) => sum + activityCount(k,now),0);
+    const range = activityRanges[key];
+    if (!range) return 0;
+    let hash = Math.floor(now / 90000) | 0;
+    for (const c of key) hash = Math.imul(hash ^ c.charCodeAt(0), 0x45d9f3b);
+    hash = Math.imul(hash ^ (hash >>> 16), 0x45d9f3b);
+    return range[0] + ((hash >>> 0) % (range[1] - range[0] + 1));
+  }
+  function activityLabel(key) {
+    return "● " + activityCount(key) + (NoraI18n.language === "en" ? " online" : " онлайн");
+  }
+  function activityBadge(key) {
+    if (!(key in activityRanges) && key !== "games") return "";
+    return `<small data-nora-decorative-activity="${key}" style="display:block;color:#39c77c;font-size:10px;font-weight:500;line-height:1.2;letter-spacing:0;white-space:nowrap;margin-top:3px;font-variant-numeric:tabular-nums;text-shadow:none">${activityLabel(key)}</small>`;
+  }
+  function refreshActivityBadges() {
+    if (document.hidden) return;
+    document.querySelectorAll("[data-nora-decorative-activity]").forEach(el => {
+      const next = activityLabel(el.dataset.noraDecorativeActivity);
+      if (el.textContent !== next) el.textContent = next;
+    });
+  }
+  setInterval(refreshActivityBadges, 30000);
+  document.addEventListener("visibilitychange", refreshActivityBadges);
+
   function gameShortcut(game, action = "data-tab") {
     const glyph = gameGlyphs[game];
     const soon = game === "dice";
     return `<button type="button" class="game-shortcut game-${game}${glyph ? " game-shortcut-mono" : ""}" ${action}="${game}">
       ${glyph ? `<span class="game-shortcut-art" aria-hidden="true"><svg viewBox="0 0 104 96" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" focusable="false">${glyph}</svg>${soon ? '<span class="game-soon">SOON</span>' : ""}</span>` : ""}
-      <span class="game-shortcut-name">${games[game]}</span>
+      <span class="game-shortcut-name">${games[game]}${action === "data-tab" && !soon ? activityBadge(game) : ""}</span>
     </button>`;
   }
 
@@ -1074,6 +1102,7 @@ window.NoraInteractive = (() => {
     live: (view) => liveViews.has(view),
     friendsCount: () => state.friends?.counts?.incoming || 0,
     gameShortcuts,
+    activityBadge,
     loadDesktopFriends() {
       if (!fetching.friends && performance.now() - (loadedAt.friends ?? -Infinity) >= 30000) load("friends");
     },
