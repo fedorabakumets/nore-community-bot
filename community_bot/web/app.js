@@ -807,7 +807,7 @@ async function openApp(result) {
   openPersonFromLink();
   void openWidgetNoticeFromLink();
   void openGameProfileFromLink();
-  if (!linked && !telegramStartParam() && tab === 'home') void window.NoraAppTour?.start();
+  if (!linked && !/^nora_(?:lobby|home_screen|notice_|person_|game_)/.test(telegramStartParam()) && tab === 'home') void window.NoraAppTour?.start();
 }
 
 async function startApp() {
@@ -1316,6 +1316,8 @@ window.NoraAppTour = (() => {
     const width = r ? Math.min(innerWidth-left-4, r.right+5-left) : 0;
     const height = r ? Math.min(innerHeight-top-4, r.bottom+5-top) : 0;
     spot.style.opacity = r ? '1' : '0';
+    spot.style.pointerEvents = r ? 'auto' : 'none';
+    spot.disabled = !r;
     spot.style.transform = 'translate3d('+left+'px,'+top+'px,0)';
     spot.style.width = width+'px'; spot.style.height = height+'px';
     dialog.classList.toggle('tour-no-spot', !r);
@@ -1341,7 +1343,7 @@ window.NoraAppTour = (() => {
       (locked ? ' '+tr('Раздел откроется после заполнения профиля на 100%.','Complete your profile to unlock this section.') : '');
     dialog.querySelector('.tour-hint').textContent = index === 0 ?
       tr('Нажимай на иконки или листай экраны влево и вправо.','Tap icons or swipe left and right between screens.') :
-      tr('Листай или нажми «Далее».','Swipe or tap Next.');
+      tr('Листай, нажми подсвеченную иконку или «Далее».','Swipe, tap the highlighted icon or tap Next.');
     dialog.querySelector('.tour-count').textContent = (index+1)+' / '+steps.length;
     dialog.querySelector('.tour-progress').style.width = ((index+1)/steps.length*100)+'%';
     dialog.querySelector('.tour-back').disabled = index === 0;
@@ -1404,6 +1406,7 @@ window.NoraAppTour = (() => {
       '#nora-app-tour .tour-next{flex:1;background:#fff;color:#111;font-weight:700}',
       '#nora-app-tour .tour-skip{background:transparent;color:#c1c1cb;padding:5px;min-height:32px;font-size:12px}',
       '#nora-app-tour button:disabled{opacity:.3;cursor:default}',
+      '#nora-app-tour button.tour-spot{min-height:0;padding:0;background:transparent;border:1px solid #ffffffbf;border-radius:19px}',
       '@media(max-height:450px){#nora-app-tour .tour-panel{padding:12px;max-height:76%;}#nora-app-tour h2{font-size:20px}#nora-app-tour .tour-hint{margin-bottom:5px}#nora-app-tour .tour-track{margin:5px 0}}',
       '@media(prefers-reduced-motion:reduce){#nora-app-tour *{transition:none!important;animation:none!important}}'
     ].join('\n');
@@ -1412,12 +1415,13 @@ window.NoraAppTour = (() => {
     dialog.id = 'nora-app-tour';
     dialog.setAttribute('aria-labelledby','nora-tour-title');
     dialog.setAttribute('aria-describedby','nora-tour-copy');
-    dialog.innerHTML = '<div class="tour-spot" aria-hidden="true"></div><section class="tour-panel">'+
+    dialog.innerHTML = '<button type="button" class="tour-spot" tabindex="-1" aria-label="'+tr('Следующий экран','Next screen')+'"></button><section class="tour-panel">'+
       '<div class="tour-top"><span class="tour-brand">NORA / GUIDE</span><span class="tour-count"></span><button type="button" class="tour-skip">'+tr('Пропустить','Skip')+'</button></div>'+
       '<div class="tour-track" aria-hidden="true"><i class="tour-progress"></i></div><h2 id="nora-tour-title"></h2><p id="nora-tour-copy" class="tour-copy"></p><p class="tour-hint"></p>'+
       '<div class="tour-actions"><button type="button" class="tour-back" aria-label="'+tr('Назад','Back')+'">←</button><button type="button" class="tour-next"></button></div></section>';
     document.body.append(dialog);
     dialog.querySelector('.tour-next').addEventListener('click',advance);
+    dialog.querySelector('.tour-spot').addEventListener('click',advance);
     dialog.querySelector('.tour-back').addEventListener('click',()=>show(index-1));
     dialog.querySelector('.tour-skip').addEventListener('click',finish);
     dialog.addEventListener('cancel',event=>{event.preventDefault();finish();});
@@ -1452,6 +1456,7 @@ window.NoraAppTour = (() => {
       let stored;
       try { stored=localStorage.getItem(key); } catch {}
       if (stored === 'pending') { await remember(key); return; }
+      if (stored === '1') return;
       const status = await api('app-tour');
       if (status.seen) return;
       // Wait for the original opening animation; never cover city setup or a deep link.
