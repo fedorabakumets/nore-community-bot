@@ -1,18 +1,20 @@
-"""Staff-only read-only mirror of the NORA Telegram community chat."""
+"""Mirror of the NORA Telegram community chat with staff-only write access."""
 from __future__ import annotations
 
 import asyncio
-import logging
 import json
-from io import BytesIO
-from pathlib import PurePosixPath
+import logging
+import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from io import BytesIO
+from pathlib import PurePosixPath
 from typing import Any
 
 from aiogram import BaseMiddleware
-from aiogram.exceptions import TelegramAPIError
 from aiogram.client.session.middlewares.base import BaseRequestMiddleware
+from aiogram.enums import ChatMemberStatus
+from aiogram.exceptions import TelegramAPIError
 from aiogram.types import Message, TelegramObject, Update
 from aiohttp import web
 
@@ -61,6 +63,78 @@ CREATE INDEX IF NOT EXISTS idx_staff_chat_reactions_message
 async def staff_allowed(db, settings, uid: int) -> bool:
     """Check authoritative server-side roles, not a browser-provided flag."""
     return await effective_role(db, settings, uid) in {"owner", "admin", "moderator"}
+
+
+async def chat_membership(app, uid: int) -> str:
+    """Resolve membership from Telegram. An unavailable check never grants access."""
+    bot, chat_id = app.get("bot"), app["settings"].community_chat_id
+    if not bot or not chat_id:
+        return "unavailable"
+    try:
+        member = await asyncio.wait_for(bot.get_chat_member(chat_id, uid), timeout=5)
+    except (TelegramAPIError, TimeoutError):
+        return "unavailable"
+    if member.status in {ChatMemberStatus.CREATOR, ChatMemberStatus.ADMINISTRATOR, ChatMemberStatus.MEMBER} or (
+        member.status == ChatMemberStatus.RESTRICTED and member.is_member
+    ):
+        return "member"
+    if member.status == ChatMemberStatus.KICKED:
+        return "banned"
+    return "outside"
+
+
+@web.middleware
+async def protect_chat(request, handler):
+    base = "/api/community/chat"
+    if handler is not open_chat and (request.path == base or request.path.startswith(base + "/")):
+        membership = await chat_membership(request.app, request["actor"]["id"])
+        if membership != "member":
+            return web.json_response(
+                {"error": "Не удалось проверить членство в чате" if membership == "unavailable"
+                 else "Сообщения доступны только участникам Чата Норы"},
+                status=503 if membership == "unavailable" else 403,
+            )
+    return await handler(request)
+
+
+class ChatJoinLink:
+    """Reuse one short-lived approval-only link across requests in this process."""
+
+    def __init__(self):
+        self.lock = asyncio.Lock()
+        self.url = ""
+        self.expires = 0
+
+    async def get(self, bot, chat_id: int) -> str:
+        async with self.lock:
+            if time.time() + 60 >= self.expires:
+                expires = int(time.time()) + 86400
+                invite = await asyncio.wait_for(bot.create_chat_invite_link(
+                    chat_id, name="NORA Mini App", creates_join_request=True, expire_date=expires,
+                ), timeout=5)
+                if not invite.creates_join_request:
+                    return ""
+                self.url, self.expires = invite.invite_link, expires
+            return self.url
+
+
+async def open_chat(request: web.Request) -> web.Response:
+    db, settings, bot = request.app["db"], request.app["settings"], request.app.get("bot")
+    uid = request["actor"]["id"]
+    membership = await chat_membership(request.app, uid)
+    if membership == "member":
+        return web.json_response({"mode": "staff" if await staff_allowed(db, settings, uid) else "read"})
+    if membership == "banned":
+        return web.json_response({"error": "Доступ к Чату Норы ограничен"}, status=403)
+    if membership == "unavailable":
+        return web.json_response({"error": "Не удалось проверить членство в чате"}, status=503)
+    try:
+        url = await request.app["staff_chat_join_link"].get(bot, settings.community_chat_id)
+    except (TelegramAPIError, TimeoutError):
+        url = ""
+    if not url:
+        return web.json_response({"error": "Заявки в Чат Норы временно недоступны"}, status=503)
+    return web.json_response({"mode": "join", "url": url})
 
 
 def message_media(message: Message) -> tuple[str, str]:
@@ -321,10 +395,6 @@ def _message_link(chat_id: int, message_id: int | None) -> str:
 
 async def feed(request: web.Request) -> web.Response:
     db, settings = request.app["db"], request.app["settings"]
-    if not await staff_allowed(db, settings, request["actor"]["id"]):
-        return web.json_response(
-            {"error": "Тестовый чат доступен только команде Норы"}, status=403,
-        )
     chat_id = int(settings.community_chat_id or 0)
     if not chat_id:
         return web.json_response({"items": [], "enabled": False})
@@ -404,10 +474,6 @@ class BoundedMediaBuffer(BytesIO):
 async def media(request: web.Request) -> web.Response:
     """Authenticated proxy by stored message ID. Never expose Bot API tokens or file IDs."""
     db, settings = request.app["db"], request.app["settings"]
-    if not await staff_allowed(db, settings, request["actor"]["id"]):
-        return web.json_response(
-            {"error": "Просмотр доступен только команде Норы"}, status=403,
-        )
     message_id = int(request.match_info["message_id"])
     chat_id = int(settings.community_chat_id or 0)
     row = await db.fetchone(

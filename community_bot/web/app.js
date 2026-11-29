@@ -584,7 +584,6 @@ function bookEvent(button) {
 }
 function goToTab(next, prepare, refreshAfter = false, {swiped = false, after} = {}) {
   if (next === 'dice' && data?.beta_games_available !== true) {toast('SOON');return;}
-  if(next==='staffchat'&&!data?.staff_chat_available){toast(NoraI18n.t("Чат пока доступен только команде Норы"));return;}
   if (profileTabLocked(next)) {
     toast(NoraI18n.t("Заполни профиль на 100%, чтобы открыть этот раздел"));
     return;

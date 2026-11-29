@@ -1,6 +1,16 @@
 'use strict';
 // English UI and trusted server copy. Keys are the original Russian strings.
 window.NoraEnglish = Object.freeze({
+  "Анонимный чат": "Anonymous chat",
+  "Только чтение": "Read only",
+  "Нужна заявка": "Join request required",
+  "Отправь заявку в Telegram. Сообщения откроются после одобрения.": "Request to join in Telegram. Messages will appear once you are approved.",
+  "Подать заявку в Telegram": "Request to join in Telegram",
+  "Я уже в чате": "I've joined",
+  "Доступ к Чату Норы ограничен": "Nora chat access is restricted",
+  "Не удалось проверить членство в чате": "Could not verify chat membership",
+  "Сообщения доступны только участникам Чата Норы": "Messages are available to Nora chat members",
+  "Заявки в Чат Норы временно недоступны": "Nora chat join requests are temporarily unavailable",
   "Вход — 5 🍪. Друг получит приглашение сразу.": "Entry is 5 🍪. Your friend gets an invitation right away.",
   "Это закрытый стол для двоих": "This is a private table for two",
   "Отметь, что смогут видеть другие участники.": "Choose what other members can see.",

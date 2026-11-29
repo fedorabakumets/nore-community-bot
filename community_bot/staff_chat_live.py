@@ -1,4 +1,4 @@
-"""Authenticated low-latency WebSocket transport for the staff community mirror.
+"""Authenticated WebSocket transport for members of the community chat.
 
 The first WebSocket frame carries signed Telegram initData over TLS; no secrets
 are put in the URL or exposed to other clients. The HTTP history remains the
@@ -17,7 +17,7 @@ from aiohttp import WSMsgType, web
 
 from community_bot.access import private_allowed
 from community_bot.miniapp import validate_init_data
-from community_bot.staff_chat import staff_allowed
+from community_bot.staff_chat import chat_membership, staff_allowed
 
 logger = logging.getLogger(__name__)
 MAX_CLIENTS = 48
@@ -144,12 +144,12 @@ async def _authorized(request: web.Request, raw: Any) -> dict | None:
         return None
     db, settings, uid = request.app["db"], request.app["settings"], signed_user["id"]
     ban = await db.ban_reset_state(uid)
-    if not await private_allowed(db, settings, uid, ban=ban):
+    if ban and not await private_allowed(db, settings, uid, ban=ban):
         return None
     registered = await db.get_user(uid)
     if not registered or not str(registered.get("city") or "").strip():
         return None
-    if not await staff_allowed(db, settings, uid):
+    if await chat_membership(request.app, uid) != "member":
         return None
     return signed_user
 
@@ -205,7 +205,7 @@ async def connect(request: web.Request) -> web.StreamResponse:
             try:
                 msg = await socket.receive(timeout=ROLE_CHECK_INTERVAL)
             except asyncio.TimeoutError:
-                # Even idle clients lose access after role/ban changes.
+                # Recheck Telegram membership even if the connection is idle.
                 actor = await _authorized(request, login["init_data"])
                 if actor is None:
                     await socket.send_json({"type": "error", "reason": "access"})
@@ -233,7 +233,9 @@ async def connect(request: web.Request) -> web.StreamResponse:
                 if now-last_ping >= 5:
                     last_ping=now
                     hub._queue(client, {"type": "pong"})
-            elif payload.get("type") == "typing":
+            elif payload.get("type") == "typing" and await staff_allowed(
+                request.app["db"], request.app["settings"], client.uid,
+            ):
                 hub.typing(client)
     finally:
         if gate_held:

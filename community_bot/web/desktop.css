@@ -1,6 +1,6 @@
 #desktop-sidebar, #desktop-header, #desktop-context, .desktop-home-games { display: none; }
 .desktop-page-title { display: none; }
-.community-launches, .wallet-overview, .wallet-content, .notice-channels { display: contents; }
+.wallet-overview, .wallet-content, .notice-channels { display: contents; }
 
 body.nora-desktop:not(.intro-playing) {
   --desktop-nav: 172px;
@@ -564,17 +564,6 @@ body.nora-desktop #app[data-screen="home"] :is(.desktop-world-entry,.home-commun
 body.nora-desktop #app[data-screen="home"] .desktop-home-games { margin-block: 20px; }
 body.nora-desktop #app[data-screen="home"] .home-section-heading { gap: 10px; }
 body.nora-desktop #app[data-screen="home"] .home-news-article { text-align: start; }
-body.nora-desktop #app[data-screen="community"] .community-launches {
-  display: grid;
-  gap: 8px;
-  margin-bottom: 16px;
-}
-body.nora-desktop #app[data-screen="community"] .community-launches .community-tiles { margin: 0; }
-body.nora-desktop #app[data-screen="community"] .community-chat-launch {
-  margin: 0;
-  border: 1px solid var(--desktop-rim);
-  background-color: var(--desktop-glass);
-}
 body.nora-desktop #app[data-screen="community"] :is(.community-leaders,.community-actions > .community-friends) { margin: 0; }
 body.nora-desktop #app[data-screen="community"] .community-music { padding: clamp(14px, 2.6cqw, 26px); }
 body.nora-desktop #app[data-screen="community"] .community-music-art { min-width: 0; }
@@ -671,11 +660,8 @@ body.nora-desktop #app[data-screen="commands"] .commands-guide > .play-back { ju
 body.nora-desktop #app[data-screen="commands"] .commands-guide code { overflow-wrap: anywhere; }
 
 @container desktop-pages (min-width: 650px) {
-  body.nora-desktop #app[data-screen="community"] .community-launches { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  body.nora-desktop #app[data-screen="community"] .community-tiles { grid-column: 1 / -1; }
-  body.nora-desktop #app[data-screen="community"] .community-launches > .community-chat-launch:last-child:nth-child(2) {
-    grid-column: 1 / -1;
-  }
+  body.nora-desktop #app[data-screen="community"] .community-launches {grid-template-columns:repeat(5,minmax(0,1fr))}
+  body.nora-desktop #app[data-screen="community"] .community-launches > button {grid-column:auto}
   body.nora-desktop #app[data-screen="community"] .community-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; align-items: start; }
   body.nora-desktop #app[data-screen="community"] .community-actions .community-table { margin: 0; }
   body.nora-desktop #app[data-screen="community"] .community-music { display: flow-root; }

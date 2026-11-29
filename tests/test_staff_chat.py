@@ -1,19 +1,19 @@
-"""Regression tests for the staff-only experimental community mirror."""
+"""Regression tests for the community chat mirror."""
 import asyncio
 import json
-from unittest.mock import AsyncMock
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
+from aiogram.enums import ChatMemberStatus
 from aiogram.types import Chat, Message, PhotoSize, User
 
 from community_bot.database import Database
-from community_bot.staff_chat import StaffChatOutgoingMiddleware, capture, feed, hide, media, staff_allowed
-from community_bot.staff_chat_send import MAX_UPLOAD, send_attachment, send_text
-from community_bot.staff_chat import discard
+from community_bot.staff_chat import StaffChatOutgoingMiddleware, capture, discard, feed, hide, media, staff_allowed
 from community_bot.staff_chat_live import StaffChatHub, connect
 from community_bot.staff_chat_reactions import ALLOWED_EMOJIS, reactions_for, set_reaction
+from community_bot.staff_chat_send import send_attachment, send_text
 
 GROUP = -100123456789
 
@@ -56,10 +56,6 @@ async def test_staff_chat_access_and_mirroring(tmp_path):
     class Request(dict):
         app = {"db": db, "settings": settings}
         query = {}
-
-    denied = await feed(Request(actor={"id": 8}))
-    assert denied.status == 403
-    assert "items" not in json.loads(denied.text)
 
     allowed = await feed(Request(actor={"id": 20}))
     assert allowed.status == 200
@@ -112,7 +108,7 @@ async def test_staff_chat_photo_media_is_private_and_bounded(tmp_path):
     )
     await capture(db, settings, photo)
     telegram_file = SimpleNamespace(file_path="photos/file_1.jpg", file_size=3)
-    async def download(_path, *, destination, timeout):
+    async def download(_path, *, destination, **_options):
         destination.write(b"abc")
     bot = SimpleNamespace(
         get_file=AsyncMock(return_value=telegram_file),
@@ -126,10 +122,6 @@ async def test_staff_chat_photo_media_is_private_and_bounded(tmp_path):
         }
         match_info = {"message_id": "61"}
         query = {}
-
-    denied = await media(Request(actor={"id": 8}))
-    assert denied.status == 403
-    assert bot.get_file.await_count == 0
 
     allowed = await media(Request(actor={"id": 20}))
     assert allowed.status == 200
@@ -235,11 +227,6 @@ async def test_rich_playlist_from_bot_is_archived_and_playable(tmp_path):
     assert allowed.content_type == "audio/mpeg"
     assert allowed.body == b"song"
     bot.get_file.assert_awaited_with("track-two")
-
-    denied = await media(MediaRequest(actor={"id": 404}))
-    assert denied.status == 403
-
-
 
 @pytest.mark.asyncio
 async def test_forwarded_rich_message_captures_without_text(tmp_path):
@@ -512,10 +499,90 @@ async def _ws_until(socket, kind, *, matching=None):
 
 
 @pytest.mark.asyncio
+async def test_chat_endpoints_require_current_telegram_membership(tmp_path, monkeypatch):
+    from aiogram.exceptions import TelegramBadRequest
+    from aiogram.methods import GetChatMember
+    from aiohttp.test_utils import TestClient, TestServer
+
+    from community_bot import dedzytwo_story
+    from community_bot.miniapp import create_app
+
+    db = Database(tmp_path / "member-chat.db")
+    await db.initialize()
+    for uid in (8, 20):
+        await db.ensure_user(uid, telegram_name="Участник")
+        await db.execute("UPDATE users SET city='Москва' WHERE user_id=?", (uid,))
+    await db.set_role(20, "moderator")
+    settings = SimpleNamespace(
+        bot_token="test-telegram-token", community_chat_id=GROUP,
+        moderator_ids=frozenset(), is_owner=lambda uid: False,
+    )
+    await capture(db, settings, event(81, "Внутренняя переписка"))
+    member = SimpleNamespace(status=ChatMemberStatus.LEFT)
+    join_url = "https://t.me/+approval-only-example"
+    bot = SimpleNamespace(
+        _nora_admin_capture=True,
+        get_chat_member=AsyncMock(return_value=member), get_file=AsyncMock(),
+        create_chat_invite_link=AsyncMock(return_value=SimpleNamespace(
+            creates_join_request=True, invite_link=join_url,
+        )),
+    )
+    monkeypatch.setattr(dedzytwo_story, "notification_worker", AsyncMock())
+    app = create_app(db, settings, bot)
+    base = "/api/community/chat"
+
+    def headers(uid):
+        return {"Authorization": "tma " + _signed_chat_auth(uid)}
+
+    async with TestClient(TestServer(app)) as client:
+        for path in (base, base + "?around=81", base + "/media/81?part=0", base + "/moderation/logs"):
+            response = await client.get(path, headers=headers(20))
+            assert response.status == 403
+            assert "items" not in await response.json()
+            assert response.headers["Cache-Control"] == "no-store"
+        bot.get_file.assert_not_called()
+
+        requests = await asyncio.gather(*(
+            client.post(base + "/open", headers=headers(uid)) for uid in (8, 20)
+        ))
+        for response in requests:
+            assert response.status == 200
+            assert await response.json() == {"mode": "join", "url": join_url}
+        bot.create_chat_invite_link.assert_awaited_once()
+        assert bot.create_chat_invite_link.await_args.args == (GROUP,)
+        assert bot.create_chat_invite_link.await_args.kwargs["creates_join_request"] is True
+
+        member.status, member.is_member = ChatMemberStatus.RESTRICTED, True
+        response = await client.post(base + "/open", headers=headers(8))
+        assert await response.json() == {"mode": "read"}
+        response = await client.get(base, headers=headers(8))
+        assert (await response.json())["items"][0]["text"] == "Внутренняя переписка"
+        response = await client.get(base + "/media/81", headers=headers(8))
+        assert response.status == 404  # Authorized to read, but message 81 only has text.
+        for path in ("send", "upload", "reaction", "hide", "moderation", "admin"):
+            response = await client.post(base + "/" + path, headers=headers(8), json={})
+            assert response.status == 403
+
+        response = await client.post(base + "/open", headers=headers(20))
+        assert await response.json() == {"mode": "staff"}
+        member.is_member = False
+        response = await client.get(base, headers=headers(8))
+        assert response.status == 403
+        member.status = ChatMemberStatus.KICKED
+        response = await client.post(base + "/open", headers=headers(8))
+        assert response.status == 403
+        bot.get_chat_member.side_effect = TelegramBadRequest(GetChatMember(chat_id=GROUP, user_id=8), "unavailable")
+        response = await client.get(base, headers=headers(8))
+        assert response.status == 503
+        assert "items" not in await response.json()
+
+
+@pytest.mark.asyncio
 async def test_staff_live_websocket_auth_events_and_typing(tmp_path, monkeypatch):
     """Real aiohttp WebSockets, signed Telegram auth, SQLite events and fanout."""
     from aiohttp import web
     from aiohttp.test_utils import TestClient, TestServer
+
     from community_bot import staff_chat_live
 
     monkeypatch.setattr(staff_chat_live, "ROLE_CHECK_INTERVAL", 0.25)
@@ -538,6 +605,10 @@ async def test_staff_live_websocket_auth_events_and_typing(tmp_path, monkeypatch
 
     app = web.Application(middlewares=[protection])
     app["db"], app["settings"], app["staff_chat_hub"] = db, settings, hub
+    members = {20, 21}
+    app["bot"] = SimpleNamespace(get_chat_member=AsyncMock(side_effect=lambda _, uid: SimpleNamespace(
+        status=ChatMemberStatus.MEMBER if uid in members else ChatMemberStatus.LEFT,
+    )))
     app["staff_chat_handshake_gate"] = asyncio.Semaphore(24)
     app.router.add_get("/ws/community/chat", connect)
 
@@ -598,8 +669,17 @@ async def test_staff_live_websocket_auth_events_and_typing(tmp_path, monkeypatch
             (GROUP, 220),
         ) is None
 
+        members.add(8)
+        reader = await client.ws_connect("/ws/community/chat")
+        await reader.send_json({"type": "auth", "init_data": _signed_chat_auth(8)})
+        assert (await _ws_until(reader, "ready"))["online"] == 3
+        await reader.send_json({"type": "typing"})
+        await reader.send_json({"type": "ping"})
+        await _ws_until(reader, "pong")
+        assert all(not conn.last_typing for conn in hub.clients.values() if conn.uid == 8)
+        await reader.close()
         await first.close()
-        await db.set_role(21, "member")
+        members.remove(21)
         expired = await _ws_until(second, "error")
         assert expired["reason"] == "access"
         await second.close()
@@ -706,6 +786,7 @@ async def test_staff_chat_reactions_storage_limit_authorization_and_cascade(tmp_
 async def test_staff_chat_reaction_changes_reach_live_clients(tmp_path):
     from aiohttp import web
     from aiohttp.test_utils import TestClient, TestServer
+
     from community_bot.miniapp import protection
 
     db = Database(tmp_path / "reaction-live.db")
@@ -725,6 +806,9 @@ async def test_staff_chat_reaction_changes_reach_live_clients(tmp_path):
     db._staff_chat_hub = hub
     app = web.Application(middlewares=[protection])
     app["db"], app["settings"], app["staff_chat_hub"] = db, settings, hub
+    app["bot"] = SimpleNamespace(get_chat_member=AsyncMock(
+        return_value=SimpleNamespace(status=ChatMemberStatus.MEMBER),
+    ))
     app["staff_chat_handshake_gate"] = asyncio.Semaphore(4)
     app.router.add_get("/ws/community/chat", connect)
     app.router.add_post("/api/community/chat/reaction", set_reaction)
@@ -774,7 +858,7 @@ async def test_staff_chat_reaction_changes_reach_live_clients(tmp_path):
 
 @pytest.mark.asyncio
 async def test_stage7_photo_album_upload_and_feed_grouping(tmp_path):
-    from community_bot.staff_chat_send import MAX_BATCH_UPLOAD, MAX_ALBUM_ITEMS
+    from community_bot.staff_chat_send import MAX_ALBUM_ITEMS, MAX_BATCH_UPLOAD
 
     db = Database(tmp_path / "media-album.db")
     await db.initialize()

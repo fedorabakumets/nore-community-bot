@@ -1,5 +1,5 @@
 'use strict';
-// Staff Telegram community mirror: WebSocket updates and explicitly bot-attributed sends.
+// Telegram community mirror with member reading and staff actions.
 window.NoraStaffChat = (() => {
 
   let timer = null, loading = false, signature = '', contextId = null, visit = 0, observer = null;
@@ -7,6 +7,9 @@ window.NoraStaffChat = (() => {
   let retryTimer = null, handshakeTimer = null, heartbeatTimer = null;
   let refreshTimer = null, refreshPending = false, typingTimeout = null;
   let newCount = 0, lastTypingSent = 0;
+  let accessMode = '', opening = false;
+  const canRead = () => accessMode === 'read' || accessMode === 'staff';
+  const canWrite = () => accessMode === 'staff';
   const unreadIds = new Set();
   const reactionSet = ['❤️','😂','🔥','👍','🥲','👀','🍪','🎧','🤝','💀'];
   const reactionBusy = new Set();
@@ -126,9 +129,14 @@ window.NoraStaffChat = (() => {
   }
   const reactionMarkup = (reactions,id) => (Array.isArray(reactions) ? reactions : [])
     .filter(item=>reactionSet.includes(item.emoji) && Number(item.count)>0)
-    .map(item=>`<button type="button" class="staff-chat-react-chip${item.mine?' is-mine':''}"
-       data-chat-react="${id}" data-chat-emoji-value="${esc(item.emoji)}"
-       aria-pressed="${item.mine?'true':'false'}" aria-label="${esc(item.emoji)}: ${Number(item.count)} ${NoraI18n.html("реакций")}">${esc(item.emoji)} <span>${Math.max(0,Number(item.count)||0)}</span></button>`)
+    .map(item=>{
+      const label=esc(item.emoji)+': '+Number(item.count)+' '+NoraI18n.html("реакций");
+      const content=`${esc(item.emoji)} <span>${Number(item.count)}</span>`;
+      return canWrite() ? `<button type="button" class="staff-chat-react-chip${item.mine?' is-mine':''}"
+        data-chat-react="${id}" data-chat-emoji-value="${esc(item.emoji)}"
+        aria-pressed="${item.mine?'true':'false'}" aria-label="${label}">${content}</button>`
+        : `<span class="staff-chat-react-chip" aria-label="${label}">${content}</span>`;
+    })
     .join('');
   const reactionPicker = id => `<div class="staff-chat-reaction-picker" data-chat-picker hidden role="group" aria-label="${NoraI18n.html("Реакции Норы")}">
     ${reactionSet.map(emoji=>`<button type="button" data-chat-react="${id}" data-chat-emoji-value="${esc(emoji)}" title="${NoraI18n.html("Реакция")} ${esc(emoji)}">${esc(emoji)}</button>`).join('')}
@@ -167,11 +175,11 @@ window.NoraStaffChat = (() => {
       ${link}${hideButton}</div>`;
     return `<article class="staff-chat-message" data-message-id="${id}" data-chat-user-id="${Number(m.user_id)||0}" data-chat-day="${day}" data-chat-date="${esc(dayLabel)}">
        ${avatar}<div class="staff-chat-bubble">
-         <div class="staff-chat-meta">${who}<time datetime="${esc(m.sent_at)}">${time(m.sent_at)}</time>${m.edited_at?("<span class=\"staff-chat-edited\">" + NoraI18n.html("изм.") + "</span>"):''}${more}</div>
-         ${actions}
+         <div class="staff-chat-meta">${who}<time datetime="${esc(m.sent_at)}">${time(m.sent_at)}</time>${m.edited_at?("<span class=\"staff-chat-edited\">" + NoraI18n.html("изм.") + "</span>"):''}${canWrite()?more:''}</div>
+         ${canWrite()?actions:''}
          ${quote}${media}${richRow(m)}${body}
          <div class="staff-chat-reactions" data-chat-reactions="${id}">${reactionMarkup(m.reactions,id)}</div>
-         ${reactionPicker(id)}
+         ${canWrite()?reactionPicker(id):''}
        </div>
      </article>`;
   };
@@ -187,7 +195,7 @@ window.NoraStaffChat = (() => {
           <span id="staff-chat-live-status" data-live-state="connecting"><i aria-hidden="true"></i><b>${NoraI18n.html("Подключаем…")}</b><small id="staff-chat-live-count"></small></span>
         </div>
         <button type="button" class="incognito-entry" data-incognito-open aria-label="${NoraI18n.html("Инкогнито")}"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 20c4-9 10-11 18-6 8-5 14-3 18 6l-4 10c-3 7-10 5-14-1-4 6-11 8-14 1z"/><path d="M12 23q5-5 10 0m4 0q5-5 10 0"/></svg></button>
-        <span class="staff-chat-team-label">${NoraI18n.html("КОМАНДА")}</span>
+        <span class="staff-chat-team-label" id="staff-chat-mode" hidden></span>
       </header>
       <div id="staff-chat-feed" class="staff-chat-feed" aria-label="${NoraI18n.html("Сообщения чата")}" aria-live="off">
         <p class="staff-chat-empty">${NoraI18n.html("Подключаем чат…")}</p>
@@ -197,7 +205,7 @@ window.NoraStaffChat = (() => {
         <div id="staff-chat-typing" class="staff-chat-typing" hidden></div>
         <button type="button" class="staff-chat-latest" data-chat-latest hidden>${NoraI18n.html("К последним ↓")}</button>
       </div>
-      <form id="staff-chat-compose" class="staff-chat-compose" autocomplete="off">
+      <template id="staff-chat-composer-template"><form id="staff-chat-compose" class="staff-chat-compose" autocomplete="off">
         <div class="staff-chat-compose-reply" id="staff-chat-compose-reply" hidden></div>
         <div class="staff-chat-compose-file" id="staff-chat-compose-file" hidden></div>
         <div id="staff-chat-delivery" class="staff-chat-delivery" role="status" hidden></div>
@@ -215,7 +223,7 @@ window.NoraStaffChat = (() => {
           ${quickEmoji.map(emoji=>`<button type="button" data-chat-emoji="${esc(emoji)}" aria-label="${NoraI18n.html("Добавить")} ${esc(emoji)}">${emoji}</button>`).join('')}
         </div>
         <p class="staff-chat-compose-hint"><span aria-hidden="true">●</span> ${NoraI18n.html("От имени бота Норы с подписью автора · 12 МБ на файл, альбом до 30 МБ")}</p>
-      </form>
+      </form></template>
     </section>`;
   }
 
@@ -242,6 +250,8 @@ window.NoraStaffChat = (() => {
           (part !== null ? '?part='+part : (thumb ? '?thumb=1' : ''));
         const response = await fetch(url, {headers:{Authorization:'tma '+auth}});
         if(!response.ok) {
+          if(currentVisit === visit && (response.status === 401 || response.status === 403))
+            loseAccess(NoraI18n.t("Нет доступа"));
           let payload = {};
           try { payload = await response.json(); } catch {}
           throw new Error(NoraI18n.server(payload.error) || NoraI18n.t("Файл недоступен"));
@@ -258,7 +268,7 @@ window.NoraStaffChat = (() => {
         }
         return result;
       } finally {
-        pendingAssets.delete(key);
+        if(pendingAssets.get(key) === request)pendingAssets.delete(key);
       }
     })();
     pendingAssets.set(key, request);
@@ -493,7 +503,7 @@ window.NoraStaffChat = (() => {
     return true;
   }
   async function load(force=false) {
-    if(tab !== 'staffchat' || document.hidden || loading)return;
+    if(tab !== 'staffchat' || !canRead() || document.hidden || loading)return;
     const feed = document.getElementById('staff-chat-feed');
     if(!feed)return;
     const version = visit;
@@ -516,14 +526,18 @@ window.NoraStaffChat = (() => {
       if(latest) latest.hidden = contextId === null;
     } catch(error) {
       const target = document.getElementById('staff-chat-feed');
-      if(tab === 'staffchat' && target && !target.querySelector('.staff-chat-message'))
+      if(tab !== 'staffchat' || version !== visit || !target)return;
+      if(error.status === 401 || error.status === 403)loseAccess(error.message);
+      else if(!target.querySelector('.staff-chat-message'))
         target.innerHTML = `<p class="staff-chat-empty">${esc(error.message || NoraI18n.t("Чат недоступен"))}</p><button type="button" class="staff-chat-retry" data-staff-chat-retry>${NoraI18n.html("Повторить")}</button>`;
       else if(contextId !== null)toast(error.message || NoraI18n.t("Сообщение недоступно"));
     } finally {
-      loading=false;
-      if(refreshPending && tab==='staffchat' && !document.hidden) {
-        refreshPending=false;
-        void load();
+      if(version === visit){
+        loading=false;
+        if(refreshPending && tab==='staffchat' && !document.hidden) {
+          refreshPending=false;
+          void load();
+        }
       }
     }
   }
@@ -531,12 +545,13 @@ window.NoraStaffChat = (() => {
     const id = Number(button.dataset.chatReply);
     if(!Number.isSafeInteger(id) || id <= 0)return;
     if(focusMessage(id))return;
+    const version = visit;
     const oldContext = contextId;
     contextId = id;
     signature = '';
     try {
       const result = await api('community/chat?around='+id);
-      if(tab !== 'staffchat')return;
+      if(tab !== 'staffchat' || version !== visit)return;
       const feed = document.getElementById('staff-chat-feed');
       if(!feed)return;
       applyMessages(feed,result.items || [],true);
@@ -544,6 +559,8 @@ window.NoraStaffChat = (() => {
       document.querySelector('[data-chat-latest]').hidden = false;
       focusMessage(id);
     }catch(error) {
+      if(tab !== 'staffchat' || version !== visit)return;
+      if(error.status === 401 || error.status === 403){loseAccess(error.message);return;}
       contextId = oldContext;
       const link = button.dataset.chatLink;
       if(link && tg?.openTelegramLink)tg.openTelegramLink(link);
@@ -1044,7 +1061,7 @@ window.NoraStaffChat = (() => {
     try{liveSocket.send(JSON.stringify({type:'typing'}));}catch{}
   }
   function connectLive() {
-    if(tab!=='staffchat'||document.hidden)return;
+    if(tab!=='staffchat'||!canRead()||document.hidden)return;
     if(liveSocket && (liveSocket.readyState===WebSocket.CONNECTING || liveSocket.readyState===WebSocket.OPEN))return;
     if(typeof WebSocket==='undefined'||!auth){
       connectionStatus(NoraI18n.t("Режим обновления"),'fallback');
@@ -1113,8 +1130,7 @@ window.NoraStaffChat = (() => {
       }else if(payload.type==='typing'&&typeof payload.name==='string'){
         showTyping(payload.name.slice(0,48));
       }else if(payload.type==='error'&&payload.reason==='access'){
-        connectionStatus(NoraI18n.t("Нет доступа"),'offline');
-        socket._noraDenied=true;
+        loseAccess(NoraI18n.t("Нет доступа"));
       }
     };
     socket.onerror=()=>{if(valid()&&socket.readyState!==WebSocket.CLOSED)socket.close();};
@@ -1123,9 +1139,6 @@ window.NoraStaffChat = (() => {
       cleanup();
       liveSocket=null;
       liveReady=false;
-      if(socket._noraDenied){
-        connectionStatus(NoraI18n.t("Нет доступа"),'offline');return;
-      }
       if(document.hidden)return;
       liveFailures=Math.min(liveFailures+1,5);
       connectionStatus(NoraI18n.t("Переподключаем…"),'fallback');
@@ -1450,13 +1463,77 @@ window.NoraStaffChat = (() => {
     }catch(error){moderationError(error.message||NoraI18n.t("Не удалось загрузить журнал"));}
   }
 
+  function accessNotice(message, controls) {
+    const feed=document.getElementById('staff-chat-feed');
+    if(feed)feed.innerHTML=`<div class="staff-chat-access"><p role="status">${esc(message)}</p>${controls}</div>`;
+  }
+
+  function loseAccess(message) {
+    accessMode='';visit++;loading=false;contextId=null;signature='';
+    if(recorder)stopRecording(true);
+    clearUploads();clearAssets();stopRealtime();
+    newCount=0;unreadIds.clear();updateUnread();
+    document.getElementById('staff-chat-compose')?.remove();
+    document.getElementById('staff-chat-mode').hidden=true;
+    document.getElementById('staff-chat-typing').hidden=true;
+    document.querySelector('[data-chat-latest]').hidden=true;
+    document.querySelector('#sheet:has(.staff-chat-image-view,.nora-staff-mod)')?.close();
+    connectionStatus(NoraI18n.t("Нет доступа"),'offline');
+    accessNotice(message,`<button type="button" class="staff-chat-retry" data-chat-access-retry>${NoraI18n.html("Повторить")}</button>`);
+  }
+
+  async function openAccess(redirect=false) {
+    if(opening || canRead())return;
+    const version=visit;
+    opening=true;
+    try {
+      const result=await api('community/chat/open',{});
+      if(tab!=='staffchat'||version!==visit)return;
+      if(result.mode==='join'){
+        if(!/^https:\/\/t\.me\/(?:\+|joinchat\/)[A-Za-z0-9_-]+$/.test(result.url))
+          throw Error(NoraI18n.t("Чат недоступен"));
+        accessMode='join';
+        connectionStatus(NoraI18n.t("Нужна заявка"),'offline');
+        accessNotice(NoraI18n.t("Отправь заявку в Telegram. Сообщения откроются после одобрения."),`
+          <a class="staff-chat-retry" href="${esc(result.url)}" data-chat-telegram target="_blank" rel="noopener noreferrer">${NoraI18n.html("Подать заявку в Telegram")}</a>
+          <button type="button" class="staff-chat-retry" data-chat-access-retry>${NoraI18n.html("Я уже в чате")}</button>`);
+        if(redirect && tg?.openTelegramLink){
+          try{tg.openTelegramLink(result.url);}catch{/* The request button remains available. */}
+        }
+        return;
+      }
+      if(result.mode!=='read' && result.mode!=='staff')throw Error(NoraI18n.t("Чат недоступен"));
+      accessMode=result.mode;
+      const label=document.getElementById('staff-chat-mode');
+      label.textContent=canWrite()?NoraI18n.t("КОМАНДА"):NoraI18n.t("Только чтение");
+      label.hidden=false;
+      if(canWrite()){
+        const template=document.getElementById('staff-chat-composer-template');
+        template.before(template.content.cloneNode(true));
+        prepareComposer();
+        void initChatAdmin();
+        delivery.restore();
+        if(delivery.pending)void delivery.check();
+      }
+      accessNotice(NoraI18n.t("Подключаем чат…"),'');
+      void load();connectLive();
+    } catch(error) {
+      if(tab!=='staffchat'||version!==visit)return;
+      connectionStatus(NoraI18n.t("Чат недоступен"),'offline');
+      accessNotice(error.message || NoraI18n.t("Чат недоступен"),
+        `<button type="button" class="staff-chat-retry" data-chat-access-retry>${NoraI18n.html("Повторить")}</button>`);
+    } finally {
+      if(version===visit)opening=false;
+    }
+  }
+
   function mount() {
     cancelChatGesture();
     reactionBusy.clear();
     stopRealtime();
     observer?.disconnect();observer = null;
     visit++;
-    loading=false;signature='';contextId=null;
+    accessMode='';opening=false;loading=false;signature='';contextId=null;
     newCount=0;unreadIds.clear();
     if(tab !== 'staffchat'){
       adminAccess=null;adminTarget=null;closeChatAdmin();
@@ -1465,13 +1542,8 @@ window.NoraStaffChat = (() => {
       clearAssets();clearChatViewport();return;
     }
     syncChatViewport();
-    prepareComposer();
-    void initChatAdmin();
-    delivery.restore();
     updateUnread();
-    void load();
-    connectLive();
-    if(delivery.pending)void delivery.check();
+    void openAccess(true);
   }
   window.visualViewport?.addEventListener('resize',syncChatViewport);
   window.visualViewport?.addEventListener('scroll',syncChatViewport);
@@ -1522,6 +1594,7 @@ window.NoraStaffChat = (() => {
 
   document.addEventListener('click',event=>{
     if(tab !== 'staffchat')return;
+    if(event.target.closest('[data-chat-access-retry]')){void openAccess();return;}
     const fromMessage=event.target.closest('[data-chat-admin-message]');
     if(fromMessage){void openChatAdminFromMessage(fromMessage.closest('.staff-chat-message'));return;}
     if(event.target.closest('[data-chat-admin-close]')){closeChatAdmin();return;}
@@ -1695,7 +1768,7 @@ window.NoraStaffChat = (() => {
 
   // Touch gestures are scoped to the message content, never to media controls.
   document.addEventListener('pointerdown',event=>{
-    if(tab!=='staffchat'||event.pointerType==='mouse'||event.button!==0)return;
+    if(tab!=='staffchat'||!canWrite()||event.pointerType==='mouse'||event.button!==0)return;
     if(event.target.closest('button,a,input,textarea,video,audio,[data-chat-picker]'))return;
     const bubble=event.target.closest('#staff-chat-feed .staff-chat-bubble');
     if(!bubble)return;
@@ -1743,7 +1816,7 @@ window.NoraStaffChat = (() => {
     cancelChatGesture();
   },{passive:true});
   document.addEventListener('contextmenu',event=>{
-    if(tab!=='staffchat')return;
+    if(tab!=='staffchat'||!canWrite())return;
     if(event.target.closest('button,a,input,textarea,video,audio'))return;
     const article=event.target.closest('#staff-chat-feed .staff-chat-message');
     if(!article)return;
@@ -1759,14 +1832,15 @@ window.NoraStaffChat = (() => {
   document.addEventListener('visibilitychange',()=>{
     if(tab!=='staffchat')return;
     if(document.hidden){if(recorder)stopRecording(true);stopRealtime();return;}
+    if(!canRead()){void openAccess();return;}
     void load();connectLive();
-    if(delivery.pending)void delivery.check();
+    if(canWrite() && delivery.pending)void delivery.check();
   });
   window.addEventListener('online',()=>{
     if(tab==='staffchat'&&!document.hidden){
       if(retryTimer!==null){clearTimeout(retryTimer);retryTimer=null;}
       connectLive();
-      if(delivery.pending)void delivery.check();
+      if(canWrite() && delivery.pending)void delivery.check();
     }
   });
   window.addEventListener('pagehide',()=>{
@@ -1775,9 +1849,12 @@ window.NoraStaffChat = (() => {
   });
   window.addEventListener('pageshow',()=>{
     if(tab==='staffchat'&&!document.hidden){
+      if(!canRead()){void openAccess();return;}
       void load();connectLive();
-      delivery.restore();
-      if(delivery.pending)void delivery.check();
+      if(canWrite()){
+        delivery.restore();
+        if(delivery.pending)void delivery.check();
+      }
     }
   });
   return {screen,mount};

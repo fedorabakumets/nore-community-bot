@@ -33,17 +33,28 @@ window.NoraCommunity = (() => {
   async function musicStatus(){try{const result=await api('community/music');musicUntil=Math.max(musicUntil,Date.now()+result.retry_after*1000);musicClock()}catch{}}
   async function sendMusic(){if(musicSending||musicUntil>Date.now())return;musicSending=true;musicClock();try{const result=await api('community/music',{});musicUntil=Date.now()+result.retry_after*1000;sheet(`<div class="community-music-sent">${window.NoraProfileTrack.icon('note')}<h2>${esc(result.message)}</h2></div>`)}catch(error){toast(error.message)}finally{musicSending=false;musicClock()}}
   document.addEventListener('visibilitychange', musicClock);
-  function gameTiles() {
+  function launchTiles() {
     const pad='<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 11c-5 0-8 4-10 11L3.7 29c-1.6 6 1.8 11 6.7 10 4.3-.8 6.5-5.2 10-5.2h7.2c3.5 0 5.7 4.4 10 5.2 4.9 1 8.3-4 6.7-10L43 22c-2-7-5-11-10-11-4 0-5.5 2.5-9 2.5S19 11 15 11Z"/><path d="M14 19v10m-5-5h10" stroke-width="2.7"/><g fill="currentColor" stroke="none"><circle cx="33" cy="18.5" r="1.8"/><circle cx="38" cy="23.5" r="1.8"/><circle cx="33" cy="28.5" r="1.8"/><circle cx="28" cy="23.5" r="1.8"/></g></svg>';
     const paw='<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="10.8" cy="20.3" rx="4.3" ry="6" transform="rotate(-24 10.8 20.3)"/><ellipse cx="19.1" cy="11.6" rx="4.5" ry="6.2" transform="rotate(-9 19.1 11.6)"/><ellipse cx="29.4" cy="11.6" rx="4.5" ry="6.2" transform="rotate(9 29.4 11.6)"/><ellipse cx="37.2" cy="20.3" rx="4.3" ry="6" transform="rotate(24 37.2 20.3)"/><path d="M24 23c-5.5 0-7.6 4.8-11.5 9.4-4.2 5.2-1.5 10 3.7 10 3 0 5-2 7.8-2s4.8 2 7.8 2c5.2 0 7.9-4.8 3.7-10C31.6 27.8 29.5 23 24 23Z"/></svg>';
-    const arrow='<span class="community-launch-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></span>';
-    const tile=(route,label,glyph)=>`<button type="button" class="community-tile community-${route}-tile community-launch-tile" data-tab="${route}">
-        <span class="community-launch-icon" aria-hidden="true">${glyph}</span><span class="community-tile-title">${label}${route==='games'?window.NoraInteractive.activityBadge('games'):''}</span>${arrow}
-      </button>`;
-    return `<div class="community-tiles">${tile('games',NoraI18n.t("Игры"),pad)}${tile('pet',NoraI18n.t("Питомец"),paw)}</div>`;
+    const outline=paths=>`<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
+    const people=outline('<circle cx="24" cy="15" r="6"/><path d="M13 36v-4a7 7 0 0 1 7-7h8a7 7 0 0 1 7 7v4M12 12a5 5 0 0 0 0 10m24-10a5 5 0 0 1 0 10M9 26a6 6 0 0 0-4 6v2m34-8a6 6 0 0 1 4 6v2"/>');
+    const mask=outline('<path d="M6 20c4-9 10-11 18-6 8-5 14-3 18 6l-4 10c-3 7-10 5-14-1-4 6-11 8-14 1zM12 23q5-5 10 0m4 0q5-5 10 0"/>');
+    const chat=outline('<path d="M24 8C13.5 8 6 14.8 6 23c0 4 1.9 7.5 5.1 10.2L9 40l8-3.4c2.2.9 4.5 1.4 7 1.4 10.5 0 18-6.8 18-15S34.5 8 24 8Z"/><path d="M17 23h.1m6.9 0h.1m6.9 0h.1" stroke-width="4"/>');
+    const activity=key=>window.NoraInteractive?.activityBadge(key)||'';
+    const tile=(kind,label,glyph,action,details='')=>`<button type="button" class="community-launch-tile" data-launch="${kind}" ${action}>
+      <span class="community-launch-icon" aria-hidden="true">${glyph}</span>
+      <span class="community-launch-title">${label}</span>
+      ${details ? `<span class="community-launch-details">${details}</span>` : ''}
+    </button>`;
+    return `<div class="community-launches">
+      ${tile('pet',NoraI18n.html("Питомец"),paw,'data-tab="pet"')}
+      ${tile('games',NoraI18n.html("Игры"),pad,'data-tab="games"',activity('games'))}
+      ${tile('people',NoraI18n.html("Коммьюнити"),people,'data-community-jump aria-controls="community-leaders"')}
+      ${tile('anonymous',NoraI18n.html("Анонимный чат"),mask,'data-incognito-open',`<span>18+</span>${activity('incognito')}`)}
+      ${tile('chat',NoraI18n.html("Чат Норы"),chat,'data-tab="staffchat"')}
+    </div>`;
   }
-  function staffChatLaunch(){return data?.staff_chat_available?`<button type="button" class="community-chat-launch" data-tab="staffchat"><span class="community-chat-launch-icon" aria-hidden="true">◉</span><span>${NoraI18n.html("Чат Норы")} <small>${NoraI18n.html("Тест · для команды")}</small></span><span aria-hidden="true">›</span></button>`:"";}
-  function screen(){return `<div class="community-heading nora-page-heading"><h1>${NoraI18n.html("Коммьюнити")}</h1></div><div class="community-launches">${gameTiles()}${staffChatLaunch()}<button type="button" class="community-chat-launch" data-incognito-open><span class="incognito-entry-icon"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 20c4-9 10-11 18-6 8-5 14-3 18 6l-4 10c-3 7-10 5-14-1-4 6-11 8-14 1z"/><path d="M12 23q5-5 10 0m4 0q5-5 10 0"/></svg></span><span>${NoraI18n.html("Инкогнито")} <small>${NoraI18n.html("Случайный анонимный чат · 18+")}</small>${window.NoraInteractive.activityBadge('incognito')}</span><span aria-hidden="true">›</span></button></div><section id="community-leaders" aria-labelledby="community-top-title">${leaders()}</section><div class="community-actions">${window.NoraInteractive?.screen('friends')||''}<section id="community-staff">${staff()}</section></div><p class="footer-note" id="community-updated">${updatedLabel()}</p>${musicCard()}`}
+  function screen(){return `<div class="community-heading nora-page-heading"><h1>${NoraI18n.html("Коммьюнити")}</h1></div>${launchTiles()}<section id="community-leaders" tabindex="-1" aria-labelledby="community-top-title">${leaders()}</section><div class="community-actions">${window.NoraInteractive?.screen('friends')||''}<section id="community-staff">${staff()}</section></div><p class="footer-note" id="community-updated">${updatedLabel()}</p>${musicCard()}`}
   async function load(){
     if(loading)return;
     loading=true;
@@ -84,6 +95,11 @@ window.NoraCommunity = (() => {
   document.addEventListener('click',e=>{
     if(e.target.closest('[data-music-send]'))sendMusic();
     if(e.target.closest('[data-community-search]'))search();
+    if(e.target.closest('[data-community-jump]')){
+      const target=document.getElementById('community-leaders');
+      target?.focus({preventScroll:true});
+      target?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+    }
     if(e.target.closest('[data-community-retry]'))load();
     const filter=e.target.closest('[data-community-metric]');
     if(!filter||filter.dataset.communityMetric===metric)return;

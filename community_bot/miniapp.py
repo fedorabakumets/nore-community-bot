@@ -606,7 +606,9 @@ async def index(request):
 
 
 def create_app(db: Database, settings, bot, admin_runtime=None):
-    app = web.Application(middlewares=[protection], client_max_size=31 * 1024 * 1024)
+    from community_bot import staff_chat
+
+    app = web.Application(middlewares=[protection, staff_chat.protect_chat], client_max_size=31 * 1024 * 1024)
     app.update(db=db, settings=settings, bot=bot, avatar_uploads=asyncio.Semaphore(2))
     from community_bot.media_cache import MediaImages
     from community_bot.track_disk_cache import TrackDiskCache
@@ -695,7 +697,7 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
     from community_bot import community_api, social_profiles
 
     app.router.add_get('/api/community', community_api.status)
-    from community_bot import incognito_api, staff_chat, staff_chat_live
+    from community_bot import incognito_api, staff_chat_live
 
     app.router.add_post('/api/incognito/{action}', incognito_api.endpoint)
     for name in ('incognito.js', 'incognito.css'):
@@ -715,6 +717,8 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
     app.on_cleanup.append(close_staff_chat)
     app.router.add_get('/ws/community/chat', staff_chat_live.connect)
     app['staff_chat_media_gate'] = asyncio.Semaphore(2)
+    app['staff_chat_join_link'] = staff_chat.ChatJoinLink()
+    app.router.add_post('/api/community/chat/open', staff_chat.open_chat)
     app.router.add_get('/api/community/chat', staff_chat.feed)
     app.router.add_post('/api/community/chat/hide', staff_chat.hide)
     from community_bot import staff_chat_admin
