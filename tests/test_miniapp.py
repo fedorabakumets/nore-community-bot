@@ -16,7 +16,7 @@ from community_bot.miniapp import (
     overview,
     prepare,
     protection,
-    set_city,
+    register_app,
     submit_application,
     validate_init_data,
 )
@@ -59,6 +59,7 @@ async def db(tmp_path):
     for uid in (7, 8):
         await db.ensure_user(uid, telegram_name='Тест')
         await db.update_profile(uid, 'city', 'Тестоград')
+        await db.execute("UPDATE users SET profile_name='Тест', age=25 WHERE user_id=?", (uid,))
         await db.add_cookies(uid, 100, 'test')
     return db
 
@@ -149,7 +150,7 @@ async def test_web_application_for_returning_banned_user_requires_review(db):
 
     assert (await call('/api/application', submit_application, answers, signed_in=False))[0] == 401
     status, home = await call('/api/me', overview)
-    assert status == 200 and home == {'city_required': True}
+    assert status == 200 and home['registration_required']['name'] == 'Анна'
     assert await db.get_user(42) is not None
     assert (await call('/api/application', submit_application, answers))[1] == {'status': 'admitted'}
     assert not await db.has_approved_application(42)
@@ -403,26 +404,42 @@ async def test_miniapp_city_screen_and_api_gate(db):
     req.path = '/api/me'
     initial = await protection(req, overview)
     assert initial.status == 200
-    assert json.loads(initial.body) == {'city_required': True}
+    assert json.loads(initial.body)['registration_required']['city'] == ''
 
     locked = AsyncMock(return_value=web.json_response({'ok': True}))
     req.path = '/api/profile'
     assert (await protection(req, locked)).status == 403
     locked.assert_not_awaited()
 
-    req.path = '/api/city'
-    req.body = {'city_id': 'bad-choice'}
-    invalid = await protection(req, set_city)
+    req.path = '/api/register'
+    req.body = {'name': 'Тест', 'age': 25, 'city': 'Новосибирск', 'city_id': 'bad-choice'}
+    invalid = await protection(req, register_app)
     assert invalid.status == 400
     assert (await db.get_user(7))['city'] is None
 
-    req.body = {'city_id': 'p:2'}
-    saved = await protection(req, set_city)
+    req.body = {'name': 'Тест', 'age': 25, 'city': 'Новосибирск', 'city_id': 'p:2'}
+    saved = await protection(req, register_app)
     assert saved.status == 200
-    assert json.loads(saved.body) == {'ok': True, 'city': 'Новосибирск'}
+    assert json.loads(saved.body)['ok'] is True
     assert (await db.get_user(7))['city'] == 'Новосибирск'
 
     req.path = '/api/me'
     unlocked = await protection(req, overview)
     assert unlocked.status == 200
     assert json.loads(unlocked.body)['user']['city'] == 'Новосибирск'
+
+
+async def test_new_registration_does_not_create_or_approve_chat_application(db):
+    req = Request(db, uid=42)
+    req.headers = {'Authorization': 'tma ' + signed(uid=42, date=int(time.time()))}
+    req.path = '/api/register'
+    req.body = {'name': 'Ника', 'age': 26, 'city': 'Новосибирск', 'city_id': 'p:2'}
+    assert (await protection(req, register_app)).status == 200
+    assert not await db.has_approved_application(42)
+    assert not await db.has_pending_application(42)
+    assert (await db.get_user(42))['avatar_file_id'] is None
+    req.path = '/api/dot/status'
+    handler = AsyncMock(return_value=web.json_response({'ok': True}))
+    assert (await protection(req, handler)).status == 200
+    req.path = '/api/me'
+    assert json.loads((await protection(req, overview)).body)['user']['age'] == 26
