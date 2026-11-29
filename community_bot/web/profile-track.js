@@ -499,7 +499,8 @@ window.NoraProfileTrack = (() => {
   function coverUrl(track) {
     const url = track?.cover;
     return url === artistCover || (typeof url === 'string' &&
-      /^https:\/\/avatars(?:\.mds)?\.yandex\.net\/[A-Za-z0-9_./-]+$/.test(url)) ? url : '';
+      (/^\/music-art\/[A-Za-z0-9_-]+\/[a-f0-9]{64}$/.test(url) ||
+       /^https:\/\/avatars(?:\.mds)?\.yandex\.net\/[A-Za-z0-9_./-]+$/.test(url))) ? url : '';
   }
 
   function coverImage(track, className = 'music-cover') {
