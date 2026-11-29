@@ -524,7 +524,7 @@ window.NoraProfileTrack = (() => {
     syncSystemPosition(state, true);
   }
 
-  function syncSystemActions() {
+  function syncSystemActions(force = false) {
     const session = navigator.mediaSession;
     if (!session) return;
     const handlers = {
@@ -538,13 +538,17 @@ window.NoraProfileTrack = (() => {
       },
       nexttrack: canStep(1) ? () => { void stepQueue(1); } : null,
       seekto: details => systemSeek(details.seekTime),
+      seekbackward: null,
+      seekforward: null,
       stop: () => { ++playIntent; queueLoading = null; stop(); },
     };
     for (const [action, handler] of Object.entries(handlers)) {
       const enabled = Boolean(active && handler);
-      if (systemActions.get(action) === enabled) continue;
-      try { session.setActionHandler(action, enabled ? handler : null); } catch {}
-      systemActions.set(action, enabled);
+      if (!force && systemActions.get(action) === enabled) continue;
+      try {
+        session.setActionHandler(action, enabled ? handler : null);
+        systemActions.set(action, enabled);
+      } catch {}
     }
   }
 
@@ -1928,6 +1932,9 @@ window.NoraProfileTrack = (() => {
         if (active !== state) return;
         syncSystemPosition(state, name !== 'timeupdate');
         if (name === 'playing') {
+          // WebKit may ignore handlers registered before the element becomes Now Playing.
+          syncSystemMedia(state);
+          syncSystemActions(true);
           if (!state.presenceAnnounced) announcePresence(state, true);
           void preloadNext(state);
         }
