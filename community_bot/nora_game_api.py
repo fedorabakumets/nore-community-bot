@@ -447,7 +447,7 @@ async def lobby_snapshot(app, user_id, body, profile=None):
 async def lobby_socket(request):
     # Browser WebSockets cannot set Authorization. Authenticate the first frame;
     # initData never appears in a URL, access log or response.
-    from community_bot.access import miniapp_allowed
+    from community_bot.access import registered_app_allowed
     from community_bot.miniapp import validate_init_data
 
     socket = web.WebSocketResponse(heartbeat=10, max_msg_size=16384, receive_timeout=10)
@@ -469,7 +469,7 @@ async def lobby_socket(request):
                 # Also enforce initData expiry and role revocation on open sockets.
                 validate_init_data(credentials.get('auth', ''), request.app['settings'].bot_token)
                 db = request.app['db']
-                if not await miniapp_allowed(db, request.app['settings'], user_id):
+                if not await registered_app_allowed(db, request.app['settings'], user_id):
                     raise ValueError('Доступ к миниапке закрыт')
                 checked = now
             if now - refreshed >= 1:
