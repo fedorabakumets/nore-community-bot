@@ -29,9 +29,14 @@ def guest_keyboard():
 
 
 async def miniapp_allowed(db, settings, uid):
-    return uid > 0 and (settings.is_owner(uid) or (
-        await db.get_user(uid) is not None and not await needs_reapplication(db, uid)
-    ))
+    from community_bot.profile_fields import app_profile_ready
+
+    if uid <= 0:
+        return False
+    ban = await db.ban_reset_state(uid)
+    if db.ban_is_active(ban) or (ban and not await db.has_approved_application(uid)):
+        return False
+    return app_profile_ready(await db.get_user(uid) or {})
 
 
 async def needs_reapplication(db, uid):
