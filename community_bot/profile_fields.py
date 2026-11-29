@@ -63,7 +63,7 @@ def app_profile_ready(user) -> bool:
     """The Mini App requires only name, age and city, not chat approval."""
     return bool(str(user.get('profile_name') or '').strip()
                 and str(user.get('city') or '').strip()
-                and (profile_age(user) or 0) >= 14)
+                and 14 <= (profile_age(user) or 0) <= 120)
 
 
 def validate_birth_date(value):
