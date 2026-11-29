@@ -47,7 +47,8 @@ function profileTheme(profile) {
   return Object.hasOwn(profileThemes, profile?.theme) ? profile.theme : '';
 }
 function applyProfileTheme(profile) {
-  const root = document.documentElement, theme = profileTheme(profile) || 'black';
+  const root = document.documentElement;
+  const theme = root.hasAttribute('data-nora-winter') ? 'winter' : profileTheme(profile) || 'black';
   if (root.dataset.appTheme === theme) return;
   root.dataset.appTheme = theme;
   syncTelegramPalette();

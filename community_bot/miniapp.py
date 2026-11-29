@@ -903,7 +903,7 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
                  'dice-core.js', 'dice.js', 'dice.css', 'music-artist.css', 'music-wave.js', 'music-wave.css',
                  'barricade.js', 'barricade-board.js', 'barricade-audio.js', 'barricade.css',
                  'desktop.js', 'desktop.css', 'style.css', 'winter.js', 'winter.css',
-                 'winter-scene.js', 'winter-courtyard.webp'):
+                 'winter-scene.js', 'winter-courtyard.webp', 'winter-theme.mp3'):
         app.router.add_get('/'+name, lambda r, n=name: web.FileResponse(ROOT / n))
     for name in ('three.module.js', 'three.core.js'):
         app.router.add_get('/vendor/' + name, lambda r, n=name: web.FileResponse(

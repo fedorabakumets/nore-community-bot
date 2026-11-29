@@ -45,8 +45,14 @@ window.NoraWinter = (() => {
   let app, page, rail, courtyard, stage, clock, feedback, values, clockTimeout;
   let scene, scenePending = false, sceneFailed = false, onScreen = false;
   let aurora = false, gift = false, snowUntil = 0, snowTimer, effect;
-  let audio, gain, loop, buffer, scorePending, mediaPaused = false;
-  let loopStarted = 0, loopOffset = 0;
+  let audio, audioUnlocked = false, mediaPaused = false;
+  const ornamentTargets = [
+    '.home-shortcut', '.home-community-grid > button', '.home-meetup .primary',
+    '.community-launch-tile', '.shop-categories .category-card', '.shop-balance', '.shop-rep',
+    '.event-detail .primary', '#app[data-screen="events"] :is(.category-card, .card.empty, [data-event-create])',
+    '.tg-profile-action',
+    '.game-shortcut', '.desktop-world-entry',
+  ].join(',');
 
   function seasonAt(now = Date.now()) {
     const date = new Date(now + moscowOffset);
@@ -161,7 +167,7 @@ window.NoraWinter = (() => {
     palette = 0;
     aurora = gift = false;
     snowUntil = 0;
-    loopOffset = 0;
+    if (audio) audio.currentTime = 0;
     sceneFailed = false;
     if (stage) {
       stage.removeAttribute('data-aurora');
@@ -182,93 +188,47 @@ window.NoraWinter = (() => {
       !mediaPaused && !document.body.classList.contains('intro-playing') &&
       !document.querySelector('.nora-game-screen') && !playingMedia;
     if (!shouldPlay) {
-      if (loop) {
-        loopOffset = enabled ? (loopOffset + audio.currentTime - loopStarted) % buffer.duration : 0;
-        loop.stop();
-        loop.disconnect();
-        loop = null;
-      }
+      if (audio && !audio.paused) audio.pause();
       return;
     }
-    if (gesture) {
-      const Context = window.AudioContext || window.webkitAudioContext;
-      if (!Context) return;
-      try {
-        if (!audio) {
-          audio = new Context();
-          gain = audio.createGain();
-          gain.gain.value = .14;
-          gain.connect(audio.destination);
-          audio.addEventListener('statechange', () => syncAudio());
-        }
-        if (audio.state !== 'running') void audio.resume().catch(() => {});
-      } catch { return; }
+    if (!gesture && !audioUnlocked) return;
+    if (!audio) {
+      audio = new Audio('/winter-theme.mp3?v=1');
+      audio.loop = true;
+      audio.volume = .28;
     }
-    if (audio?.state !== 'running' || loop) return;
-    if (!buffer) {
-      scorePending ||= Promise.resolve().then(buildScore).then(score => {
-        buffer = score;
-        syncAudio();
-      }).catch(() => {}).finally(() => { scorePending = null; });
-      return;
-    }
-    loop = audio.createBufferSource();
-    loop.buffer = buffer;
-    loop.loop = true;
-    loop.connect(gain);
-    loopStarted = audio.currentTime;
-    loop.start(0, loopOffset);
+    if (!audio.paused) return;
+    audioUnlocked = true;
+    audio.play().catch(error => {
+      if (error.name !== 'AbortError') audioUnlocked = false;
+    });
   }
 
-  // An original celesta waltz, rendered once so the background loop has no timers or network dependency.
-  function buildScore() {
-    const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-    const rate = 24000, beat = .56;
-    const melody = [
-      [76, 79, 81, 79], [74, 76, 79], [72, 76, 81, 84], [83, 79, 74],
-      [76, 79, 84, 88], [86, 81, 77], [79, 83, 86, 83], [81, 77, 74],
-      [76, 81, 84, 81], [74, 79, 83], [77, 81, 86, 89], [88, 84, 79],
-      [84, 81, 76, 72], [77, 81, 84], [74, 77, 83, 86], [84, 79, 72],
-    ];
-    const chords = [
-      [48, 55, 64], [47, 55, 62], [45, 52, 60], [43, 55, 62],
-      [48, 55, 64], [41, 53, 60], [43, 55, 62], [50, 57, 65],
-      [45, 52, 64], [47, 55, 62], [50, 57, 65], [48, 55, 64],
-      [45, 52, 60], [41, 53, 60], [43, 55, 62], [48, 55, 64],
-    ];
-    const score = new Offline(1, Math.ceil(melody.length * 3 * beat * rate), rate);
-    function tone(note, ratio, start, attack, length, volume) {
-      const oscillator = score.createOscillator();
-      const envelope = score.createGain();
-      oscillator.frequency.value = 440 * Math.pow(2, (note - 69) / 12) * ratio;
-      envelope.gain.setValueAtTime(.0001, start);
-      envelope.gain.exponentialRampToValueAtTime(volume, start + attack);
-      envelope.gain.exponentialRampToValueAtTime(.0001, start + length);
-      oscillator.connect(envelope).connect(score.destination);
-      oscillator.start(start);
-      oscillator.stop(start + length);
+  function decorate(element) {
+    for (const target of element.querySelectorAll(ornamentTargets)) {
+      if (target.dataset.winterTrim !== undefined) continue;
+      target.dataset.winterTrim = getComputedStyle(target).position === 'static' ? 'relative' : '';
+      const trim = document.createElement('span');
+      trim.className = 'winter-frost';
+      trim.setAttribute('aria-hidden', 'true');
+      trim.innerHTML = '<i></i><i></i><i></i><i></i><i></i>';
+      target.insertBefore(trim, target.children.length > 1 ? target.lastElementChild : null);
     }
-    melody.forEach((notes, bar) => {
-      const start = bar * 3 * beat;
-      notes.forEach((note, index) => {
-        const offset = (notes.length === 4 ? [0, .75, 1.5, 2.25] : [0, 1, 2])[index] * beat;
-        tone(note, 1, start + offset, .009, .45, .25);
-        tone(note, 2.01, start + offset, .006, .32, .072);
-        tone(note, 3.99, start + offset, .004, .17, .033);
-        tone(note, 1, start + offset + .13, .016, .34, .024);
-      });
-      chords[bar].forEach((note, index) => {
-        tone(note, 1, start + .06 + index * .035, .16, 1.47, index ? .085 : .13);
-        tone(note + 12, 1, start + .63 + index * .14, .015, .53, .047);
-      });
-    });
-    return score.startRendering();
   }
 
   function reflect() {
     const active = Boolean(app && enabled);
     const visible = Boolean(app && season && !immersive.has(page) && (page === 'home' || active));
-    root.toggleAttribute('data-nora-winter', active && !immersive.has(page));
+    const themed = active && !immersive.has(page);
+    if (root.hasAttribute('data-nora-winter') !== themed) {
+      root.toggleAttribute('data-nora-winter', themed);
+      applyProfileTheme(data?.profile);
+    }
+    if (themed) decorate(app);
+    else for (const target of app?.querySelectorAll('[data-winter-trim]') || []) {
+      target.querySelector(':scope > .winter-frost')?.remove();
+      delete target.dataset.winterTrim;
+    }
     if (visible) {
       if (!rail) makeRail();
       if (rail.parentElement !== app) app.prepend(rail);
@@ -381,7 +341,7 @@ window.NoraWinter = (() => {
 
   // When coming back with lights saved, the WebView still needs a fresh gesture for audio.
   document.addEventListener('click', event => {
-    if (event.isTrusted && !event.target.closest('[data-winter-action="sound"],[data-winter-action="off"]') &&
+    if (enabled && event.isTrusted && !event.target.closest('[data-winter-action="sound"],[data-winter-action="off"]') &&
         !event.target.closest('audio,video,[data-track-toggle],[data-music-play],[data-mini-toggle]')) syncAudio(true);
   });
   for (const event of ['play', 'pause', 'ended', 'volumechange']) {

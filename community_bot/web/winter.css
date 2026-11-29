@@ -36,7 +36,7 @@
   background: color-mix(in srgb, #efb566 12%, var(--glass-panel));
   border-color: color-mix(in srgb, #b57e3a 48%, var(--glass-line));
 }
-.winter-rail [data-winter-action="visit"] { padding-inline: 10px; }
+.winter-rail [data-winter-action="visit"] { padding-inline: 10px; white-space: nowrap; }
 .winter-rail[data-lit="false"] button:not([data-winter-action="ignite"]),
 .winter-rail[data-lit="true"] :is([data-winter-action="ignite"], .winter-bulbs-off) { display: none; }
 .winter-rail [data-winter-action="sound"][aria-pressed="false"] { color: var(--glass-muted); }
@@ -162,12 +162,6 @@
   76%, 100% { opacity: 1; }
 }
 
-[data-nora-winter] #app {
-  background-image:
-    radial-gradient(ellipse 180px 160px at 10% 0, #65b4b719, transparent),
-    radial-gradient(ellipse 170px 170px at 94% 1%, #e0a55b20, transparent);
-  background-repeat: no-repeat;
-}
 #app[data-screen="games"] > .winter-rail { flex: none; margin-bottom: 3px; }
 body:has(.nora-game-screen) .winter-rail { visibility: hidden; }
 
@@ -354,4 +348,121 @@ body:has(.nora-game-screen) .winter-rail { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .winter-rail *, #winter-courtyard * { animation: none !important; transition: none !important; }
   .winter-stage:not(.winter-rendered).winter-shaking::after { opacity: 1; }
+}
+
+/* A temporary palette for the whole shell, including Telegram's chrome. */
+:root[data-app-theme="winter"],
+:root[data-app-theme="winter"] #sheet:has(#person-profile) {
+  color-scheme: dark;
+  --nora-background: #06170f;
+  --nora-surface: #10291e;
+  --nora-control: #173a2b;
+  --nora-divider: #b2f3cd39;
+  --nora-text: #f3faf1;
+  --nora-secondary: #b9d4c2;
+  --nora-positive: #a5ebc1;
+  --nora-online: #85f3b2;
+  --red: #81dfaa;
+  --on-red: #07190f;
+  --red-text: #a4efc6;
+  --theme-glow: #46af7950;
+  --theme-music-bg: #0b2118;
+  --theme-music-surface: #15352a;
+  --theme-music-control: #194234;
+  --theme-music-muted: #c1e1cd;
+  --theme-music-divider: #9effcd42;
+  --theme-music-glow: #5aeab769;
+  --theme-wave-filter: hue-rotate(60deg);
+}
+
+[data-app-theme="winter"] #app {
+  background-image:
+    radial-gradient(ellipse 165px 225px at 1% 0, #3dba7540, transparent),
+    radial-gradient(ellipse 150px 185px at 100% 0, #edbd7241, transparent),
+    radial-gradient(circle at 6px 19px, #d8fff573 0 1px, transparent 2px),
+    radial-gradient(circle at calc(100% - 7px) 64px, #fff2ca6e 0 1px, transparent 2px),
+    radial-gradient(circle at 11px 118px, #fff3c446 0 1px, transparent 2px),
+    radial-gradient(circle at calc(100% - 11px) 168px, #cbffe65c 0 1px, transparent 2px);
+  background-size: 100% 320px, 100% 285px, 100% 197px, 100% 211px, 100% 223px, 100% 239px;
+  background-repeat: no-repeat, no-repeat, repeat-y, repeat-y, repeat-y, repeat-y;
+}
+[data-app-theme="winter"] #nav {
+  border-top-color: #9cf4c976;
+}
+[data-app-theme="winter"] .winter-rail {
+  background: linear-gradient(95deg, #173f2d, #153528 51%, #223b29);
+  border: 1px solid #a3f8c941;
+  border-radius: 16px;
+  padding: 4px;
+}
+[data-app-theme="winter"] .winter-rail button:not([data-winter-action="garland"]) {
+  background: #0c271db8;
+}
+[data-app-theme="winter"] .winter-bulbs i {
+  animation-duration: 2.7s;
+}
+
+/* The snow and lights sit outside the content flow and never take pointer input. */
+.winter-frost { display: none; }
+[data-app-theme="winter"] [data-winter-trim="relative"] { position: relative; }
+[data-app-theme="winter"] [data-winter-trim] > .winter-frost {
+  display: flex;
+  align-items: start;
+  justify-content: space-evenly;
+  gap: 1px;
+  pointer-events: none;
+  position: absolute;
+  z-index: 2;
+  inset: 0 8px auto;
+  width: auto;
+  height: 10px;
+  margin: 0;
+  border-radius: 0 0 42% 44%;
+  border-bottom: 1px solid #decb8d90;
+  background:
+    radial-gradient(ellipse at 15% 1px, #ecfff5 0 5px, transparent 7px),
+    radial-gradient(ellipse at 77% 0, #f2fff5 0 11px, transparent 13px),
+    radial-gradient(ellipse at 91% 0, #cafbebd9 0 6px, transparent 9px);
+}
+[data-app-theme="winter"] [data-winter-trim] > .winter-frost i {
+  display: block;
+  width: 5px;
+  height: 6px;
+  margin-top: 4px;
+  border-radius: 35% 35% 65% 65%;
+  background: var(--frost-lamp, #ffe77c);
+  box-shadow: 0 0 7px 2px var(--frost-lamp, #ffe77c);
+  animation: winter-button-lamp 2.5s ease-in-out infinite alternate;
+  transform: rotate(11deg);
+}
+[data-app-theme="winter"] [data-winter-trim] > .winter-frost i:nth-child(2n) {
+  margin-top: 7px;
+  --frost-lamp: #ff779d;
+  animation-delay: -.7s;
+}
+[data-app-theme="winter"] [data-winter-trim] > .winter-frost i:nth-child(3) {
+  margin-top: 8px;
+  --frost-lamp: #7cf6ff;
+  animation-delay: -1.3s;
+}
+[data-app-theme="winter"] [data-winter-trim] > .winter-frost i:nth-child(5) {
+  --frost-lamp: #a2ff97;
+  animation-delay: -2.1s;
+}
+[data-app-theme="winter"] [data-winter-trim]:nth-child(even) > .winter-frost {
+  inset-inline: 13px;
+  transform: scaleX(-1);
+}
+[data-app-theme="winter"] [data-winter-trim]:nth-child(even) > .winter-frost i:nth-child(2) {
+  --frost-lamp: #c4a3ff;
+}
+[data-app-theme="winter"] [data-winter-trim]:nth-child(even) > .winter-frost i:nth-child(4) {
+  --frost-lamp: #ffad62;
+}
+@keyframes winter-button-lamp {
+  0%, 25% { opacity: .48; }
+  68%, 100% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-app-theme="winter"] [data-winter-trim] > .winter-frost i { animation: none; }
 }
