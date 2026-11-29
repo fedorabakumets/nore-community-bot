@@ -90,7 +90,10 @@ class CityGateMiddleware(BaseMiddleware):
             return await handler(event, data)
         if isinstance(event, Message):
             trigger = message_trigger(event)
-            if trigger and trigger[0] in {"punish", "rulevoid"}:
+            if trigger and (
+                trigger[0] in {"punish", "rulevoid"}
+                or (trigger[0] in {"ban", "unban"} and event.chat.type in {"group", "supergroup"})
+            ):
                 return await handler(event, data)
         user = await db.get_user(actor.id)
         action = (event.data or "") if isinstance(event, CallbackQuery) else ""

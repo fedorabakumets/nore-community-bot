@@ -215,3 +215,12 @@ async def test_city_typo_suggests_verified_popular_match(monkeypatch):
     assert candidates[0]["name"] == "Москва"
     assert candidates[0]["id"].startswith("p:")
 
+
+
+@pytest.mark.parametrize("text", ["Нора бан 7d причина", "Нора разбан причина"])
+async def test_manual_moderation_commands_reach_permission_handler_without_city(city_setup, text):
+    _, data = city_setup
+    event = member_message(text, group=True)
+    handler = AsyncMock(return_value="handled")
+    assert await CityGateMiddleware()(handler, event, data) == "handled"
+    handler.assert_awaited_once_with(event, data)

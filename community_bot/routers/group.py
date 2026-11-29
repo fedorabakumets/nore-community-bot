@@ -1122,7 +1122,7 @@ async def lift_chat_ban(bot: Bot, db: Database, settings: Settings, chat_id: int
         await db.release_ban_reset(target_id)
 
 
-@router.message(command_or_alias("ban"), F.chat.type.in_({"group", "supergroup"}))
+@moderation_router.message(command_or_alias("ban"), F.chat.type.in_({"group", "supergroup"}))
 async def ban_member(message: Message, db: Database, settings: Settings, bot: Bot) -> None:
     if not await _require_perm(message, db, settings, PERM_BAN) or not message.from_user:
         return
@@ -1160,7 +1160,7 @@ async def ban_member(message: Message, db: Database, settings: Settings, bot: Bo
     )
 
 
-@router.message(command_or_alias("unban"), F.chat.type.in_({"group", "supergroup"}))
+@moderation_router.message(command_or_alias("unban"), F.chat.type.in_({"group", "supergroup"}))
 async def unban_member(message: Message, db: Database, settings: Settings, bot: Bot) -> None:
     if not await _require_perm(message, db, settings, PERM_BAN) or not message.from_user:
         return

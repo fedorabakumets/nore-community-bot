@@ -594,8 +594,9 @@ async def main() -> None:
         dispatcher["openrouter_chat"] = OpenRouterChat(db, settings)
 
     from community_bot.birthday import birthday_job
-    from community_bot.command_registry import load_registry
+    from community_bot.command_registry import load_registry, restore_manual_ban_once
 
+    await restore_manual_ban_once(db)
     await load_registry(db)
     command_setup_task = asyncio.create_task(
         retry_transient_telegram_setup(

@@ -268,6 +268,33 @@ def apply_rows(rows: list[dict[str, object]]) -> None:
     _reindex()
 
 
+async def restore_manual_ban_once(db: object) -> None:
+    """Restore the administrator's manual ban command without changing other commands."""
+    from community_bot.database import Database
+
+    if not isinstance(db, Database) or await db.get_bot_state("manual_ban_restored_v1"):
+        return
+    rows = await db.list_command_overrides()
+    for row in rows:
+        if row["slug"] != "ban":
+            continue
+        # Preserve custom text, TTL, options and existing aliases.
+        restore_defaults()
+        apply_rows([row])
+        view = get_command("ban")
+        if view is not None:
+            aliases = list(dict.fromkeys((*view.aliases, *COMMAND_ALIASES["ban"])))
+            await db.save_command_override(
+                "ban", kind="builtin", enabled=True, title=view.title,
+                description=view.description, aliases=aliases,
+                ttl_seconds=None if view.ttl is None else int(view.ttl),
+                scope="group" if view.scope == "private" else view.scope,
+                reply_text=view.reply_text, options=view.options,
+            )
+        break
+    await db.set_bot_state("manual_ban_restored_v1", "1")
+
+
 async def load_registry(db: object) -> None:
     from community_bot.database import Database
 

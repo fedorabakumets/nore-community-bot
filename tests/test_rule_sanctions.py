@@ -194,3 +194,35 @@ async def test_rule_mute_preserves_longer_telegram_restriction(env):
     await punish_by_rule(command("Нора нарушение 2.1.4"), db, settings, bot)
     bot.restrict_chat_member.assert_not_awaited()
     assert len(await rules.case_history(db, 7)) == 1
+
+
+async def test_manual_ban_routes_before_general_commands():
+    from community_bot.routers.group import ban_member, moderation_router, unban_member
+
+    handlers = [handler.callback for handler in moderation_router.message.handlers]
+    assert ban_member in handlers
+    assert unban_member in handlers
+
+
+async def test_manual_ban_restoration_is_once_and_preserves_other_settings(tmp_path):
+    from community_bot.command_registry import get_command, load_registry, restore_defaults, restore_manual_ban_once
+
+    db = Database(tmp_path / "manual_ban.db")
+    await db.initialize()
+    options = dict(kind="builtin", enabled=False, title="Бан", description="Ручной бан",
+                   aliases=["блок"], ttl_seconds=45, scope="private", reply_text="", options={})
+    await db.save_command_override("ban", **options)
+    await db.save_command_override("mute", **options)
+    try:
+        await restore_manual_ban_once(db)
+        await load_registry(db)
+        ban = get_command("ban")
+        assert ban.enabled and ban.scope == "group" and ban.ttl == 45
+        assert "бан" in ban.aliases and "блок" in ban.aliases
+        assert not get_command("mute").enabled
+        await db.save_command_override("ban", **options)
+        await restore_manual_ban_once(db)
+        await load_registry(db)
+        assert not get_command("ban").enabled
+    finally:
+        restore_defaults()
