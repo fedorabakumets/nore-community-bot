@@ -24,7 +24,7 @@ window.NoraPeople = (() => {
     return NoraI18n.t("Был в сети давно");
   }
   function beat(active) {
-    if(!started||!auth||data?.profile.fill_percent!==100)return;
+    if(!started||!auth||!data?.user)return;
     fetch('/api/presence',{method:'POST',keepalive:!active,headers:{Authorization:'tma '+auth,'Content-Type':'application/json'},
       body:JSON.stringify({session,seq:++seq,active})}).catch(()=>{});
   }
