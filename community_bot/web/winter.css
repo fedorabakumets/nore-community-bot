@@ -394,12 +394,21 @@ body:has(.nora-game-screen) .winter-rail { visibility: hidden; }
   .winter-snowfall i { top: var(--rest); opacity: .25; animation: none; }
 }
 :root[data-app-theme="winter"] body:not(.nora-desktop) #app[data-screen="lk"]:has(#profile-photo img) {
-  padding-top: max(var(--safe-top), calc(var(--device-top) + 56px));
+  --winter-profile-top: calc(max(var(--safe-top), var(--device-top) + 56px) + 4px);
+  position: relative;
+}
+:root[data-app-theme="winter"] body:not(.nora-desktop) #app[data-screen="lk"]:has(#profile-photo img) > .winter-rail {
+  position: absolute;
+  z-index: 4;
+  top: var(--winter-profile-top);
+  left: calc(var(--glass-gutter) + var(--safe-left));
+  right: calc(var(--glass-gutter) + var(--safe-right));
+  margin: 0;
 }
 :root[data-app-theme="winter"] body:not(.nora-desktop) #app[data-screen="lk"] .lk-photo-wrap:has(img) #change-avatar {
-  top: 10px;
+  top: calc(var(--winter-profile-top) + 62px);
 }
-:root[data-app-theme="winter"] #app[data-screen="lk"] .winter-rail {
+:root[data-app-theme="winter"] #app[data-screen="lk"] > .winter-rail {
   margin-bottom: 16px;
 }
 [data-app-theme="winter"] #nav {
