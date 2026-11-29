@@ -14,6 +14,12 @@ STATUS_EMOJI = {STATUS_GREEN: "🟢", STATUS_YELLOW: "🟡", STATUS_RED: "🔴"}
 SYSTEM_ACTOR_ID = 0
 
 ACTION_LABELS: dict[str, str] = {
+    "rule_warn": "Предупреждение по правилам",
+    "rule_mute": "Мут по правилам",
+    "rule_ban": "Бан по правилам",
+    "rule_pending": "Санкция по правилам ожидает проверки",
+    "rule_failed": "Санкция по правилам отклонена Telegram",
+    "rule_void": "Отмена решения по правилам",
     "mute": "Мут",
     "unmute": "Снятие мута",
     "unmute_all": "Массовое снятие мутов",
@@ -68,8 +74,8 @@ ACTION_LABELS: dict[str, str] = {
     "contest_cancel": "Конкурс снят",
 }
 
-PUNITIVE_ACTIONS = {"mute", "warn", "kick", "ban"}
-REVERSAL_ACTIONS = {"unmute", "unmute_all", "unwarn", "unban"}
+PUNITIVE_ACTIONS = {"mute", "warn", "kick", "ban", "rule_warn", "rule_mute", "rule_ban", "rule_pending", "rule_failed"}
+REVERSAL_ACTIONS = {"unmute", "unmute_all", "unwarn", "unban", "rule_void"}
 _DOUBTFUL_WITHOUT_REASON = {
     "give_cookies",
     "set_cookies",

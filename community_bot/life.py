@@ -25,9 +25,6 @@ ACHIEVEMENTS = {
     "lottery": ("В котле", "Вошли в розыгрыш"),
 }
 
-WARN_MUTE_AT = 3
-WARN_KICK_AT = 5
-WARN_MUTE_HOURS = 24
 
 
 def gift_item_from_args(raw: str | list[str] | None) -> str | None:

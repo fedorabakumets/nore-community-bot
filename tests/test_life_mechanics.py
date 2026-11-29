@@ -3,8 +3,6 @@ from types import SimpleNamespace
 from community_bot.aliases import parse_trigger, remainder_text
 from community_bot.keyboards import shop_category_keyboard
 from community_bot.life import (
-    WARN_KICK_AT,
-    WARN_MUTE_AT,
     gift_item_from_args,
     matches_stop_word,
     vitrine_active,
@@ -19,11 +17,6 @@ def test_gift_aliases_and_remainder() -> None:
     assert gift_item_from_args("набор") == "season_pack"
     assert remainder_text("подарить щит") == "щит"
     assert parse_trigger("розыгрыш итог") == ("lotterydraw", "")
-
-
-def test_warn_ladder_thresholds() -> None:
-    assert WARN_MUTE_AT == 3
-    assert WARN_KICK_AT == 5
 
 
 def test_vitrine_and_stop_words() -> None:

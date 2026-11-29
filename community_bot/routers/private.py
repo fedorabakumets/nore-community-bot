@@ -104,7 +104,7 @@ from community_bot.private_rich import fresh_private_panel, send_private_copy, s
 from community_bot.profile_fields import parse_birth_date, profile_age
 from community_bot.restart import play_countdown, try_begin
 from community_bot.routers.flows import restore_private_menu
-from community_bot.staff_guide import staff_guide_text
+from community_bot.staff_guide import STAFF_GUIDE_VERSION, staff_guide_text
 from community_bot.states import AdminFlow, ApplicationForm, ModeratorReply, TicketForm
 from community_bot.texts import (
     APPLICATION_PHOTO_PROMPT,
@@ -927,7 +927,7 @@ async def admin_staff_guide(callback: CallbackQuery, db: Database, settings: Set
     back = InlineKeyboardMarkup(
         inline_keyboard=[[InlineKeyboardButton(text="↩️ Назад", callback_data="admin:system", style=STYLE_CLOSE)]]
     )
-    if url:
+    if url and await db.get_bot_state("staff_guide_version") == STAFF_GUIDE_VERSION:
         markup = InlineKeyboardMarkup(
             inline_keyboard=[
                 [InlineKeyboardButton(text="Открыть Telegraph", url=url, style=STYLE_GO)],
@@ -950,9 +950,13 @@ async def admin_staff_guide(callback: CallbackQuery, db: Database, settings: Set
         parse_mode="HTML",
         reply_markup=back,
     )
-    remaining = text
-    while remaining:
-        chunk, remaining = remaining[:3500], remaining[3500:]
+    chunk = ""
+    for part in text.split("\n\n"):
+        if len(chunk) + len(part) + 2 > 3500:
+            await callback.message.answer(chunk, parse_mode="HTML")
+            chunk = ""
+        chunk += ("\n\n" if chunk else "") + part
+    if chunk:
         await callback.message.answer(chunk, parse_mode="HTML")
 
 

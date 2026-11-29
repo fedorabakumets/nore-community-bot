@@ -88,6 +88,10 @@ class CityGateMiddleware(BaseMiddleware):
         db, settings = data.get("db"), data.get("settings")
         if db is None or settings is None:
             return await handler(event, data)
+        if isinstance(event, Message):
+            trigger = message_trigger(event)
+            if trigger and trigger[0] in {"punish", "rulevoid"}:
+                return await handler(event, data)
         user = await db.get_user(actor.id)
         action = (event.data or "") if isinstance(event, CallbackQuery) else ""
 

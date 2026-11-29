@@ -277,7 +277,9 @@ def test_updates_are_admin_only_and_numbered() -> None:
     assert "бункер" in labels
     assert "контрабанд" not in labels
     guide = staff_guide_text()
-    assert "/mute 30m" in guide
+    assert "Нора нарушение 2.1.1" in guide
+    assert "/rulevoid 123" in guide
+    assert "Нора мут 30m" in guide
     assert "/purge 50" in guide
     assert "/botsweep" in guide
     assert "Перезапустить бота" in guide

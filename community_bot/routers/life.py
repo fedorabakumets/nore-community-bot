@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import html
 from contextlib import suppress
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
@@ -33,9 +33,6 @@ from community_bot.helpers import (
 )
 from community_bot.keyboards import STYLE_GO, ibtn, shop_confirm_keyboard
 from community_bot.life import (
-    WARN_KICK_AT,
-    WARN_MUTE_AT,
-    WARN_MUTE_HOURS,
     gift_item_from_args,
     unlock,
 )
@@ -630,22 +627,3 @@ async def captcha_ok(callback: CallbackQuery, db: Database, bot: Bot, settings: 
     await callback.answer("Добро пожаловать.")
     if callback.message and callback.message.chat.type == "private":
         await callback.message.answer("Можно писать в чат.")
-
-
-async def apply_warn_ladder(bot: Bot, message: Message, target_id: int, warnings: int) -> str:
-    extra = ""
-    if warnings >= WARN_KICK_AT:
-        with suppress(*_TG_ERRORS):
-            await bot.ban_chat_member(message.chat.id, target_id)
-            await bot.unban_chat_member(message.chat.id, target_id, only_if_banned=True)
-        extra = " Лесенка: кик."
-    elif warnings >= WARN_MUTE_AT:
-        with suppress(*_TG_ERRORS):
-            await bot.restrict_chat_member(
-                message.chat.id,
-                target_id,
-                permissions=ChatPermissions(can_send_messages=False),
-                until_date=datetime.now(UTC) + timedelta(hours=WARN_MUTE_HOURS),
-            )
-        extra = f" Лесенка: мут {WARN_MUTE_HOURS} ч."
-    return extra

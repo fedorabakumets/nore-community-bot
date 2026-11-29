@@ -12,7 +12,7 @@ from aiogram.exceptions import TelegramServerError
 from aiogram.methods import RestrictChatMember
 
 from community_bot.database import Database
-from community_bot.staff_chat_moderation import capabilities, action, audit
+from community_bot.staff_chat_moderation import action, audit, capabilities
 
 GROUP = -100123456789
 OP = "26b12345-aaaa-4bbb-8ccc-123456789abc"
@@ -121,6 +121,7 @@ async def test_nonstaff_or_forged_actions_are_rejected(tmp_path):
 @pytest.mark.asyncio
 async def test_warning_updates_counter_audit_and_duplicate_is_ignored(tmp_path):
     db, _, bot, app = await environment(tmp_path)
+    await db.set_warnings(8, 4)
     baseline = (await db.get_user(8))["warnings"]
     first = await action(Request(app, 21, payload("warn")))
     assert first.status == 200
@@ -137,6 +138,8 @@ async def test_warning_updates_counter_audit_and_duplicate_is_ignored(tmp_path):
     assert logs[0]["reason"] == "Нарушение правил"
     assert "Mini App NORA" in logs[0]["details"]
     assert bot.get_chat_member.await_count >= 1
+    bot.restrict_chat_member.assert_not_awaited()
+    bot.ban_chat_member.assert_not_awaited()
     # Unwarn is a distinct operation with a distinct ID.
     undo = await action(Request(app, 21, payload(
         "unwarn", operation_id="36b12345-aaaa-4bbb-8ccc-123456789abc",
@@ -177,7 +180,9 @@ async def test_delete_is_telegram_delete_not_just_hide(tmp_path):
         "SELECT * FROM staff_chat_messages WHERE chat_id=? AND message_id=?",
         (GROUP, 500),
     ) is None
-    log = await db.fetchone("SELECT action,reason FROM admin_audit_log WHERE action='delete_message' ORDER BY id DESC LIMIT 1")
+    log = await db.fetchone(
+        "SELECT action,reason FROM admin_audit_log WHERE action='delete_message' ORDER BY id DESC LIMIT 1",
+    )
     assert log["action"] == "delete_message"
     # No repeated Telegram deletion if the source was removed.
     assert (await action(Request(app, 20, payload("delete")))).status == 404

@@ -8,7 +8,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import re
 from datetime import UTC, datetime, timedelta
 
 from aiogram.enums import ChatMemberStatus
@@ -16,13 +15,18 @@ from aiogram.exceptions import TelegramAPIError, TelegramRetryAfter
 from aiogram.types import ChatPermissions
 from aiohttp import web
 
+from community_bot import staff_chat_delivery as dispatch
 from community_bot.audit import person_label
 from community_bot.helpers import can_manage_user, has_permission
 from community_bot.permissions import (
-    PERM_AUDIT, PERM_BAN, PERM_KICK, PERM_MUTE, PERM_PURGE, PERM_WARN,
+    PERM_AUDIT,
+    PERM_BAN,
+    PERM_KICK,
+    PERM_MUTE,
+    PERM_PURGE,
+    PERM_WARN,
 )
 from community_bot.staff_chat import discard, staff_allowed
-from community_bot import staff_chat_delivery as dispatch
 
 logger = logging.getLogger(__name__)
 PERMISSION = {
@@ -238,13 +242,7 @@ async def action(request: web.Request) -> web.Response:
             log_action, log_target = "unmute", str(target_id)
         elif operation == "warn":
             warnings = await db.add_warning(target_id)
-            # Existing warning ladder stays active in Mini App too.
-            from community_bot.routers.life import apply_warn_ladder
-            from types import SimpleNamespace
-            ladder = await apply_warn_ladder(
-                bot, SimpleNamespace(chat=SimpleNamespace(id=chat_id)), target_id, warnings,
-            )
-            action_details += f" · всего предупреждений: {warnings}{ladder}"
+            action_details += f" · всего предупреждений: {warnings}"
             log_action, log_target = "warn", str(target_id)
         elif operation == "unwarn":
             warnings = await db.remove_warning(target_id)

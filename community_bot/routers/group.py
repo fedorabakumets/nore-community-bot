@@ -49,10 +49,12 @@ from aiogram.types import (
 )
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from community_bot import social_likes
+from community_bot import rule_sanctions, social_likes
 from community_bot.access import needs_reapplication
 from community_bot.aliases import command_or_alias, is_command_message, remainder_args, strip_command_address
 from community_bot.audit import (
+    STATUS_RED,
+    STATUS_YELLOW,
     SYSTEM_ACTOR_ID,
     duration_label,
     parse_punitive_args,
@@ -146,6 +148,8 @@ from community_bot.ui_owner import bind_ui_owner
 router = Router(name="community")
 moderation_router = Router(name="community_moderation")
 _bulk_unmute_lock = asyncio.Lock()
+_rule_sanction_lock = asyncio.Lock()
+_RULE_PERMISSIONS = {"warn": (PERM_WARN,), "mute": (PERM_WARN, PERM_MUTE), "ban": (PERM_BAN,)}
 _like_limit_notices: dict[tuple[int, int], float] = {}
 _LIKE_NOTICE_COOLDOWN = 300
 
@@ -1189,6 +1193,207 @@ async def unban_member(message: Message, db: Database, settings: Settings, bot: 
     await _respond(message, f"Пользователь разблокирован · {html.escape(reason)}.")
 
 
+async def _can_use_rule_commands(message: Message, db: Database, settings: Settings) -> bool:
+    actor = message.from_user
+    if actor is None or actor.is_bot or message.sender_chat:
+        return False
+    if not settings.community_chat_id or (message.chat.type != "private"
+                                          and message.chat.id != settings.community_chat_id):
+        await _respond(message, "Команда работает в основном чате Норы и в личке бота.")
+        return False
+    if (await has_permission(db, settings, actor.id, PERM_WARN)
+            or await has_permission(db, settings, actor.id, PERM_BAN)):
+        return True
+    await _respond(message, "Недостаточно прав для этой команды.")
+    return False
+
+
+@moderation_router.message(command_or_alias("punish"), F.chat.type.in_({"private", "group", "supergroup"}))
+async def punish_by_rule(message: Message, db: Database, settings: Settings, bot: Bot) -> None:
+    actor, chat_id = message.from_user, settings.community_chat_id
+    if not await _can_use_rule_commands(message, db, settings) or actor is None or chat_id is None:
+        return
+    reply = message.reply_to_message if message.chat.id == chat_id else None
+    target, args, explicit = await resolve_command_target(message, db)
+    if not target or (not explicit and not reply):
+        await _respond(message, "Ответьте «Нора нарушение 2.1.1» или напишите «/punish @имя 2.1.1».")
+        return
+    target_id = int(target["user_id"])
+    if reply and (reply.sender_chat or not reply.from_user or reply.from_user.id != target_id):
+        await _respond(message, "Укажите участника, которому принадлежит сообщение, или отправьте команду отдельно.")
+        return
+    try:
+        codes, private = rule_sanctions.parse_codes(args)
+    except ValueError as exc:
+        await _respond(message, str(exc), parse_mode=None)
+        return
+
+    async with _rule_sanction_lock:
+        result = await _apply_rule_case(message, db, settings, bot, actor, target, codes, private, reply)
+    if isinstance(result, str):
+        await _respond(message, result, parse_mode=None)
+        return
+
+    case_id, decision, kept_mute = result
+    sanction = decision.sanction.label
+    if decision.banned == ("2.6",):
+        sanction += " за общий рецидив (2.6)"
+    if kept_mute:
+        sanction += ". Действующий мут сохранён"
+    reference = f"Дело №{case_id} · пункты {', '.join(codes)}"
+    labels = ", ".join(dict.fromkeys(rule_sanctions.BY_CODE[code].title for code in codes))
+    try:
+        delivered = bool(await bot.send_message(
+            target_id, f"Нора · {reference}\n{labels}\n{sanction}.\n"
+            "Обжалование: напишите «вопрос» боту в течение 24 часов.",
+            parse_mode=None,
+        ))
+    except TelegramAPIError:
+        delivered = False
+    if message.chat.type == "private":
+        notice = "" if delivered else "\nУчастнику не удалось доставить сообщение в личку."
+    else:
+        notice = "\nОбжалование: напишите «вопрос» боту в течение 24 часов."
+    await _respond(
+        message, f"{_target_display(target)} · {reference}\n{sanction}.{notice}", parse_mode="HTML",
+    )
+
+
+async def _apply_rule_case(
+    message: Message, db: Database, settings: Settings, bot: Bot, actor: User, target: dict[str, Any],
+    codes: tuple[str, ...], private: bool, reply: Message | None,
+) -> tuple[int, rule_sanctions.Decision, bool] | str:
+    chat_id = settings.community_chat_id
+    assert chat_id is not None
+    target_id = int(target["user_id"])
+    if (target_id == actor.id or await is_bot(db, target, bot.id)
+            or not await can_manage_user(db, settings, actor.id, target_id)):
+        return "Наказать можно только участника с более низким рангом."
+    source_id = reply.message_id if reply else message.message_id
+    source = f"{message.chat.id}:{source_id}"
+    prefix = rule_sanctions.case_prefix(target_id) + source + ":"
+    cases = await rule_sanctions.case_history(db, target_id)
+    existing = next((case for key, case in cases.items() if key.startswith(prefix) and not case.voided), None)
+    if existing:
+        return f"По этому сообщению уже вынесено решение №{existing.audit_id}."
+    pending = await db.fetchone(
+        """SELECT pending.id FROM admin_audit_log pending
+           WHERE pending.target=? AND pending.action='rule_pending'
+             AND NOT EXISTS (
+               SELECT 1 FROM admin_audit_log void
+               WHERE void.action='rule_void' AND void.target=pending.target AND void.details=CAST(pending.id AS TEXT)
+             )
+           ORDER BY pending.id DESC LIMIT 1""",
+        (str(target_id),),
+    )
+    if pending:
+        return f"Результат дела №{pending['id']} требует ручной проверки в журнале и Telegram."
+    now = datetime.now(UTC)
+    decision = rule_sanctions.decide(codes, private, list(cases.values()), now.timestamp())
+    sanction = decision.sanction
+    for permission in _RULE_PERMISSIONS[sanction.kind]:
+        if not await has_permission(db, settings, actor.id, permission):
+            return "Недостаточно прав для рассчитанной санкции. Передайте случай администратору."
+    try:
+        member = await bot.get_chat_member(chat_id, target_id)
+    except TelegramAPIError:
+        return "Не удалось проверить статус участника в Telegram. Попробуйте позже."
+    if member.status in {ChatMemberStatus.ADMINISTRATOR, ChatMemberStatus.CREATOR, ChatMemberStatus.KICKED}:
+        return "Участник защищён правами Telegram или уже заблокирован."
+
+    reason = "Пункты " + ", ".join(codes) + (" · личные сообщения" if private else "")
+    details = sanction.label
+    if decision.banned == ("2.6",):
+        details += " · общий рецидив (2.6)"
+    evidence = f"|src:{source}" if reply else ""
+    audit_id = await db.log_admin_action(
+        actor.id, "rule_pending", str(target_id), details + evidence, reason=reason, status=STATUS_YELLOW,
+        actor_name=actor.full_name, target_name=person_label(target),
+    )
+    kept_mute = False
+    until = datetime.now(UTC) + timedelta(days=sanction.days)
+    try:
+        if sanction.kind == "ban":
+            applied = await bot.ban_chat_member(chat_id, target_id, **({"until_date": until} if sanction.days else {}))
+        elif sanction.kind == "mute":
+            if isinstance(member, ChatMemberRestricted) and not member.can_send_messages:
+                kept_mute = member.until_date.timestamp() == 0 or member.until_date >= until
+            applied = kept_mute or await bot.restrict_chat_member(
+                chat_id, target_id, permissions=ChatPermissions(can_send_messages=False), until_date=until,
+            )
+        else:
+            applied = True
+    except (TelegramBadRequest, TelegramForbiddenError, TelegramNotFound, TelegramRetryAfter):
+        applied = False
+    except TelegramAPIError:
+        return f"Telegram не подтвердил результат дела №{audit_id}. Сначала проверьте статус вручную."
+    if not applied:
+        await db.execute(
+            "UPDATE admin_audit_log SET action='rule_failed', status=? WHERE id=?",
+            (STATUS_RED, audit_id),
+        )
+        return f"Telegram отклонил санкцию по делу №{audit_id}. Проверьте права бота и статус участника."
+
+    if kept_mute:
+        details += " · действующий мут сохранён"
+    await rule_sanctions.record_case(
+        db, prefix + str(audit_id),
+        rule_sanctions.Case(audit_id, now.timestamp(), codes, sanction.days, decision.warned, decision.banned),
+        f"rule_{sanction.kind}", details + evidence,
+    )
+    return audit_id, decision, kept_mute
+
+
+@moderation_router.message(command_or_alias("rulevoid"), F.chat.type.in_({"private", "group", "supergroup"}))
+async def void_rule_case(message: Message, db: Database, settings: Settings) -> None:
+    actor = message.from_user
+    if not await _can_use_rule_commands(message, db, settings) or actor is None:
+        return
+    args = remainder_args(message.text or message.caption or "")
+    if not args or not args[0].isascii() or not args[0].isdecimal() or len(args[0]) > 18:
+        await _respond(message, "Укажите номер дела. Пример: /rulevoid 123 ошибка в решении.")
+        return
+    audit_id = int(args[0])
+    reason = " ".join(args[1:]).strip()
+    if not reason:
+        await _respond(message, "Добавьте причину отмены после номера дела.")
+        return
+    async with _rule_sanction_lock:
+        result = await _void_rule_case(db, settings, actor, audit_id, reason)
+    await _respond(message, result, parse_mode=None)
+
+
+async def _void_rule_case(db: Database, settings: Settings, actor: User, audit_id: int, reason: str) -> str:
+    row = await db.fetchone(
+        "SELECT action, target, target_name FROM admin_audit_log "
+        "WHERE id=? AND action IN ('rule_warn', 'rule_mute', 'rule_ban', 'rule_pending')",
+        (audit_id,),
+    )
+    if not row:
+        return "Дело с таким номером не найдено."
+    target_id = int(row["target"])
+    kind = row["action"].removeprefix("rule_")
+    for permission in _RULE_PERMISSIONS.get(kind, (PERM_BAN,)):
+        if not await has_permission(db, settings, actor.id, permission):
+            return "Недостаточно прав для отмены."
+    if target_id == actor.id or not await can_manage_user(db, settings, actor.id, target_id):
+        return "Недостаточно прав для отмены."
+    voided = await db.fetchone(
+        "SELECT 1 FROM admin_audit_log WHERE action='rule_void' AND target=? AND details=?",
+        (str(target_id), str(audit_id)),
+    )
+    if voided:
+        return "Решение уже исключено из истории повторов."
+    await db.log_admin_action(
+        actor.id, "rule_void", str(target_id), str(audit_id), reason=reason,
+        actor_name=actor.full_name, target_name=row["target_name"],
+    )
+    notice = f"Дело №{audit_id} исключено из истории повторов."
+    if kind != "warn":
+        notice += " Если санкция ещё действует, проверьте ограничения участника и снимите её в Telegram."
+    return notice
+
+
 @router.message(command_or_alias("warn"), F.chat.type.in_({"group", "supergroup"}))
 async def warn_member(message: Message, db: Database, settings: Settings, bot: Bot) -> None:
     if not await _require_perm(message, db, settings, PERM_WARN) or not message.from_user:
@@ -1202,6 +1407,9 @@ async def warn_member(message: Message, db: Database, settings: Settings, bot: B
     if error:
         await _respond(message, error)
         return
+    if duration and not await has_permission(db, settings, message.from_user.id, PERM_MUTE):
+        await _respond(message, "Для предупреждения с мутом нужно право «Мут».")
+        return
     warnings = await db.add_warning(int(target["user_id"]))
     mute_note = ""
     if duration is not None:
@@ -1210,9 +1418,6 @@ async def warn_member(message: Message, db: Database, settings: Settings, bot: B
             mute_note = f" + мут {duration_label(duration)}"
         except (TelegramBadRequest, TelegramForbiddenError) as exc:
             mute_note = f" (мут не встал: {exc})"
-    from community_bot.routers.life import apply_warn_ladder
-
-    ladder = await apply_warn_ladder(bot, message, int(target["user_id"]), warnings)
     details = f"всего {warnings}{mute_note}"
     if message.reply_to_message and message.reply_to_message.from_user and (
         message.reply_to_message.from_user.id == target["user_id"]
@@ -1230,7 +1435,7 @@ async def warn_member(message: Message, db: Database, settings: Settings, bot: B
     await _respond(
         message,
         f"⚠️ {_target_display(target)} получает предупреждение. Всего: {warnings}."
-        f" · {html.escape(reason)}{html.escape(mute_note)}{ladder}",
+        f" · {html.escape(reason)}{html.escape(mute_note)}",
         parse_mode="HTML",
     )
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from datetime import UTC, datetime, timedelta
 
 from aiogram import F, Router
@@ -49,6 +50,7 @@ from community_bot.profile_track import audio_block, get_track
 from community_bot.profile_visibility import visible_fields
 from community_bot.reply_rich import bot_publication
 from community_bot.routers.flows import restore_private_menu
+from community_bot.rule_sanctions import active_warnings, case_history
 from community_bot.shop_catalog import gift_price, shop_prices_for
 from community_bot.states import ProfileEdit
 from community_bot.ui_owner import bind_ui_owner
@@ -618,11 +620,14 @@ async def profile_warns(callback: CallbackQuery, db: Database) -> None:
     active = max(0, int(user.get("warnings") or 0))
     rows = rows[:active]
     await callback.answer()
-    if not rows:
-        body = "⚠️ <b>Варны</b>\n\nПока пусто — предупреждений нет."
-    else:
-        parts = [format_warn_entry(row, index) for index, row in enumerate(rows, start=1)]
-        body = "⚠️ <b>Варны</b>\n\n" + "\n\n".join(parts)
+    parts = [format_warn_entry(row, index) for index, row in enumerate(rows, start=1)]
+    cases = await case_history(db, callback.from_user.id)
+    active_cases = sorted(active_warnings(list(cases.values()), time.time()), key=lambda case: -case.audit_id)
+    if active_cases:
+        code_rows = [f"Дело №{case.audit_id} · пункты {', '.join(case.codes)}" for case in active_cases[:10]]
+        header = f"<b>По правилам Норы · {len(active_cases)}</b>"
+        parts.append("\n".join([header, *code_rows]))
+    body = "⚠️ <b>Варны</b>\n\n" + ("\n\n".join(parts) if parts else "Пока пусто — предупреждений нет.")
     markup = InlineKeyboardMarkup(
         inline_keyboard=[
             [ibtn("↩️ К профилю", "menu:profile"), close_btn("ui:close")],
