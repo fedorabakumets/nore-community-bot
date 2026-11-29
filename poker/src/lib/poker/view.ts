@@ -23,6 +23,7 @@ export interface PublicPlayer {
 }
 
 export interface RoomSnapshot {
+  friendOnly?: boolean;
   practice?: boolean;
   code: string;
   version: number;

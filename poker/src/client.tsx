@@ -7,7 +7,8 @@ import type { RoomSnapshot } from "./lib/poker/view";
 import "./globals.css";
 import { unlockSound } from "./lib/client/sound";
 
-type PokerResponse = { snapshot?: RoomSnapshot | null; joinable?: boolean; url?: string; invited?: boolean; buyIn?: number; balance?: number; code?: string | null; left?: boolean; returned?: number };
+export type PokerFriendInvite = { code: string; name: string; buyIn: number };
+type PokerResponse = { snapshot?: RoomSnapshot | null; joinable?: boolean; url?: string; invited?: boolean; buyIn?: number; balance?: number; code?: string | null; left?: boolean; returned?: number; invites?: PokerFriendInvite[] };
 export type PokerApi = (path: string, body?: object, signal?: AbortSignal) => Promise<PokerResponse>;
 export interface PokerOptions {
   api: PokerApi;

@@ -5723,3 +5723,23 @@ body:has(#app[data-screen="poker"]) :is(#nav,#nora-mini-player,#scroll-jump){dis
 .profile-visibility-fields input {
   flex: none;
 }
+
+.friend-game-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  max-width: 360px;
+  margin: 12px auto 0;
+}
+.friend-game-grid .game-shortcut {
+  min-height: 76px;
+  aspect-ratio: auto;
+}
+.friend-game-grid .game-shortcut-art {
+  width: 48px;
+  height: 44px;
+  padding: 0;
+}
+.friend-game-grid .game-shortcut-name {
+  font-size: clamp(11px, 3.3vw, 14px);
+}

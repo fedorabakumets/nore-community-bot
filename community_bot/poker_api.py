@@ -1,6 +1,7 @@
 """Telegram-authenticated access to the Hold'em engine over a private subprocess pipe."""
 
 import asyncio
+import html
 import json
 import logging
 import secrets
@@ -8,10 +9,12 @@ import shutil
 import time
 from pathlib import Path
 
-from aiohttp import web
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from aiohttp import web
 
 from community_bot.database import Database, utcnow
+from community_bot.friends_api import accepted_in_connection, inbox_in_connection
+from community_bot.game_invitations import FRIEND_ENTRY, deliver_game_invitation
 from community_bot.rocket_api import stake_restriction
 
 DIST = Path(__file__).resolve().parents[1] / "poker" / "dist"
@@ -91,6 +94,7 @@ MIN_BUY_IN = 5
 MAX_BUY_IN = 1000
 DEFAULT_BUY_IN = 20
 INVITE_COOLDOWN = 120
+FRIEND_LOBBY = "poker_friend_lobby:"
 
 
 async def one(conn, sql, args=()):
@@ -104,7 +108,8 @@ def funds(room, *, practice=False):
     for player in room["players"]:
         stack = player["stack"]
         committed = player["committed"] if active else 0
-        if (player.get("isBot") and not practice) or type(stack) is not int or type(committed) is not int or min(stack, committed) < 0:
+        if ((player.get("isBot") and not practice) or type(stack) is not int
+                or type(committed) is not int or min(stack, committed) < 0):
             raise RuntimeError("Invalid wallet poker stack")
         if player["id"] in result:
             raise RuntimeError("Duplicate poker seat")
@@ -117,6 +122,46 @@ async def seat_ids(conn, code):
     return {row["player_id"]: row["uid"] for row in rows}
 
 
+async def friend_lobby(conn, code):
+    row = await one(conn, "SELECT value FROM bot_state WHERE key=?", (FRIEND_LOBBY + code,))
+    return json.loads(row["value"]) if row else None
+
+
+async def friendship_token(conn, sender, recipient):
+    if not await accepted_in_connection(conn, sender, recipient):
+        return None
+    row = await one(conn, "SELECT token FROM mini_friendships WHERE low_id=? AND high_id=?",
+                    tuple(sorted((sender, recipient))))
+    return row["token"]
+
+
+async def valid_friend_invite(conn, code, uid, invite=None):
+    invite = invite or await friend_lobby(conn, code)
+    if not invite or invite["recipient"] != uid:
+        return False
+    active = await one(conn, """
+        SELECT 1 FROM poker_wallet_seats s JOIN poker_wallet_rooms r ON s.code=r.code
+        WHERE s.code=? AND s.uid=? AND r.updated>?
+    """, (code, invite["sender"], time.time() - ROOM_TTL))
+    return bool(active and invite["token"] == await friendship_token(conn, invite["sender"], uid))
+
+
+async def incoming_friend_invites(conn, uid):
+    rows = await (await conn.execute("""
+        SELECT r.code, v.value, COALESCE(NULLIF(u.profile_name,''),u.telegram_name) AS name
+        FROM poker_wallet_rooms r JOIN bot_state v ON v.key=? || r.code
+        JOIN users u ON u.user_id=json_extract(v.value,'$.sender')
+        WHERE json_extract(v.value,'$.recipient')=? ORDER BY r.updated DESC
+    """, (FRIEND_LOBBY, uid))).fetchall()
+    return [{"code": row["code"], "name": row["name"] or "Участник", "buyIn": FRIEND_ENTRY}
+            for row in rows if await valid_friend_invite(conn, row["code"], uid, json.loads(row["value"]))]
+
+
+async def delete_room(conn, code):
+    await conn.execute("DELETE FROM poker_wallet_rooms WHERE code=?", (code,))
+    await conn.execute("DELETE FROM bot_state WHERE key=?", (FRIEND_LOBBY + code,))
+
+
 async def expire_rooms(conn, now):
     rows = await (await conn.execute(
         "SELECT code,state FROM poker_wallet_rooms WHERE updated<=?", (now - ROOM_TTL,)
@@ -124,7 +169,7 @@ async def expire_rooms(conn, now):
     for row in rows:
         state = json.loads(row["state"])
         if state.get("practice") is True:
-            await conn.execute("DELETE FROM poker_wallet_rooms WHERE code=?", (row["code"],))
+            await delete_room(conn, row["code"])
             continue
         money = funds(state)
         seats = await seat_ids(conn, row["code"])
@@ -135,7 +180,7 @@ async def expire_rooms(conn, now):
         for player_id, amount in money.items():
             if amount:
                 await Database._add_cookies(conn, seats[player_id], amount, "poker_expiry", row["code"], utcnow())
-        await conn.execute("DELETE FROM poker_wallet_rooms WHERE code=?", (row["code"],))
+        await delete_room(conn, row["code"])
 
 
 async def eligible(conn, uid, amount):
@@ -155,7 +200,7 @@ async def leave(conn, uid, code, room):
     if not member:
         return {"left": True, "returned": 0}
     if room.get("practice") is True:
-        await conn.execute("DELETE FROM poker_wallet_rooms WHERE code=?", (code,))
+        await delete_room(conn, code)
         return {"left": True, "returned": 0}
     if room.get("hand") and room["hand"]["street"] != "complete":
         raise ValueError("Дождись конца раздачи, чтобы забрать печеньки")
@@ -170,7 +215,7 @@ async def leave(conn, uid, code, room):
     await conn.execute("DELETE FROM poker_wallet_seats WHERE uid=? AND code=?", (uid, code))
     room["players"] = [p for p in room["players"] if p["id"] != pid]
     if not room["players"]:
-        await conn.execute("DELETE FROM poker_wallet_rooms WHERE code=?", (code,))
+        await delete_room(conn, code)
     else:
         if room["hostId"] == pid:
             room["hostId"] = room["players"][0]["id"]
@@ -184,15 +229,49 @@ async def leave(conn, uid, code, room):
     return {"left": True, "returned": amount}
 
 
+async def create_friend_lobby(conn, engine, uid, member, body, actor):
+    recipient = body["friend"]
+    if set(body) != {"friend"} or type(recipient) is not int or recipient <= 0:
+        raise ValueError("Выбери друга для приглашения в лобби")
+    token = await friendship_token(conn, uid, recipient)
+    if not token:
+        raise ValueError("Приглашение доступно друзьям Норы")
+    invite = {"sender": uid, "recipient": recipient, "token": token}
+    if member:
+        code = member["code"]
+        if await friend_lobby(conn, code) != invite:
+            raise ValueError("Ты уже за другим столом. Вернись к нему через меню покера")
+        return {"code": code}, 200
+
+    result, status = await wallet_action(conn, engine, uid, "create", None, {"buyIn": FRIEND_ENTRY}, actor)
+    if status != 200:
+        return result, status
+    code = result["snapshot"]["code"]
+    await conn.execute("INSERT INTO bot_state(key,value) VALUES(?,?)", (FRIEND_LOBBY + code, json.dumps(invite)))
+    sender = await one(conn, "SELECT COALESCE(NULLIF(profile_name,''),telegram_name) AS name FROM users "
+                       "WHERE user_id=?", (uid,))
+    name = html.escape(sender["name"] or "Друг")
+    notice_id = await inbox_in_connection(
+        conn, recipient, f"{name} зовёт сыграть в покер на {FRIEND_ENTRY} 🍪. Открой Игры → Покер.",
+    )
+    return {"code": code, "friend_notice": (notice_id, recipient)}, status
+
+
 async def wallet_action(conn, engine, uid, kind, code, body, actor, *, is_admin=False):
     now = time.time()
     await expire_rooms(conn, now)
     member = await one(conn, "SELECT code,player_id FROM poker_wallet_seats WHERE uid=?", (uid,))
+    if kind == "create" and "friend" in body:
+        return await create_friend_lobby(conn, engine, uid, member, body, actor)
     if kind == "create" and body.get("practice") is True:
         return {"error": "Тренировочные столы закрыты"}, 403
     if kind == "me":
         user = await one(conn, "SELECT cookies FROM users WHERE user_id=?", (uid,))
-        return {"balance": user["cookies"] if user else 0, "code": member["code"] if member else None}, 200
+        return {
+            "balance": user["cookies"] if user else 0,
+            "code": member["code"] if member else None,
+            "invites": [] if member else await incoming_friend_invites(conn, uid),
+        }, 200
 
     if kind == "create" and member:
         code, kind = member["code"], "state"
@@ -208,6 +287,12 @@ async def wallet_action(conn, engine, uid, kind, code, body, actor, *, is_admin=
         return await leave(conn, uid, code, old), 200
 
     is_member = bool(member and member["code"] == code)
+    invite = await friend_lobby(conn, code) if old else None
+    if invite:
+        if not is_member and not await valid_friend_invite(conn, code, uid, invite):
+            return {"error": "Стол закрыт или код неверный"}, 404
+        if kind in {"link", "invite"}:
+            return {"error": "Это закрытый стол для двоих"}, 403
     old_seats = await seat_ids(conn, code) if old else {}
     practice = old.get("practice") is True if old else kind == "create" and body.get("practice") is True
     if practice:
@@ -218,7 +303,8 @@ async def wallet_action(conn, engine, uid, kind, code, body, actor, *, is_admin=
         raise RuntimeError("Poker escrow membership mismatch")
     if kind in {"command", "link", "invite"} and not is_member:
         return {"error": "Сначала займи место за столом"}, 403
-    if kind == "command" and isinstance(body.get("command"), dict) and body["command"].get("type") in {"addBot", "removeBot"}:
+    if (kind == "command" and isinstance(body.get("command"), dict)
+            and body["command"].get("type") in {"addBot", "removeBot"}):
         return {"error": "За столом могут играть только люди"}, 400
     entering = kind == "create" or (kind == "join" and not is_member)
     amount = 0
@@ -227,7 +313,10 @@ async def wallet_action(conn, engine, uid, kind, code, body, actor, *, is_admin=
         amount = body.get("buyIn", DEFAULT_BUY_IN) if kind == "create" else old["settings"]["buyIn"]
         if type(amount) is not int or not MIN_BUY_IN <= amount <= MAX_BUY_IN:
             raise ValueError("Выбери от 5 до 1000 печенек")
-        user = await one(conn, "SELECT * FROM users WHERE user_id=?", (uid,)) if practice else await eligible(conn, uid, amount)
+        user = (
+            await one(conn, "SELECT * FROM users WHERE user_id=?", (uid,))
+            if practice else await eligible(conn, uid, amount)
+        )
         if not user:
             raise ValueError("Сначала создай профиль")
         name = user.get("profile_name") or actor.get("first_name") or "Участник"
@@ -245,6 +334,8 @@ async def wallet_action(conn, engine, uid, kind, code, body, actor, *, is_admin=
     new = result.pop("privateRoom", None)
     if status != 200:
         return result, status
+    if invite and result.get("snapshot"):
+        result["snapshot"]["friendOnly"] = True
     if new is None:
         if entering or is_member:
             raise RuntimeError("Missing private poker state")
@@ -317,13 +408,21 @@ async def action(request):
     try:
         async with request.app["db"].connect() as conn:
             await conn.execute("BEGIN IMMEDIATE")
-            result, status = await wallet_action(conn, request.app[ENGINE_KEY], int(actor["id"]), kind, code, body, actor)
+            result, status = await wallet_action(
+                conn, request.app[ENGINE_KEY], int(actor["id"]), kind, code, body, actor,
+            )
             await conn.commit()
     except ValueError as error:
         return web.json_response({"error": str(error)}, status=400)
     except Exception:
         log.exception("Poker wallet transaction failed")
         return web.json_response({"error": "Покер временно недоступен. Печеньки сохранены"}, status=503)
+    if notice := result.pop("friend_notice", None):
+        inbox_id, recipient = notice
+        await deliver_game_invitation(
+            request.app["bot"], request.app["db"], request.app["settings"], "poker",
+            result["code"], int(actor["id"]), recipient, inbox_id, private_only=True,
+        )
     if kind in {"link", "invite"} and status == 200:
         if not result.get("snapshot"):
             return web.json_response({"error": "Сначала займи место за столом"}, status=403)
@@ -339,7 +438,8 @@ async def action(request):
             try:
                 await bot.send_message(
                     group_id,
-                    f"♠️ Собираемся в покер!\n\nСвободных мест: {snapshot['seatsOpen']}\nВход: 🍪 {snapshot['settings']['buyIn']}",
+                    f"♠️ Собираемся в покер!\n\nСвободных мест: {snapshot['seatsOpen']}\n"
+                    f"Вход: 🍪 {snapshot['settings']['buyIn']}",
                     parse_mode=None,
                     reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                         [InlineKeyboardButton(text="Сесть за стол", url=url)]
@@ -370,7 +470,7 @@ def register(app):
             for row in rows:
                 if json.loads(row["state"]).get("practice") is True:
                     await conn.execute("DELETE FROM poker_wallet_seats WHERE code=?", (row["code"],))
-                    await conn.execute("DELETE FROM poker_wallet_rooms WHERE code=?", (row["code"],))
+                    await delete_room(conn, row["code"])
             await conn.commit()
 
         async def sweep():

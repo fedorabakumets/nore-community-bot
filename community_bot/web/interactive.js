@@ -112,8 +112,7 @@ window.NoraInteractive = (() => {
     rocket: `<g transform="rotate(35 52 48)"><path d="M43 51c-10 3-13 11-12 20l12-6m18-14c10 3 13 11 12 20l-12-6" fill="#414147" stroke="currentColor"/><path d="M52 12c-12 9-17 24-13 45l4 9h18l4-9c4-21-1-36-13-45Z" fill="#4b4b51" stroke="currentColor"/><circle cx="52" cy="36" r="7" fill="#202024" stroke="currentColor"/><path d="M43 58h18" stroke="#c0c0c6"/><path d="M47 71c-2 5 0 10 5 15 5-5 7-10 5-15Z" fill="var(--game-accent)" stroke="none"/></g>`
   };
 
-  function gameShortcut(game, create = false) {
-    const action = create ? "data-create-match" : "data-tab";
+  function gameShortcut(game, action = "data-tab") {
     const glyph = gameGlyphs[game];
     const soon = game === "dice";
     return `<button type="button" class="game-shortcut game-${game}${glyph ? " game-shortcut-mono" : ""}" ${action}="${game}">
@@ -243,9 +242,50 @@ window.NoraInteractive = (() => {
   }
 
   function chooseMatch() {
-    sheet(`<div class="game-create-menu"><h2>${NoraI18n.html("Новый матч")}</h2>${gameChoices.filter(game => game !== "dot" && game !== "dice").map(game => gameShortcut(game, true)).join("")}</div>`);
+    sheet(`<div class="game-create-menu"><h2>${NoraI18n.html("Новый матч")}</h2>${gameChoices.filter(game => game !== "dot" && game !== "dice").map(game => gameShortcut(game, "data-create-match")).join("")}</div>`);
     $("#sheet-content button")?.focus();
   }
+  const friendGames = ["durak", "poker", "barricade"];
+  let friendGamePending = false;
+
+  function chooseFriendGame(friend) {
+    if (friendGamePending || !Number.isSafeInteger(friend) || friend < 1) return;
+    sheet(`<section data-friend-game-picker="${friend}" aria-labelledby="friend-game-title">
+      <h2 id="friend-game-title">${NoraI18n.html("Выбор игры")}</h2>
+      <p class="sub">${NoraI18n.html("Вход — 5 🍪. Друг получит приглашение сразу.")}</p>
+      <div class="friend-game-grid">
+        ${friendGames.map(game => gameShortcut(game, "data-friend-game")).join("")}
+      </div>
+    </section>`);
+    $("#sheet-content [data-friend-game]")?.focus();
+  }
+
+  async function startFriendGame(button) {
+    const game = button.dataset.friendGame;
+    const picker = button.closest("[data-friend-game-picker]");
+    if (!picker || friendGamePending || !friendGames.includes(game)) return;
+    const friend = Number(picker.dataset.friendGamePicker);
+    const buttons = picker.querySelectorAll("button");
+    friendGamePending = true;
+    buttons.forEach(item => { item.disabled = true; });
+    try {
+      const result = game === "poker" ? await api("poker/rooms", {friend}) :
+        await api(game + "/action", {
+          action: "create-friend", friend, nonce: button.dataset.nonce ||= crypto.randomUUID(),
+        });
+      $("#sheet").close();
+      if (game === "durak") openDurak({id: result.id});
+      else if (game === "barricade") openBarricade({id: result.id});
+      else goToTab("poker", () => { pokerCode = result.code; });
+      toast(NoraI18n.t("Приглашение отправлено"));
+    } catch (error) {
+      toast(error.message);
+    } finally {
+      friendGamePending = false;
+      buttons.forEach(item => { item.disabled = false; });
+    }
+  }
+
   function friendRow(person, section) {
     const actions = {
       friends: [
@@ -808,7 +848,7 @@ window.NoraInteractive = (() => {
     </form>`);
     $("#mafia-create-heading").focus();
   }
-  async function inviteFriends(preselect = null) {
+  async function inviteFriends() {
     await load("friends", true);
     const r = state.mafia?.room;
     if (!r || r.status !== "lobby") {
@@ -820,7 +860,7 @@ window.NoraInteractive = (() => {
       (p) => p.available !== false && !r.players.some((x) => x.id === p.id),
     );
     sheet(
-      `<span class="eyebrow">${NoraI18n.html("Собираем своих")}</span><h2>${NoraI18n.html("Позвать в «Мафию»")}</h2><p class="sub">${esc(r.title)} · ${r.players.length} ${NoraI18n.html("/ 12 игроков")}</p>${list.length ? list.map((p) => `<button class="invite-person ${p.id === preselect ? "preselected" : ""}" data-invite-person="${p.id}"><span class="person-avatar" data-person-avatar="${p.id}" ${p.has_avatar===false?"data-avatar-unavailable":""}>${initials(p.name)}</span><span><b>${NoraPrefix(p.prefix)}${esc(p.name)}</b><small>${NoraI18n.html("Пригласить в комнату")}</small></span>${icon("arrow")}</button>`).join("") : ("<p class=\"sub\">" + NoraI18n.html("Все доступные друзья уже за столом или список пока пуст.") + "</p>")}<button class="secondary" id="friends-from-invite">${NoraI18n.html("Добавить друзей")}</button>`,
+      `<span class="eyebrow">${NoraI18n.html("Собираем своих")}</span><h2>${NoraI18n.html("Позвать в «Мафию»")}</h2><p class="sub">${esc(r.title)} · ${r.players.length} ${NoraI18n.html("/ 12 игроков")}</p>${list.length ? list.map((p) => `<button class="invite-person" data-invite-person="${p.id}"><span class="person-avatar" data-person-avatar="${p.id}" ${p.has_avatar===false?"data-avatar-unavailable":""}>${initials(p.name)}</span><span><b>${NoraPrefix(p.prefix)}${esc(p.name)}</b><small>${NoraI18n.html("Пригласить в комнату")}</small></span>${icon("arrow")}</button>`).join("") : ("<p class=\"sub\">" + NoraI18n.html("Все доступные друзья уже за столом или список пока пуст.") + "</p>")}<button class="secondary" id="friends-from-invite">${NoraI18n.html("Добавить друзей")}</button>`,
     );
   }
   async function rocketPrepare(form) {
@@ -949,14 +989,8 @@ window.NoraInteractive = (() => {
     if (b.dataset.gameRetry) load(b.dataset.gameRetry, true);
     if (b.dataset.friendAction)
       friendAction(b.dataset.friendAction, Number(b.dataset.personId));
-    if (b.dataset.friendPlay) {
-      await load("mafia", true);
-      go("mafia");
-      if (state.mafia?.room?.status === "lobby")
-        inviteFriends(Number(b.dataset.friendPlay));
-      else if (!state.mafia?.room) createRoom();
-      else toast(NoraI18n.t("Заверши текущую партию, чтобы пригласить друзей"));
-    }
+    if (b.dataset.friendPlay) chooseFriendGame(Number(b.dataset.friendPlay));
+    if (b.dataset.friendGame) await startFriendGame(b);
     if (b.id === "mafia-create" || b.id === "mafia-new") createRoom();
     if (b.id === "mafia-current") {
       roomFocus = null;

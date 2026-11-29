@@ -1,6 +1,6 @@
 import { copy } from "../i18n";
 import { useEffect, useState } from "react";
-import type { PokerApi } from "../client";
+import type { PokerApi, PokerFriendInvite } from "../client";
 import styles from "./Lobby.module.css";
 
 export function Lobby({ api, enter, saved, exit }: {
@@ -15,10 +15,12 @@ export function Lobby({ api, enter, saved, exit }: {
   const [buyIn, setBuyIn] = useState(20);
   const [balance, setBalance] = useState<number | null>(null);
   const [activeCode, setActiveCode] = useState<string | null>(null);
+  const [friendInvites, setFriendInvites] = useState<PokerFriendInvite[]>([]);
   useEffect(() => {
     const controller = new AbortController();
     api("poker/me", undefined, controller.signal).then(data => {
       setBalance(data.balance ?? 0); setActiveCode(data.code ?? null);
+      setFriendInvites(data.invites ?? []);
     }).catch(error => { if (!controller.signal.aborted) setError(error.message); });
     return () => controller.abort();
   }, [api]);
@@ -53,6 +55,11 @@ export function Lobby({ api, enter, saved, exit }: {
           {busy ? copy("Открываем стол…") : activeCode ? copy("Вернуться за стол") : `${copy("Сесть за стол · 🍪")} ${buyIn}`}
         </button>
         {saved && !activeCode && <button type="button" className="poker-back" disabled={busy} onClick={() => enter(saved)}>{copy("Вернуться к столу")}</button>}
+        {!activeCode && friendInvites.map(({ code: roomCode, name, buyIn: entry }) =>
+          <button key={roomCode} type="button" className="poker-back" disabled={busy} onClick={() => enter(roomCode)}>
+            {copy("Приглашение")} · {name} · {entry} 🍪
+          </button>
+        )}
         <form className={styles.joinRow} onSubmit={(event) => { event.preventDefault(); if (!activeCode && code.length === 8) enter(code); }}>
           <input aria-label={copy("Код стола")} value={code} onChange={(event) => setCode(event.target.value.toUpperCase().replace(/[^A-HJ-NP-Z2-9]/g, ""))} placeholder={copy("Код стола")} maxLength={8} />
           <button disabled={busy || Boolean(activeCode) || code.length !== 8}>{copy("Войти")}</button>

@@ -36,7 +36,11 @@ from community_bot.reply_rich import bot_publication
 
 router = Router(name="game_invitations")
 logger = logging.getLogger(__name__)
-_GAME_NAMES = {"mafia": "«Мафию»", "sea": "«Морской бой»", "durak": "«Дурака»", "barricade": "«Баррикаду»"}
+_GAME_NAMES = {
+    "mafia": "«Мафию»", "sea": "«Морской бой»", "durak": "«Дурака»",
+    "barricade": "«Баррикаду»", "poker": "«Покер»",
+}
+FRIEND_ENTRY = 5
 _DISMISS = "game-invite:close:"
 _DELIVERY_ERRORS = (TelegramAPIError, OSError, TimeoutError)
 
@@ -77,7 +81,9 @@ async def _send(bot, chat_id, sender, recipient, line, url, dismiss):
             )
 
 
-async def deliver_game_invitation(bot, db, settings, game, room_id, sender_id, recipient_id, inbox_id):
+async def deliver_game_invitation(
+    bot, db, settings, game, room_id, sender_id, recipient_id, inbox_id, *, private_only=False,
+):
     """Send each copy independently once the invitation and inbox entry are committed."""
     if bot is None:
         return
@@ -106,7 +112,7 @@ async def deliver_game_invitation(bot, db, settings, game, room_id, sender_id, r
         if chat_id == recipient_id:
             await db.notify_mark_delivered(inbox_id)
 
-    if settings.community_chat_id:
+    if not private_only and settings.community_chat_id:
         await asyncio.gather(deliver(recipient_id), deliver(settings.community_chat_id))
     else:
         await deliver(recipient_id)
@@ -208,7 +214,7 @@ async def quick_preview(request):
 
 async def open_invitation(request):
     from community_bot import durak_rooms as durak
-    from community_bot import mafia_api, sea_api
+    from community_bot import mafia_api, poker_api, sea_api
 
     body = await request.json()
     if not isinstance(body, dict):
@@ -217,7 +223,10 @@ async def open_invitation(request):
     uid, db, settings = request["actor"]["id"], request.app["db"], request.app["settings"]
     if type(recipient) is not int or uid != recipient:
         return web.json_response({"error": "Приглашение адресовано другому игроку"}, status=403)
-    room_pattern = r"[a-f0-9]{16}" if game in ("durak", "barricade") else r"[A-Za-z0-9_-]{22}"
+    if game == "poker":
+        room_pattern = r"[A-HJ-NP-Z2-9]{8}"
+    else:
+        room_pattern = r"[a-f0-9]{16}" if game in ("durak", "barricade") else r"[A-Za-z0-9_-]{22}"
     if not isinstance(game, str) or game not in _GAME_NAMES or not isinstance(rid, str) or not re.fullmatch(
         room_pattern, rid,
     ):
@@ -233,6 +242,11 @@ async def open_invitation(request):
             if not own and (room["status"] != "waiting" or room["deadline"] <= time.time()
                             or not await durak._invited(conn, rid, uid)
                             or await durak._blocked(conn, rid, uid)):
+                raise ValueError("Приглашение больше не действует")
+    elif game == "poker":
+        async with db.connect() as conn:
+            await conn.execute("BEGIN")
+            if not await poker_api.valid_friend_invite(conn, rid, uid):
                 raise ValueError("Приглашение больше не действует")
     else:
         api = mafia_api if game == "mafia" else sea_api

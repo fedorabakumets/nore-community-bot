@@ -1,6 +1,8 @@
 'use strict';
 // English UI and trusted server copy. Keys are the original Russian strings.
 window.NoraEnglish = Object.freeze({
+  "Вход — 5 🍪. Друг получит приглашение сразу.": "Entry is 5 🍪. Your friend gets an invitation right away.",
+  "Это закрытый стол для двоих": "This is a private table for two",
   "Отметь, что смогут видеть другие участники.": "Choose what other members can see.",
   "Профиль, активность и музыка видны всем участникам.": "Your profile, activity and music are visible to all members.",
   "Купить закрытый профиль": "Buy private profile",

@@ -1103,6 +1103,7 @@ function mount(root){
     }).catch(err=>{if(host&&gen===generation)errorText(err)});
     return;
   }
+  if(entry?.id){openRoom(entry.id);return}
   if(entry?.create){
     config={...initial};change('create');readMenu();
     return;

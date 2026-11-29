@@ -1,6 +1,10 @@
 """Integration checks against the real poker subprocess and a disposable wallet."""
+import asyncio
+import json
 import secrets
 import time
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -36,7 +40,9 @@ async def call(wallet, uid, kind, code=None, body=None, *, is_admin=False):
     db, engine = wallet
     async with db.connect() as conn:
         await conn.execute("BEGIN IMMEDIATE")
-        result, status = await poker.wallet_action(conn, engine, uid, kind, code, body or {}, {"first_name": str(uid)}, is_admin=is_admin)
+        result, status = await poker.wallet_action(
+            conn, engine, uid, kind, code, body or {}, {"first_name": str(uid)}, is_admin=is_admin,
+        )
         await conn.commit()
     return result, status
 
@@ -135,7 +141,11 @@ async def test_practice_closed_and_bots_disabled(wallet):
     normal, status = await call(wallet, 1, "create", body={"buyIn": 20})
     assert status == 200
     view = normal["snapshot"]
-    assert (await call(wallet, 1, "command", view["code"], {"commandId": secrets.token_hex(16), "expectedVersion": view["version"], "command": {"type": "addBot", "style": "balanced"}}, is_admin=True))[1] == 400
+    result = await call(wallet, 1, "command", view["code"], {
+        "commandId": secrets.token_hex(16), "expectedVersion": view["version"],
+        "command": {"type": "addBot", "style": "balanced"},
+    }, is_admin=True)
+    assert result[1] == 400
     assert await balance(wallet, 1) == 80
 
 
@@ -150,3 +160,55 @@ async def test_public_invitation_membership_and_cooldown(wallet):
     assert (await call(wallet, 2, "invite", code))[1] == 429
     assert await balance(wallet, 1) == 80
     assert await balance(wallet, 2) == 80
+
+
+async def test_friend_lobby_is_atomic_private_and_idempotent(wallet):
+    db, engine = wallet
+    with pytest.raises(ValueError, match="друзьям"):
+        await call(wallet, 1, "create", body={"friend": 2})
+    assert await balance(wallet, 1) == 100
+    await db.execute("INSERT INTO mini_friendships VALUES(1,2,1,'accepted','friend','now','now',0,0)")
+    bot = SimpleNamespace(
+        me=AsyncMock(return_value=SimpleNamespace(username="test_nora")),
+        send_rich_message=AsyncMock(return_value=SimpleNamespace(message_id=31)),
+    )
+    class Request(dict):
+        path = "/api/poker/rooms"
+        method = "POST"
+        match_info = {}
+        app = {"db": db, "bot": bot, "settings": SimpleNamespace(community_chat_id=-100), poker.ENGINE_KEY: engine}
+        content = SimpleNamespace(readexactly=AsyncMock(side_effect=asyncio.IncompleteReadError(b'{"friend":2}', 4097)))
+
+    response = await poker.action(Request(actor={"id": 1}))
+    assert response.status == 200
+    created = json.loads(response.body)
+    assert set(created) == {"code"}
+    code = created["code"]
+    bot.send_rich_message.assert_awaited_once()
+    sent = bot.send_rich_message.call_args
+    assert sent.args == (2,)
+    assert sent.kwargs["rich_message"].blocks[1].buttons[1].url.endswith(f"nora_inv_poker_2_{code}")
+    assert await call(wallet, 1, "create", body={"friend": 2}) == ({"code": code}, 200)
+    assert (await db.fetchone("SELECT COUNT(*) n FROM notify_inbox WHERE user_id=2"))["n"] == 1
+    assert await balance(wallet, 1) == 95
+    assert await balance(wallet, 2) == 100
+    assert (await call(wallet, 3, "state", code))[1] == 404
+    assert (await call(wallet, 3, "join", code))[1] == 404
+    assert (await call(wallet, 1, "link", code))[1] == 403
+    assert (await call(wallet, 1, "invite", code))[1] == 403
+    assert (await call(wallet, 1, "state", code))[0]["snapshot"]["friendOnly"]
+    assert (await call(wallet, 2, "me"))[0]["invites"] == [{"code": code, "name": "Player 1", "buyIn": 5}]
+    assert await call(wallet, 2, "state", code) == ({"snapshot": None, "joinable": True, "buyIn": 5}, 200)
+    await db.execute("INSERT INTO mini_friend_blocks VALUES(2,1,'block','now')")
+    assert not (await call(wallet, 2, "me"))[0]["invites"]
+    assert (await call(wallet, 2, "join", code))[1] == 404
+    await db.execute("DELETE FROM mini_friend_blocks WHERE blocker_id=2 AND blocked_id=1")
+    await db.execute("UPDATE mini_friendships SET token='new' WHERE low_id=1 AND high_id=2")
+    assert (await call(wallet, 2, "join", code))[1] == 404
+    await db.execute("UPDATE mini_friendships SET token='friend' WHERE low_id=1 AND high_id=2")
+    assert (await call(wallet, 2, "join", code))[1] == 200
+    assert await balance(wallet, 2) == 95
+    assert (await call(wallet, 1, "leave", code))[1] == 200
+    assert (await call(wallet, 2, "leave", code))[1] == 200
+    assert not await db.get_bot_state(poker.FRIEND_LOBBY + code)
+    assert await balance(wallet, 1) == await balance(wallet, 2) == 100

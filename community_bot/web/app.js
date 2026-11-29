@@ -342,7 +342,7 @@ function mountPoker() {
   pokerHost = host;
   tg?.expand?.();
   const code = pokerCode;
-  pokerModule ??= import('/poker-assets/table.js?v=poker-public-1').catch(error => {
+  pokerModule ??= import('/poker-assets/table.js?v=friend-lobby-1').catch(error => {
     pokerModule = null;
     throw error;
   });
@@ -379,7 +379,7 @@ function mountDurak() {
     css.id = 'durak-style'; css.rel = 'stylesheet'; css.href = '/durak.css?v=logo-accent';
     document.head.append(css);
   }
-  durakModule ??= import('/durak.js?v=miniapp-english').catch(() => {
+  durakModule ??= import('/durak.js?v=friend-lobby-1').catch(() => {
     durakModule = null;
     if (tab === 'durak' && root.isConnected) {
       const retry = document.createElement('button');
@@ -643,7 +643,7 @@ function botReplyRoute() {
   if (poker) return {view: 'poker', pokerCode: poker[1]};
   const quick = /^nora_q_(durak|barricade)_([a-f0-9]{16})$/.exec(param);
   if (quick) return {view: quick[1], quickRoom: quick[2]};
-  const invite = /^nora_inv_(mafia|sea|durak|barricade)_([1-9][0-9]{0,15})_([A-Za-z0-9_-]{16,22})$/.exec(param);
+  const invite = /^nora_inv_(mafia|sea|durak|barricade|poker)_([1-9][0-9]{0,15})_([A-Za-z0-9_-]{8,22})$/.exec(param);
   if (invite) return {view: invite[1], invite: {game: invite[1], recipient: Number(invite[2]), room_id: invite[3]}};
   const barricade = /^nora_b_([A-Za-z0-9_-]{22})$/.exec(param);
   if (barricade) return {view: 'barricade', code: barricade[1]};
@@ -750,6 +750,7 @@ async function openApp(result) {
       const {room_id} = await api('games/invite', linked.invite);
       if (view === 'durak') durakInboxRoom = room_id;
       if (view === 'barricade') barricadeEntry = {id: room_id};
+      if (view === 'poker') pokerCode = room_id;
     } catch (error) {
       view = 'games';
       inviteError = error.message;

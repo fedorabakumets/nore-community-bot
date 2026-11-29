@@ -43,12 +43,49 @@ async def db(tmp_path):
         await db.ensure_user(uid, username=f"player_{uid}", telegram_name=f"Игрок {uid}")
         await db.execute(
             "UPDATE users SET profile_name=?,birth_date='2000-01-01',hobbies='Карты',"
-            "profile_bio='Играю',avatar_file_id='test-avatar',role='moderator' WHERE user_id=?",
+            "profile_bio='Играю',avatar_file_id='test-avatar',role='moderator',city='Москва' WHERE user_id=?",
             (f"Игрок {uid}", uid),
         )
         await db.add_cookies(uid, 100, "fixture")
     await db.execute("INSERT INTO mini_friendships VALUES(1,2,1,'accepted','test','now','now',0,0)")
     return db
+
+
+@pytest.mark.parametrize(("game", "handler", "remaining"), [
+    ("durak", durak_api.action, 95),
+    ("barricade", barricade_api.action, 100),
+])
+async def test_friend_shortcut_creates_and_invites_in_one_command(db, game, handler, remaining):
+    bot = SimpleNamespace(
+        me=AsyncMock(return_value=SimpleNamespace(username="test_nora")),
+        send_rich_message=AsyncMock(return_value=SimpleNamespace(message_id=31)),
+    )
+    payload = {"action": "create-friend", "friend": 3, "nonce": secrets.token_hex(16)}
+    request = Request(db, 1, payload, bot)
+    request.path = f"/api/{game}/action"
+    failed = await protection(request, handler)
+    assert failed.status == 400
+    assert (await db.get_user(1))["cookies"] == 100
+    assert not await db.fetchone("SELECT 1 FROM durak_rooms")
+    bot.send_rich_message.assert_not_awaited()
+
+    payload["friend"] = 2
+    response = await protection(request, handler)
+    assert response.status == 200
+    rid = json.loads(response.body)["id"]
+    repeated = await protection(request, handler)
+    assert json.loads(repeated.body)["id"] == rid
+    bot.send_rich_message.assert_awaited_once()
+    sent = bot.send_rich_message.call_args
+    assert sent.args == (2,)
+    assert sent.kwargs["rich_message"].blocks[1].buttons[1].url.endswith(f"nora_inv_{game}_2_{rid}")
+    row = await db.fetchone("SELECT config FROM durak_rooms WHERE id=?", (rid,))
+    config = json.loads(row["config"])
+    assert config["private"] is True and config["stake"] == 5
+    assert (await db.get_user(1))["cookies"] == remaining
+    assert (await db.get_user(2))["cookies"] == 100
+    body = {"game": game, "room_id": rid, "recipient": 2}
+    assert (await protection(Request(db, 2, body), open_invitation)).status == 200
 
 
 @pytest.mark.parametrize(("game", "title"), [("durak", "Дурака"), ("mafia", "Мафию"), ("sea", "Морской бой")])

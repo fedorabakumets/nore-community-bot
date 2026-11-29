@@ -492,7 +492,8 @@ async def command(db, uid, body, *, now=None, game="durak"):
         raise ValueError("Обнови экран и повтори действие")
     digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
     action, notice = body.get("action"), None
-    fields = {"create": {"config"}, "quick": {"config"}, "join": {"room", "code"}, "join-quick": {"room"},
+    fields = {"create": {"config"}, "create-friend": {"friend"}, "quick": {"config"},
+              "join": {"room", "code"}, "join-quick": {"room"},
               "invite": {"room", "friend"}, "leave": {"room", "rev"}, "cancel": {"room", "rev"},
               "move": {"room", "rev", "move"}}
     if game == "barricade":
@@ -507,7 +508,15 @@ async def command(db, uid, body, *, now=None, game="durak"):
             if old["digest"] != digest or old["kind"] != game:
                 raise Conflict("Эта команда уже использована")
             return old["room"], None
-        if action in ("create", "quick"):
+        if action == "create-friend":
+            from community_bot.game_invitations import FRIEND_ENTRY
+
+            config = {"stake": FRIEND_ENTRY}
+            if game == "durak":
+                config.update(private=True, players=2)
+            r = await _create(conn, uid, config, now, game=game)
+            notice = await _invite(conn, r, uid, body.get("friend"))
+        elif action in ("create", "quick"):
             r = await _create(conn, uid, body.get("config"), now, game=game, quick=action == "quick")
             if action == "quick" and r["status"] == "waiting":
                 notice = QuickLobby(r["config"]["stake"])

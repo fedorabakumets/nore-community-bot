@@ -161,7 +161,8 @@ async def action(request):
     elif notice:
         inbox_id, recipient, _ = notice
         await deliver_game_invitation(request.app["bot"], db, request.app["settings"], GAME,
-                                      rid, uid, recipient, inbox_id)
+                                      rid, uid, recipient, inbox_id,
+                                      private_only=body.get("action") == "create-friend")
     return web.json_response({"id": rid})
 
 

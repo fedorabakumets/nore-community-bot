@@ -222,7 +222,7 @@ export function TableRoom({ code, api, share, remember, lobby }: {
       <div className={styles.backdrop} />
       <header className={styles.topbar}>
         <button className="poker-back" onClick={betweenHands || state.practice ? cashOut : lobby} disabled={pending}>← {betweenHands || state.practice ? copy("Выйти") : copy("Покер")}</button>
-        <div className={styles.roomMeta}>{state.practice && <strong>{copy("Тренировка")}</strong>}<span className={online ? styles.online : styles.reconnecting}>{online ? copy("На связи") : copy("Подключаемся")}</span>{!state.practice && state.seatsOpen > 0 && <button onClick={inviteChat} disabled={sharing || invited}>{copy(invited ? "В чате ✓" : "В чат ↗")}</button>}</div>
+        <div className={styles.roomMeta}>{state.practice && <strong>{copy("Тренировка")}</strong>}<span className={online ? styles.online : styles.reconnecting}>{online ? copy("На связи") : copy("Подключаемся")}</span>{!state.practice && !state.friendOnly && state.seatsOpen > 0 && <button onClick={inviteChat} disabled={sharing || invited}>{copy(invited ? "В чате ✓" : "В чат ↗")}</button>}</div>
         <div className={styles.headerActions}><button className={styles.soundButton} aria-label={copy("Звук")} aria-pressed={sound} onClick={toggleSound}>{sound ? "🔊" : "🔇"}</button><button className={styles.settingsButton} aria-label={copy("Настройки стола")} aria-expanded={drawer} onClick={() => { setDrawerTab("settings"); setDrawer(true); }}>⚙</button></div>
       </header>
       <div className={styles.tableStage}>
@@ -252,8 +252,8 @@ export function TableRoom({ code, api, share, remember, lobby }: {
           <div className={styles.settingsList}>
             <button aria-pressed={sound} onClick={toggleSound}><span>{copy("Звуки игры")}</span><strong className={styles.switch} data-on={sound} aria-hidden="true" /></button>
             <button disabled={pending || !online} aria-pressed={viewer.sittingOut} onClick={() => command({ type: "sitOut", value: !viewer.sittingOut })}><span>{copy("Пропускать раздачи")}</span><strong className={styles.switch} data-on={viewer.sittingOut} aria-hidden="true" /></button>
-            {!state.practice && <button disabled={sharing || invited || state.seatsOpen < 1} onClick={inviteChat}>{copy(invited ? "Приглашение отправлено" : "Позвать игроков в чат Норы")} <span>↗</span></button>}
-            {!state.practice && <button disabled={sharing} onClick={invite}>{copy("Пригласить друга")} <span>↗</span></button>}
+            {!state.practice && !state.friendOnly && <button disabled={sharing || invited || state.seatsOpen < 1} onClick={inviteChat}>{copy(invited ? "Приглашение отправлено" : "Позвать игроков в чат Норы")} <span>↗</span></button>}
+            {!state.practice && !state.friendOnly && <button disabled={sharing} onClick={invite}>{copy("Пригласить друга")} <span>↗</span></button>}
             {host ? <button className={styles.pauseButton} onClick={() => command({ type: "pause", value: !state.paused })}>{state.paused ? copy("Продолжать раздачи") : copy("Пауза после раздачи")}</button> : null}
             <button className={styles.leaveButton} disabled={(!betweenHands && !state.practice) || pending || !online} onClick={cashOut}>{state.practice ? copy("Завершить тренировку") : copy("Забрать печеньки и выйти")}</button>
           </div>
