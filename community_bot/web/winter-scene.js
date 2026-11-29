@@ -279,18 +279,6 @@ export function createWinterScene(stage, onContextLost) {
     pole.add(halo);
   }
 
-  const fallCount = 105, snowfallPositions = new Float32Array(fallCount * 3);
-  const fall = Array.from({length:fallCount}, () => ({
-    x: (random() - .5) * 17, y: random() * 6, z: (random() - .5) * 8, speed: .3 + random() * .58,
-  }));
-  const snowfall = new T.BufferGeometry();
-  snowfall.setAttribute('position', new T.BufferAttribute(snowfallPositions, 3));
-  const flakes = new T.Points(snowfall, new T.PointsMaterial({
-    color:0xcef3f2, map:glow, size:.109, opacity:.79, transparent:true, depthWrite:false,
-  }));
-  flakes.frustumCulled = false;
-  scene.add(flakes);
-
   const giftSparkles = group(gift.base, 0, 0, 0);
   for (let index = 0; index < 8; index++) {
     const spark = mesh(giftSparkles, ball, index % 2 ? warm : pink, 0, 0, 0);
@@ -304,6 +292,7 @@ export function createWinterScene(stage, onContextLost) {
   ];
   let state = {palette:0, aurora:false, gift:false, snowUntil:0};
   let visible = false, reduced = false, frame = null, previous = 0, destroyed = false;
+  const lampColors = lampMaterials.map(material => material.color.clone());
 
   function sizeScene() {
     const width = stage.clientWidth, height = stage.clientHeight;
@@ -331,17 +320,7 @@ export function createWinterScene(stage, onContextLost) {
   function draw(now) {
     const t = reduced ? 0 : now / 1000;
     const shaking = state.snowUntil > now;
-    const delta = reduced || !previous ? 0 : Math.min((now - previous) / 1000, .065);
     previous = now;
-    for (let index = 0; index < fallCount; index++) {
-      const flake = fall[index], offset = index * 3;
-      flake.y -= delta * flake.speed * (shaking ? 2.25 : 1);
-      if (flake.y < -.45) flake.y += 6;
-      snowfallPositions[offset] = flake.x + Math.sin(t * .66 + index) * .30;
-      snowfallPositions[offset + 1] = flake.y;
-      snowfallPositions[offset + 2] = flake.z;
-    }
-    snowfall.attributes.position.needsUpdate = true;
     globeTop.rotation.z = shaking && !reduced ? .18 * Math.sin(t * 27) * Math.min(1, (state.snowUntil - now) / 730) : 0;
     for (const {flake, phase, radius, y} of globeFlakes) {
       const turn = phase + t * (shaking ? 3.3 : .28) + (shaking && reduced ? 2.4 : 0);
@@ -359,7 +338,12 @@ export function createWinterScene(stage, onContextLost) {
     star.rotation.y = .30 + (state.aurora ? Math.sin(t * 2) * .36 : Math.sin(t * .46) * .11);
     starGlow.material.opacity = state.aurora ? .95 : .55;
     starGlow.scale.setScalar(state.aurora ? 1.75 + Math.sin(t * 2) * .18 : 1.23);
-    for (const [index, {halo}] of lamps.entries()) {
+    lampMaterials.forEach((material, index) => {
+      const phase = reduced ? 0 : (t / (state.palette === 2 ? 5 : 7) + index * .12) % 1;
+      material.color.copy(lampColors[index]).offsetHSL(phase, 0, 0);
+    });
+    for (const [index, {halo, type}] of lamps.entries()) {
+      halo.material.color.copy(lampMaterials[type].color);
       halo.material.opacity = .37 + Math.sin(t * (state.palette === 2 ? 2.7 : 1.6) + index * .95) * .18;
     }
     renderer.render(scene, camera);
@@ -405,8 +389,7 @@ export function createWinterScene(stage, onContextLost) {
     update(next) {
       if (next.palette !== state.palette) {
         const palette = colors[next.palette];
-        lampMaterials.forEach((material, index) => material.color.setHex(palette[index]));
-        for (const {halo, type} of lamps) halo.material.color.setHex(palette[type]);
+        lampColors.forEach((color, index) => color.setHex(palette[index]));
       }
       state = next;
       if (visible && reduced) draw(performance.now());

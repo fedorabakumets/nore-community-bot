@@ -48,7 +48,7 @@ window.NoraWinter = (() => {
   let audio, audioUnlocked = false, mediaPaused = false;
   const ornamentTargets = [
     '.home-shortcut', '.home-community-grid > button', '.home-meetup .primary',
-    '.community-launch-tile', '.shop-categories .category-card', '.shop-balance', '.shop-rep',
+    '.community-launch-tile',
     '.event-detail .primary', '#app[data-screen="events"] :is(.category-card, .card.empty, [data-event-create])',
     '.tg-profile-action',
     '.game-shortcut', '.desktop-world-entry',
@@ -149,7 +149,7 @@ window.NoraWinter = (() => {
     }
     if (!show || scenePending || sceneFailed) return;
     scenePending = true;
-    import('/winter-scene.js?v=1').then(module => {
+    import('/winter-scene.js?v=2').then(module => {
       if (!enabled || !stage?.isConnected || !onScreen || document.hidden || mediaPaused) return;
       scene = module.createWinterScene(stage, () => {
         scene?.destroy();
@@ -209,7 +209,7 @@ window.NoraWinter = (() => {
       if (target.dataset.winterTrim !== undefined) continue;
       target.dataset.winterTrim = getComputedStyle(target).position === 'static' ? 'relative' : '';
       const trim = document.createElement('span');
-      trim.className = 'winter-frost';
+      trim.className = 'winter-trim-lights';
       trim.setAttribute('aria-hidden', 'true');
       trim.innerHTML = '<i></i><i></i><i></i><i></i><i></i>';
       target.insertBefore(trim, target.children.length > 1 ? target.lastElementChild : null);
@@ -226,7 +226,7 @@ window.NoraWinter = (() => {
     }
     if (themed) decorate(app);
     else for (const target of app?.querySelectorAll('[data-winter-trim]') || []) {
-      target.querySelector(':scope > .winter-frost')?.remove();
+      target.querySelector(':scope > .winter-trim-lights')?.remove();
       delete target.dataset.winterTrim;
     }
     if (visible) {
