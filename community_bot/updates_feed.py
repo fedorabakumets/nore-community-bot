@@ -78,15 +78,10 @@ POSTS = (
     },
     {
         "id": "tree-teaser-20261130",
-        "revision": "1",
+        "revision": "2",
         "pin": False,
         "channel_only": True,
-        "nora_inline": True,
-        "blocks": [
-            {"type": "heading", "size": 1, "text": "🎄 Кажется, в Норе что-то пробуждается…"},
-            {"type": "paragraph", "text": "На главной появилась новая кнопка."},
-            {"type": "paragraph", "text": [{"type": "italic", "text": "Попробуй зажечь ёлочку. Остальное пока секрет."}]},
-        ],
+        "asset_announcement": "tree-teaser-20261130",
     },
 )
 
@@ -205,6 +200,7 @@ async def publish_post(db, bot, chat_id, post):
             if "not modified" not in error.message.casefold():
                 raise
         await db.set_bot_state(revision_key, post["revision"])
+        logger.info("Updates feed post updated: %s, revision=%s, message_id=%s", post["id"], post["revision"], message_id)
     if post.get("pin") and await db.get_bot_state(key + ":pinned") != "1":
         await bot.pin_chat_message(chat_id, int(message_id), disable_notification=True)
         await db.set_bot_state(key + ":pinned", "1")
