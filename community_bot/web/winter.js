@@ -23,6 +23,7 @@ window.NoraWinter = (() => {
 
   const moscowOffset = 3 * 3600000;
   const storage = 'nora-winter';
+  const reported = new Set();
   const immersive = new Set(['staffchat', 'dot', 'poker', 'durak', 'barricade', 'dice', 'sea', 'mafia', 'rocket']);
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const root = document.documentElement;
@@ -68,6 +69,7 @@ window.NoraWinter = (() => {
     const next = seasonAt();
     if (next === season) return;
     season = next;
+    reported.clear();
     let saved;
     try { saved = JSON.parse(localStorage.getItem(storage)); } catch {}
     enabled = Boolean(season && saved?.season === season && saved.enabled);
@@ -94,10 +96,10 @@ window.NoraWinter = (() => {
   function makeCourtyard() {
     courtyard = document.createElement('section');
     courtyard.id = 'winter-courtyard';
-    courtyard.setAttribute('aria-labelledby', 'winter-title');
+    courtyard.setAttribute('aria-label', words.title);
+    courtyard.tabIndex = -1;
     courtyard.innerHTML =
       '<div class="winter-stage"><div class="winter-aurora" aria-hidden="true"></div><div class="winter-render" aria-hidden="true"></div>' +
-      '<h3 id="winter-title" tabindex="-1">' + words.title + '</h3>' +
       button('sound', words.sound, icon('sound'), ' aria-pressed="true"') +
       button('star', words.star, icon('star'), ' aria-pressed="false"') +
       button('snow', words.snow, icon('snow')) +
@@ -268,7 +270,7 @@ window.NoraWinter = (() => {
       goToTab('home', undefined, false, {after: visit});
       return;
     }
-    courtyard?.querySelector('h3').focus({preventScroll: true});
+    courtyard?.focus({preventScroll: true});
     courtyard?.scrollIntoView({behavior: motion.matches ? 'instant' : 'smooth', block: 'center'});
   }
 
@@ -280,6 +282,19 @@ window.NoraWinter = (() => {
       {filter:'brightness(1.6)', offset:.25},
       {filter:'brightness(1)'},
     ], {duration:650, easing:'ease-out'});
+  }
+
+  function reportAction(action) {
+    if (reported.has(action)) return;
+    reported.add(action);
+    void api('winter/interact', {action}, undefined, true).then(result => {
+      if (!result.awarded) return;
+      void window.NoraLiveNotices?.poll();
+      void refresh();
+    }).catch(error => {
+      reported.delete(action);
+      toast(error.message);
+    });
   }
 
   document.addEventListener('click', event => {
@@ -332,6 +347,7 @@ window.NoraWinter = (() => {
         feedback.textContent = gift ? words.wish : '';
       }
       feedback.hidden = !feedback.textContent;
+      reportAction(action);
       sparkle(control);
       syncScene();
     }

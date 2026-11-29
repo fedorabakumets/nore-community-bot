@@ -215,19 +215,8 @@ body:has(.nora-game-screen) .winter-rail { visibility: hidden; }
 }
 @keyframes winter-aurora { to { transform: translate(5%, -9%) rotate(6deg); } }
 
-#winter-title {
-  position: absolute;
-  z-index: 2;
-  top: 16px;
-  left: 16px;
-  max-width: 38%;
-  margin: 0;
-  color: var(--winter-ink);
-  font: 400 clamp(15px, 4vw, 27px)/1.12 NoraCraft, monospace;
-  letter-spacing: -.04em;
-  text-shadow: 0 2px 8px #091b24, 0 0 3px #091b24;
-}
-#winter-title:focus-visible { outline: 1px solid #baf7e3; outline-offset: 4px; }
+.home-community:has(> [data-winter-slot] > #winter-courtyard) > h2 { display: none; }
+#winter-courtyard:focus-visible { outline: 1px solid #baf7e3; outline-offset: 4px; }
 .winter-stage button {
   position: absolute;
   z-index: 3;

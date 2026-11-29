@@ -12,6 +12,7 @@ LOAN_DAYS = 7
 
 TRANSACTION_LABELS = {
     "birthday_gift": "Подарок НОРЫ ко дню рождения",
+    "winter_gift": "Новогодний подарок Норы",
     "profile_complete": "Бонус за заполнение профиля",
     "daily_chat": "Награда за активность в чате",
     "transfer": "Перевод",
@@ -62,6 +63,7 @@ HISTORY_FILTERS = {"all": "Все", "incoming": "Поступления", "outgo
 
 TRANSACTION_SOURCES = {
     "birthday_gift": "Нора",
+    "winter_gift": "Нора",
     "profile_complete": "Нора · профиль",
     "daily_chat": "Нора · активность сообщества",
     "nora_observatory": "3D-мир Норы",
