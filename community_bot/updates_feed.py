@@ -1,24 +1,31 @@
-"""Separate NORA updates feed; never routes activity into the main community."""
+"""NORA updates feed and release announcements."""
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
 import os
+from pathlib import Path
 
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
-from aiogram.types import InputRichMessage, BufferedInputFile, InputMediaPhoto, InputRichBlockPhoto, InputRichBlockButtons, RichMessageButton, InlineKeyboardMarkup, InlineKeyboardButton
-from aiogram.types import InputRichBlockCollage
-from PIL import Image, ImageDraw, ImageFont
-from pathlib import Path
-import io
-import re
+from aiogram.types import (
+    BufferedInputFile,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    InputMediaPhoto,
+    InputRichBlockButtons,
+    InputRichBlockCollage,
+    InputRichBlockPhoto,
+    InputRichMessage,
+    RichMessageButton,
+)
 
 from community_bot.ephemeral import keep_in_chat
-from community_bot.group_message_close import without_group_close, HOME_SCREEN_PARAM
+from community_bot.group_message_close import HOME_SCREEN_PARAM, without_group_close
 
 logger = logging.getLogger(__name__)
 _lock = asyncio.Lock()
+_ASSETS = Path(__file__).resolve().parent.parent / "assets"
 
 # Only the repository-controlled release list can publish. Keep IDs immutable.
 POSTS = (
@@ -29,7 +36,12 @@ POSTS = (
         "intro": True,
         "blocks": [
             {"type": "heading", "text": "Что это?", "size": 1},
-            {"type": "paragraph", "text": [{"type": "bold", "text": "Нора"}, " — твоё ", {"type": "bold", "text": "цифровое пространство внутри Telegram"}, ". Здесь можно общаться, знакомиться, играть, слушать музыку, находить случайных собеседников в анонимном чате и участвовать в событиях сообщества"]},
+            {"type": "paragraph", "text": [
+                {"type": "bold", "text": "Нора"}, " — твоё ",
+                {"type": "bold", "text": "цифровое пространство внутри Telegram"},
+                ". Здесь можно общаться, знакомиться, играть, слушать музыку, находить случайных собеседников "
+                "в анонимном чате и участвовать в событиях сообщества",
+            ]},
         ],
     },
     {
@@ -55,7 +67,7 @@ POSTS = (
         "id": "themes-20261129",
         "revision": "1",
         "pin": False,
-        "theme_announcement": True,
+        "asset_announcement": "themes-20261129",
     },
 )
 
@@ -86,12 +98,11 @@ def is_production():
 
 
 def intro_cover():
-    root = Path(__file__).resolve().parent.parent / "assets"
-    return (root / "branding" / "nora-logo-ru.jpg").read_bytes()
+    return (_ASSETS / "branding" / "nora-logo-ru.jpg").read_bytes()
 
 
-def theme_announcement():
-    root = Path(__file__).resolve().parent.parent / "assets" / "announcements" / "themes-20261129"
+def load_announcement(asset_name):
+    root = _ASSETS / "announcements" / asset_name
     payload = json.loads((root / "rich_message.json").read_text(encoding="utf-8"))
     media = {f"attach://{path.name.replace('.', '_')}": path for path in (root / "media").iterdir()}
 
@@ -108,7 +119,8 @@ def theme_announcement():
             blocks[index] = photo(block)
         elif block["type"] == "collage":
             blocks[index] = InputRichBlockCollage(blocks=[photo(item) for item in block["blocks"]])
-    return InputRichMessage.model_validate(rich), InlineKeyboardMarkup.model_validate(payload["reply_markup"])
+    markup = payload.get("reply_markup")
+    return InputRichMessage.model_validate(rich), InlineKeyboardMarkup.model_validate(markup) if markup else None
 
 
 async def publish_post(db, bot, chat_id, post):
@@ -119,20 +131,32 @@ async def publish_post(db, bot, chat_id, post):
         if post.get("pin") and await db.get_bot_state(key + ":pinned") != "1":
             await bot.pin_chat_message(chat_id, int(message_id), disable_notification=True)
             await db.set_bot_state(key + ":pinned", "1")
-        return
+        return int(message_id)
     blocks = list(post.get("blocks", ()))
     kwargs = {}
     if post.get("intro"):
         url = "https://t.me/nora_community_bot?startapp"
-        blocks.insert(0, InputRichBlockPhoto(photo=InputMediaPhoto(media=BufferedInputFile(intro_cover(), filename="nora.jpg"))))
+        blocks.insert(0, InputRichBlockPhoto(photo=InputMediaPhoto(
+            media=BufferedInputFile(intro_cover(), filename="nora.jpg"),
+        )))
         blocks.append(InputRichBlockButtons(buttons=[RichMessageButton(text="Открыть Нору", url=url, style="primary")]))
-        blocks.append(InputRichBlockButtons(buttons=[RichMessageButton(text="Добавить Нору на экран", url=url+"="+HOME_SCREEN_PARAM, style="success")]))
-        kwargs["reply_markup"] = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="НОРА", url=url, style="danger")]])
+        blocks.append(InputRichBlockButtons(buttons=[RichMessageButton(
+            text="Добавить Нору на экран", url=url + "=" + HOME_SCREEN_PARAM, style="success",
+        )]))
+        kwargs["reply_markup"] = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="НОРА", url=url, style="danger"),
+        ]])
     if post.get("incognito_cover"):
-        cover_path = Path(__file__).resolve().parent.parent / "assets" / "branding" / "incognito-search-original.jpg"
-        blocks.insert(1, InputRichBlockPhoto(photo=InputMediaPhoto(media=BufferedInputFile(cover_path.read_bytes(), filename="incognito.jpg"))))
-    if post.get("theme_announcement"):
-        rich, kwargs["reply_markup"] = theme_announcement()
+        cover_path = _ASSETS / "branding" / "incognito-search-original.jpg"
+        blocks.insert(1, InputRichBlockPhoto(photo=InputMediaPhoto(
+            media=BufferedInputFile(cover_path.read_bytes(), filename="incognito.jpg"),
+        )))
+    if asset_name := post.get("asset_announcement"):
+        rich, markup = load_announcement(asset_name)
+        if markup:
+            kwargs["reply_markup"] = markup
+        if link := post.get("destination_button"):
+            rich.blocks.append(InputRichBlockButtons(buttons=[RichMessageButton(**link)]))
     else:
         rich = InputRichMessage(blocks=blocks, skip_entity_detection=True)
     if not message_id:
@@ -163,6 +187,7 @@ async def publish_post(db, bot, chat_id, post):
     if post.get("pin") and await db.get_bot_state(key + ":pinned") != "1":
         await bot.pin_chat_message(chat_id, int(message_id), disable_notification=True)
         await db.set_bot_state(key + ":pinned", "1")
+    return int(message_id)
 
 
 async def run(db, settings, bot):
@@ -185,6 +210,58 @@ async def run(db, settings, bot):
             logger.exception("Updates feed chat unavailable")
 
 
+MUSIC_POST = {
+    "id": "music-20261129",
+    "revision": "1",
+    "pin": False,
+    "asset_announcement": "music-20261129",
+}
+
+
+async def publish_music_announcement(db, settings, bot):
+    if not is_production() or not settings.community_chat_id:
+        return
+
+    async with _lock:
+        channel = None
+        destination = target()
+        if destination:
+            try:
+                chat = await bot.get_chat(destination)
+                if chat.type == "channel" and is_updates_chat(chat) and chat.id != settings.community_chat_id:
+                    channel = chat
+                else:
+                    logger.warning("Music announcement updates destination is not the verified channel")
+            except Exception:
+                logger.exception("Music announcement channel lookup failed")
+
+        group_url = None
+        try:
+            group = await bot.get_chat(settings.community_chat_id)
+            if group.id == settings.community_chat_id and group.type in {"group", "supergroup"}:
+                post = MUSIC_POST.copy()
+                if channel and channel.username:
+                    post["destination_button"] = {"text": "Канал обновлений", "url": f"https://t.me/{channel.username}"}
+                message_id = await publish_post(db, bot, group.id, post)
+                if message_id and group.username:
+                    group_url = f"https://t.me/{group.username}/{message_id}"
+                elif message_id and group.type == "supergroup":
+                    group_url = f"https://t.me/c/{str(group.id).removeprefix('-100')}/{message_id}"
+            else:
+                logger.warning("Music announcement community destination is not the configured group")
+        except Exception:
+            logger.exception("Music announcement delivery to the community not confirmed")
+
+        if channel:
+            try:
+                post = MUSIC_POST.copy()
+                if group_url:
+                    post["destination_button"] = {"text": "В чат Норы", "url": group_url}
+                await publish_post(db, bot, channel.id, post)
+            except Exception:
+                logger.exception("Music announcement delivery to the channel not confirmed")
+
+
 # A single release, independently delivered and pinned in each destination.
 INCOGNITO_POST = {
     "id": "incognito-launch-photo-20261128",
@@ -198,15 +275,25 @@ INCOGNITO_POST = {
         ]},
         {"type": "paragraph", "text": [
             {"type": "bold", "text": "Инкогнито"},
-            " — новый анонимный чат Норы. Знакомься со случайными собеседниками один на один, не раскрывая свой профиль.",
+            " — новый анонимный чат Норы. Знакомься со случайными собеседниками один на один, "
+            "не раскрывая свой профиль.",
         ]},
         {"type": "heading", "text": "Как начать?", "size": 2},
         {"type": "paragraph", "text": "1. Открой Коммьюнити кнопкой ниже и выбери «Инкогнито»."},
         {"type": "paragraph", "text": "2. Нажми «Найти собеседника» и дождись подключения."},
-        {"type": "paragraph", "text": "3. Общайся. Нажми «Следующий», чтобы найти другого человека, или «Завершить», чтобы выйти."},
-        {"type": "paragraph", "text": "🔒 Только текст, 18+. Не делись личными данными. В меню диалога можно заблокировать собеседника или пожаловаться. После завершения жалоба доступна ещё 15 минут."},
+        {"type": "paragraph", "text": (
+            "3. Общайся. Нажми «Следующий», чтобы найти другого человека, или «Завершить», чтобы выйти."
+        )},
+        {"type": "paragraph", "text": (
+            "🔒 Только текст, 18+. Не делись личными данными. В меню диалога можно заблокировать собеседника "
+            "или пожаловаться. После завершения жалоба доступна ещё 15 минут."
+        )},
         {"type": "buttons", "buttons": [
-            {"text": "🎭 Открыть Коммьюнити", "url": "https://t.me/nora_community_bot?startapp=nora_to_community", "style": "primary"},
+            {
+                "text": "🎭 Открыть Коммьюнити",
+                "url": "https://t.me/nora_community_bot?startapp=nora_to_community",
+                "style": "primary",
+            },
         ]},
         {"type": "buttons", "buttons": [
             {"text": "НОРА", "url": "https://t.me/nora_community_bot?startapp", "style": "danger"},

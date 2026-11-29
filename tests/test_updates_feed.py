@@ -1,7 +1,9 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+from aiogram import Bot
 from aiogram.enums import ChatMemberStatus
+from aiogram.methods import SendRichMessage
 
 from community_bot import updates_feed
 from community_bot.community_scope import CommunityScopeMiddleware
@@ -115,3 +117,49 @@ async def test_channel_publish_and_membership(monkeypatch):
     bot.send_rich_message.assert_awaited_once()
     handler.assert_not_awaited()
     bot.leave_chat.assert_not_awaited()
+
+
+async def test_music_announcement_upload_and_buttons_in_both_destinations(monkeypatch):
+    monkeypatch.setattr(updates_feed, "is_production", lambda: True)
+    monkeypatch.setenv("UPDATES_CHAT_ID", "@noranoranoranoranora")
+    community = group(username=None, chat_id=-100999)
+    channel = group()
+    channel.type = "channel"
+    bot = AsyncMock()
+    bot.get_chat.side_effect = lambda destination: community if destination == community.id else channel
+    bot.send_rich_message.side_effect = [SimpleNamespace(message_id=42), SimpleNamespace(message_id=43)]
+    db = FakeDB()
+    settings = SimpleNamespace(community_chat_id=community.id)
+
+    await updates_feed.publish_music_announcement(db, settings, bot)
+    await updates_feed.publish_music_announcement(db, settings, bot)
+
+    calls = bot.send_rich_message.await_args_list
+    assert [call.args[0] for call in calls] == [community.id, channel.id]
+    bot.pin_chat_message.assert_not_awaited()
+    expected_links = ["https://t.me/noranoranoranoranora", "https://t.me/c/999/42"]
+    serializer_bot = Bot("123456:fake-token-for-local-form")
+    for call, link in zip(calls, expected_links, strict=True):
+        rich = call.kwargs["rich_message"]
+        assert rich.blocks[0].size == 1
+        assert rich.blocks[3].photo.media.filename == "chat-row.jpg"
+        assert [len(block.blocks) for block in rich.blocks if block.type == "collage"] == [2, 2, 2]
+        assert rich.blocks[-2].buttons[0].url == "https://t.me/nora_community_bot?startapp"
+        assert rich.blocks[-1].buttons[0].url == link
+        method = SendRichMessage(chat_id=call.args[0], rich_message=rich)
+        form = serializer_bot.session.build_form_data(serializer_bot, method)
+        assert len(form()) == 9  # chat_id, rich_message and seven JPEG files
+
+
+async def test_music_announcement_publishes_to_group_when_channel_is_unavailable(monkeypatch):
+    monkeypatch.setattr(updates_feed, "is_production", lambda: True)
+    monkeypatch.setenv("UPDATES_CHAT_ID", "@noranoranoranoranora")
+    community = group(username=None, chat_id=-100999)
+    bot = AsyncMock()
+    bot.get_chat.side_effect = [TimeoutError(), community]
+    bot.send_rich_message.return_value = SimpleNamespace(message_id=42)
+
+    await updates_feed.publish_music_announcement(FakeDB(), SimpleNamespace(community_chat_id=community.id), bot)
+
+    bot.send_rich_message.assert_awaited_once()
+    assert bot.send_rich_message.await_args.args == (community.id,)

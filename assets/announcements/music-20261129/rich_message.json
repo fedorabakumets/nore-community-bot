@@ -1,0 +1,161 @@
+{
+  "rich_message": {
+    "blocks": [
+      {
+        "type": "heading",
+        "size": 1,
+        "text": "🎧 Музыка в Норе"
+      },
+      {
+        "type": "paragraph",
+        "text": "У Норы теперь свой плеер и раздел «Музыка». А найти трек, сохранить его и поставить в профиль можно прямо в чате."
+      },
+      {
+        "type": "heading",
+        "size": 2,
+        "text": "Твой трек в профиле"
+      },
+      {
+        "type": "photo",
+        "photo": {
+          "type": "photo",
+          "media": "attach://chat-row_jpg"
+        }
+      },
+      {
+        "type": "paragraph",
+        "text": [
+          "Закрепи одну песню в карточке профиля. Участники смогут включить её прямо в чате. Там же открываются ",
+          {
+            "type": "bold",
+            "text": "«Мои треки»"
+          },
+          " со всей твоей коллекцией."
+        ]
+      },
+      {
+        "type": "paragraph",
+        "text": [
+          "Чтобы найти и сохранить что-то новое, напиши в чат ",
+          {
+            "type": "code",
+            "text": "Нора песня Кино Группа крови"
+          },
+          " и выбери трек из списка."
+        ]
+      },
+      {
+        "type": "heading",
+        "size": 2,
+        "text": "Плеер всегда под рукой"
+      },
+      {
+        "type": "collage",
+        "blocks": [
+          {
+            "type": "photo",
+            "photo": {
+              "type": "photo",
+              "media": "attach://mini-player_jpg"
+            }
+          },
+          {
+            "type": "photo",
+            "photo": {
+              "type": "photo",
+              "media": "attach://full-player_jpg"
+            }
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "text": [
+          "Когда играет музыка, мини-плеер остаётся внизу Mini App, пока ты переходишь между экранами. ",
+          {
+            "type": "bold",
+            "text": "Нажми на него или потяни вверх"
+          },
+          ", чтобы открыть полноэкранный плеер."
+        ]
+      },
+      {
+        "type": "paragraph",
+        "text": "В плеере можно сохранить песню, перемешать очередь или включить повтор, поделиться треком в чате и поставить его в свой профиль."
+      },
+      {
+        "type": "heading",
+        "size": 2,
+        "text": "Вся музыка в одном разделе"
+      },
+      {
+        "type": "collage",
+        "blocks": [
+          {
+            "type": "photo",
+            "photo": {
+              "type": "photo",
+              "media": "attach://overview_jpg"
+            }
+          },
+          {
+            "type": "photo",
+            "photo": {
+              "type": "photo",
+              "media": "attach://library_jpg"
+            }
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "text": "В отдельном разделе «Музыка» есть подборки, чарты, музыка друзей, твои треки и артисты Норы. Загляни в «Топ Норы», чтобы посмотреть, что слушают в сообществе."
+      },
+      {
+        "type": "heading",
+        "size": 2,
+        "text": "Моя волна"
+      },
+      {
+        "type": "collage",
+        "blocks": [
+          {
+            "type": "photo",
+            "photo": {
+              "type": "photo",
+              "media": "attach://wave_jpg"
+            }
+          },
+          {
+            "type": "photo",
+            "photo": {
+              "type": "photo",
+              "media": "attach://wave-like_jpg"
+            }
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "text": [
+          {
+            "type": "bold",
+            "text": "«Моя волна»"
+          },
+          " собирает свою подборку для каждого. Алгоритм учитывает, что ты слушаешь и сохраняешь, и подбирает новые треки по твоему вкусу. Понравилась песня? Нажми на сердечко прямо на волне."
+        ]
+      },
+      {
+        "type": "buttons",
+        "buttons": [
+          {
+            "text": "🎧 Открыть Нору",
+            "url": "https://t.me/nora_community_bot?startapp",
+            "style": "primary"
+          }
+        ]
+      }
+    ],
+    "skip_entity_detection": true
+  }
+}
