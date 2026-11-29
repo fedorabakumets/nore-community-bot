@@ -1,10 +1,17 @@
 #desktop-sidebar, #desktop-header, #desktop-context, .desktop-home-games { display: none; }
+.desktop-page-title { display: none; }
+.community-launches, .wallet-overview, .wallet-content, .notice-channels { display: contents; }
 
 body.nora-desktop:not(.intro-playing) {
   --desktop-nav: 172px;
   --desktop-context: 0px;
   --desktop-line: var(--glass-line);
   --desktop-top: var(--safe-top);
+  --desktop-radius: 20px;
+  --desktop-rim: color-mix(in srgb, var(--nora-text) 14%, transparent);
+  --desktop-glass: color-mix(in srgb, var(--nora-control) 84%, transparent);
+  --desktop-hero: radial-gradient(ellipse at 20% 0%, color-mix(in srgb, var(--red) 10%, transparent), transparent 68%),
+    linear-gradient(138deg, var(--nora-control), var(--nora-surface) 62%);
   display: grid;
   grid-template-columns: var(--desktop-nav) minmax(0, 1fr) var(--desktop-context);
   grid-template-rows: auto 1fr;
@@ -221,7 +228,7 @@ body.nora-desktop.nora-profile-music:has(#app[data-screen="lk"]) :is(#desktop-he
 }
 body.nora-desktop #app[data-screen="lk"] { container: desktop-profile / inline-size; }
 body.nora-desktop #app[data-screen="lk"] .lk-screen {
-  --lk-desktop-radius: 20px;
+  --lk-desktop-radius: var(--desktop-radius);
   --lk-desktop-rim: color-mix(in srgb, var(--profile-ink) 14%, transparent);
   --lk-desktop-glass: color-mix(in srgb, var(--profile-button) 84%, transparent);
   display: grid;
@@ -473,4 +480,301 @@ body.nora-desktop #sheet #person-profile :is(.person-name-line, .person-profile-
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
+}
+
+/* Shared desktop surfaces. Special-purpose game screens retain their own boards. */
+body.nora-desktop :is(#desktop-sidebar, #desktop-header) { box-shadow: inset 0 1px var(--desktop-rim); }
+body.nora-desktop #desktop-header .desktop-tools { gap: 5px; }
+body.nora-desktop #desktop-header .desktop-tools > button {
+  border-color: var(--desktop-rim);
+  background-color: var(--desktop-glass);
+}
+body.nora-desktop #desktop-header .desktop-tools > button:hover { background-color: var(--nora-control); }
+body.nora-desktop .desktop-link[aria-current="page"] {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 16%, transparent);
+}
+body.nora-desktop #desktop-context .desktop-card {
+  padding: 14px;
+  border: 1px solid var(--desktop-rim);
+  border-radius: 16px;
+}
+body.nora-desktop #app:not([data-screen="lk"], [data-screen="staffchat"], [data-screen="dot"], [data-screen="poker"]) {
+  container: desktop-pages / inline-size;
+}
+body.nora-desktop #app .desktop-page-title { display: block; }
+body.nora-desktop #app:is([data-screen="home"], [data-screen="community"], [data-screen="games"], [data-screen="friends"],
+    [data-screen="shop"], [data-screen="events"], [data-screen="wallet"], [data-screen="history"],
+    [data-screen="notices"], [data-screen="pet"], [data-screen="commands"]) :is(.nora-page-heading, .play-title-row) {
+  margin-bottom: 15px;
+}
+body.nora-desktop #app:is([data-screen="community"], [data-screen="games"], [data-screen="shop"], [data-screen="events"],
+    [data-screen="wallet"], [data-screen="history"], [data-screen="notices"], [data-screen="pet"], [data-screen="commands"]) h1 {
+  font-size: clamp(24px, 4.2cqw, 34px);
+}
+body.nora-desktop #app:is([data-screen="events"], [data-screen="wallet"], [data-screen="history"], [data-screen="notices"]) h1 em {
+  color: inherit;
+}
+body.nora-desktop #app[data-screen="shop"] .shop-root-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+body.nora-desktop #app[data-screen="home"] :is(.home-news-article,.desktop-world-entry),
+body.nora-desktop #app[data-screen="community"] :is(.community-table,.community-music),
+body.nora-desktop #app[data-screen="games"] .game-lobbies,
+body.nora-desktop #app[data-screen="friends"] .friend-row,
+body.nora-desktop #app[data-screen="shop"] :is(.shop-products .product,.shop-featured,.shop-header,.seasonal-drop),
+body.nora-desktop #app[data-screen="events"] :is(.event-detail,.event-editor-section),
+body.nora-desktop #app[data-screen="wallet"] :is(.wallet-overview,.wallet-recent,.starter-card),
+body.nora-desktop #app[data-screen="history"] section[aria-busy],
+body.nora-desktop #app[data-screen="notices"] :is(.notice-item,.notice-channel),
+body.nora-desktop #app[data-screen="pet"] :is(.pet-empty,.pet2-profile,.pet2-panel),
+body.nora-desktop #app[data-screen="commands"] .commands-guide > .card {
+  min-width: 0;
+  border: 1px solid var(--desktop-line);
+  border-radius: var(--desktop-radius);
+  background-color: var(--nora-surface);
+  box-shadow: none;
+}
+body.nora-desktop #app :is(.wallet-overview,.pet2-profile,.shop-featured,.community-music) {
+  background: var(--desktop-hero);
+}
+body.nora-desktop #app :is(.wallet-actions,.wallet-filters,.event-booking,.community-top-filters,.pet2-actions) {
+  border: 1px solid var(--desktop-rim);
+  border-radius: 15px;
+  background: var(--desktop-glass);
+  padding: 6px;
+}
+body.nora-desktop #app :is(.wallet-actions,.wallet-filters,.event-booking,.community-top-filters,.pet2-actions) button {
+  border-radius: 11px;
+}
+
+/* Home and community. */
+body.nora-desktop #app[data-screen="home"] .home-meetup { border: 1px solid var(--desktop-rim); }
+body.nora-desktop #app[data-screen="home"] :is(.desktop-world-entry,.home-community-grid > button) {
+  min-height: 52px;
+  border-radius: 13px;
+}
+body.nora-desktop #app[data-screen="home"] .desktop-home-games { margin-block: 20px; }
+body.nora-desktop #app[data-screen="home"] .home-section-heading { gap: 10px; }
+body.nora-desktop #app[data-screen="home"] .home-news-article { text-align: start; }
+body.nora-desktop #app[data-screen="community"] .community-launches {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+body.nora-desktop #app[data-screen="community"] .community-launches .community-tiles { margin: 0; }
+body.nora-desktop #app[data-screen="community"] .community-chat-launch {
+  margin: 0;
+  border: 1px solid var(--desktop-rim);
+  background-color: var(--desktop-glass);
+}
+body.nora-desktop #app[data-screen="community"] :is(.community-leaders,.community-actions > .community-friends) { margin: 0; }
+body.nora-desktop #app[data-screen="community"] .community-music { padding: clamp(14px, 2.6cqw, 26px); }
+body.nora-desktop #app[data-screen="community"] .community-music-art { min-width: 0; }
+body.nora-desktop #app[data-screen="friends"] .friend-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 7px 16px;
+  padding: 12px 14px;
+}
+body.nora-desktop #app[data-screen="friends"] .friend-person { flex: 1 1 225px; min-width: 0; }
+body.nora-desktop #app[data-screen="friends"] .friend-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 0;
+}
+body.nora-desktop #app[data-screen="friends"] .friend-row-actions > button { min-height: 36px; padding-inline: 9px; }
+
+/* Catalog, event cards and wallet. */
+body.nora-desktop #app[data-screen="games"] .games-screen-fit { gap: 14px; }
+body.nora-desktop #app[data-screen="games"] .game-lobbies { padding: 12px; }
+body.nora-desktop #app[data-screen="games"] .game-lobbies-head { margin-bottom: 5px; }
+body.nora-desktop #app[data-screen="games"] #games-lobbies { overflow: visible; }
+body.nora-desktop #app[data-screen="games"] .lobby-tool { background-color: var(--desktop-glass); }
+body.nora-desktop #app[data-screen="games"] #games-create {
+  color: var(--glass-link);
+  background-color: color-mix(in srgb, var(--red) 13%, var(--nora-control));
+}
+body.nora-desktop #app[data-screen="shop"] :is(.shop-products,.shop-categories,.cookie-packs) {
+  grid-template-columns: repeat(auto-fit,minmax(min(100%, 210px),1fr));
+  gap: 12px;
+}
+body.nora-desktop #app[data-screen="shop"] .shop-categories .category-card {
+  border: 1px solid var(--desktop-line);
+  border-radius: 15px;
+  background: var(--nora-surface);
+  min-height: 72px;
+  padding: 10px 12px;
+}
+body.nora-desktop #app[data-screen="shop"] .shop-products .product { padding: 16px; min-height: 150px; }
+body.nora-desktop #app[data-screen="shop"] .product-summary { font-size: 13px; overflow-wrap: anywhere; }
+body.nora-desktop #app[data-screen="shop"] .shop-balance { font-size: 14px; }
+body.nora-desktop #app[data-screen="events"] .event-detail { overflow: hidden; }
+body.nora-desktop #app[data-screen="events"] .event-content { min-width: 0; padding: clamp(14px,2.6cqw,25px); }
+body.nora-desktop #app[data-screen="events"] .event-booking { margin-block: 14px 8px; }
+body.nora-desktop #app[data-screen="events"] > [data-event-create] { width: fit-content; max-width: 100%; margin-bottom: 12px; }
+body.nora-desktop #app[data-screen="events"] #event-editor-form { max-width: 780px; }
+body.nora-desktop #app[data-screen="wallet"] :is(.wallet-overview,.wallet-content) { display: grid; gap: 12px; }
+body.nora-desktop #app[data-screen="wallet"] .wallet-overview { align-items: center; padding: clamp(14px,2.6cqw,26px); }
+body.nora-desktop #app[data-screen="wallet"] .wallet-overview .balance {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--nora-text);
+}
+body.nora-desktop #app[data-screen="wallet"] .wallet-overview .balance small { color: var(--nora-secondary); }
+body.nora-desktop #app[data-screen="wallet"] .wallet-overview .balance strong { font-size: clamp(36px, 6cqw, 64px); }
+body.nora-desktop #app[data-screen="wallet"] .wallet-actions { margin: 0; }
+body.nora-desktop #app[data-screen="wallet"] .wallet-actions > button { box-shadow: none; }
+body.nora-desktop #app[data-screen="wallet"] .wallet-content { margin-top: 14px; align-items: start; }
+body.nora-desktop #app[data-screen="wallet"] .wallet-content > section {
+  margin: 0;
+  padding: clamp(14px, 2.4cqw, 22px);
+}
+body.nora-desktop #app[data-screen="wallet"] .wallet-content h2 { margin-top: 0; }
+body.nora-desktop #app[data-screen="history"] section[aria-busy] { padding: 12px clamp(12px,2.6cqw,23px); }
+body.nora-desktop #app[data-screen="history"] .wallet-filters { grid-template-columns: repeat(auto-fit,minmax(min(100%,115px),1fr)); }
+body.nora-desktop #app[data-screen="history"] .transaction { min-width: 0; }
+body.nora-desktop #app[data-screen="history"] .tx-info { min-width: 0; overflow-wrap: anywhere; }
+
+/* Inbox, companion and guide. */
+body.nora-desktop #app[data-screen="notices"] .notice-channels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,240px),1fr));
+  gap: 12px;
+}
+body.nora-desktop #app[data-screen="notices"] .notice-channel { margin: 0; }
+body.nora-desktop #app[data-screen="notices"] .notice-item.unread { border-inline-start: 3px solid var(--red); }
+body.nora-desktop #app[data-screen="pet"] .pet2 { display: grid; gap: 14px; align-items: stretch; max-width: none; }
+body.nora-desktop #app[data-screen="pet"] .pet2 > :is(.card,.pet2-guide,p) { margin: 0; min-width: 0; }
+body.nora-desktop #app[data-screen="pet"] .pet2 > .card { padding: clamp(13px,2.4cqw,22px); }
+body.nora-desktop #app[data-screen="pet"] .pet-empty .primary { width: fit-content; max-width: 100%; }
+body.nora-desktop #app[data-screen="commands"] .commands-guide {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+body.nora-desktop #app[data-screen="commands"] .commands-guide > :is(h1,p,section) { margin: 0; }
+body.nora-desktop #app[data-screen="commands"] .commands-guide > .play-back { justify-self: start; }
+body.nora-desktop #app[data-screen="commands"] .commands-guide code { overflow-wrap: anywhere; }
+
+@container desktop-pages (min-width: 650px) {
+  body.nora-desktop #app[data-screen="community"] .community-launches { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  body.nora-desktop #app[data-screen="community"] .community-tiles { grid-column: 1 / -1; }
+  body.nora-desktop #app[data-screen="community"] .community-launches > .community-chat-launch:last-child:nth-child(2) {
+    grid-column: 1 / -1;
+  }
+  body.nora-desktop #app[data-screen="community"] .community-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; align-items: start; }
+  body.nora-desktop #app[data-screen="community"] .community-actions .community-table { margin: 0; }
+  body.nora-desktop #app[data-screen="community"] .community-music { display: flow-root; }
+  body.nora-desktop #app[data-screen="community"] .community-music-art {
+    float: inline-start;
+    width: min(40%, 270px);
+    margin: 8px 20px 8px 0;
+  }
+  body.nora-desktop #app[data-screen="games"] .games-screen-fit {
+    grid-template-columns: minmax(0,1.45fr) minmax(0,1fr);
+    grid-template-rows: auto auto;
+    align-items: start;
+  }
+  body.nora-desktop #app[data-screen="games"] .games-heading { grid-column: 1 / -1; }
+  body.nora-desktop #app[data-screen="games"] .game-shortcuts { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  body.nora-desktop #app[data-screen="events"] > .event-detail:not(.event-compact):has(.event-cover) {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) minmax(0,1.13fr);
+    align-items: start;
+  }
+  body.nora-desktop #app[data-screen="events"] .event-detail:not(.event-compact) .event-cover {
+    max-height: 440px;
+    aspect-ratio: auto;
+    object-fit: contain;
+    align-self: center;
+    padding: 12px;
+    border-radius: 24px;
+  }
+  body.nora-desktop #app[data-screen="wallet"] :is(.wallet-overview,.wallet-content) {
+    grid-template-columns: minmax(0,1.25fr) minmax(0,1fr);
+  }
+  body.nora-desktop #app[data-screen="pet"] .pet2 {
+    grid-template-columns: minmax(0,1fr) minmax(0,1.15fr);
+  }
+  body.nora-desktop #app[data-screen="pet"] .pet2 > :is(p,.pet2-development) { grid-column: 1 / -1; }
+  body.nora-desktop #app[data-screen="pet"] .pet2-guide { align-self: start; }
+  body.nora-desktop #app[data-screen="commands"] .commands-guide { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  body.nora-desktop #app[data-screen="commands"] .commands-guide > :not(section) { grid-column: 1 / -1; }
+}
+
+/* Staff chat owns its viewport. Leave room for the desktop rail and use the chat's own header. */
+body.nora-desktop:has(#app[data-screen="staffchat"]) #desktop-header { display: none; }
+body.nora-desktop:has(#app[data-screen="staffchat"]) #desktop-sidebar { z-index: 5; }
+body.nora-desktop #app[data-screen="staffchat"] {
+  top: max(var(--desktop-top), var(--staff-chat-viewport-top, 0px));
+  left: calc(var(--safe-left) + var(--desktop-nav));
+  right: var(--safe-right);
+  width: auto !important;
+  height: min(var(--staff-chat-viewport-height, 100dvh), calc(100dvh - var(--desktop-top)));
+  padding: 0 !important;
+}
+body.nora-desktop #app[data-screen="staffchat"] :is(.staff-chat-header, #staff-chat-compose) {
+  background-color: #1e1b22;
+  border-color: #ffffff20;
+}
+body.nora-desktop #app[data-screen="staffchat"] .staff-chat-bubble { max-width: min(80%, 660px); }
+body.nora-desktop #app[data-screen="admin"] .adm-sidebar { min-width: 0; }
+body.nora-desktop #app[data-screen="admin"] :is(.adm-priority,.adm-group,.adm-composer) { border-radius: var(--desktop-radius); }
+body.nora-desktop #app[data-screen="admin"] :is(.adm-nav-item,.adm-tool,.adm-quiet,.adm-primary) { border-radius: 11px; }
+body.nora-desktop #app:is([data-screen="durak"], [data-screen="barricade"], [data-screen="rocket"]) :is(.dk-heading,.play-title-row) {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--desktop-line);
+}
+body.nora-desktop #app:is([data-screen="durak"], [data-screen="barricade"]) .dk-player-strip {
+  border-radius: 16px;
+  border-color: var(--desktop-rim);
+}
+body.nora-desktop #app[data-screen="rocket"] .rocket-board { border-radius: var(--desktop-radius); }
+
+body.nora-desktop #nora-incognito :is(.incognito-feed,.incognito-compose) {
+  width: min(100%, 880px);
+  margin-inline: auto;
+}
+body.nora-desktop #sheet #music-library-profile.music-discovery .music-tabs {
+  border: 1px solid var(--profile-rule);
+  border-radius: 15px;
+  background: var(--profile-button);
+  padding: 5px;
+}
+body.nora-desktop #app :is(.lobby-tool,.wallet-actions > button,.wallet-filters button,.pet2-guide):focus-visible {
+  outline: 2px solid var(--glass-link);
+  outline-offset: 2px;
+}
+
+@supports ((backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px))) {
+  @media (prefers-reduced-transparency: no-preference) {
+    body.nora-desktop #app :is(.wallet-actions,.wallet-filters,.community-top-filters,.pet2-actions) {
+      -webkit-backdrop-filter: blur(12px) saturate(120%);
+      backdrop-filter: blur(12px) saturate(120%);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  body.nora-desktop :is(.desktop-link,.desktop-tools > button,.desktop-action,.desktop-world-entry,
+      .community-launches > button,.lobby-tool,.wallet-actions > button,.wallet-filters button):not(:disabled,[aria-disabled="true"]) {
+    transition: transform .18s cubic-bezier(.2,.75,.25,1);
+  }
+  body.nora-desktop :is(.desktop-link,.desktop-tools > button,.desktop-action,.desktop-world-entry,
+      .community-launches > button,.lobby-tool,.wallet-actions > button,.wallet-filters button):active:not(:disabled,[aria-disabled="true"]) {
+    transform: scale(.982);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  body.nora-desktop:not(.intro-playing) { --desktop-glass: var(--nora-control); }
 }
