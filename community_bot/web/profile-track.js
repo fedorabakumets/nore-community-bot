@@ -503,6 +503,11 @@ window.NoraProfileTrack = (() => {
        /^https:\/\/avatars(?:\.mds)?\.yandex\.net\/[A-Za-z0-9_./-]+$/.test(url))) ? url : '';
   }
 
+  document.addEventListener('error', event => {
+    const image = event.target;
+    if (image?.matches?.('img.music-cover, img.music-full-cover, img.music-mini-cover')) image.remove();
+  }, true);
+
   function coverImage(track, className = 'music-cover') {
     const url = coverUrl(track);
     if (!url) return '';

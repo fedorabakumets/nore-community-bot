@@ -155,7 +155,8 @@ async def search(request):
     saved = {track.get("catalog_id"): key for key, track in existing.items() if track.get("catalog_id")}
     return web.json_response({"tracks": [
         {"id": song.id, "title": song.title, "artist": song.artist,
-         "duration": song.duration, "url": song.url, "cover": catalog_cover(song.id, song.cover),
+         "duration": song.duration, "url": song.url, "cover": catalog_cover(song.id, song.cover, artist=song.artist,
+                                title=song.title, duration=song.duration, album_id=song.album_id),
          "saved_id": saved.get(song.id)}
         for song in tracks
     ]})
@@ -604,7 +605,9 @@ async def wave(request):
         saved = {track.get("catalog_id"): key for key, track in collection.items() if track.get("catalog_id")}
         return web.json_response({"tracks": [
             {"id": song.id, "title": song.title, "artist": song.artist,
-             "duration": song.duration, "cover": catalog_cover(song.id, song.cover), "saved_id": saved.get(song.id)}
+             "duration": song.duration, "cover": catalog_cover(song.id, song.cover, artist=song.artist,
+                                title=song.title, duration=song.duration, album_id=song.album_id),
+             "saved_id": saved.get(song.id)}
             for song in selected
         ], "personalized": personalized, "artists": favorites})
     except songs.SongError as exc:
