@@ -149,3 +149,42 @@ async def test_recover_existing_tagged_mute(setup):
     await recover_tagged_reputation_mutes(db, settings, bot)
     bot.restrict_chat_member.assert_awaited_once()
     assert await db.get_bot_state("reputation_chat_mute:-100700:7") == "0"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reputation", [0, -10])
+async def test_zero_or_negative_reputation_bans_muted_member_without_reset(setup, reputation):
+    db, settings, bot = setup
+    bot.ban_chat_member = AsyncMock()
+    await db.set_bot_state("reputation_chat_mute:-100700:7", "1")
+    assert await sync_reputation_chat_access(db, settings, bot, -100700, 7, reputation) == "banned"
+    bot.ban_chat_member.assert_awaited_once_with(-100700, 7)
+    bot.restrict_chat_member.assert_not_awaited()
+    assert await db.get_bot_state("reputation_chat_ban:-100700:7") == "1"
+    assert not await db.ban_reset_state(7)
+    assert (await db.get_user(7))["cookies"] == 100
+
+
+@pytest.mark.asyncio
+async def test_reputation_ban_releases_only_at_bronze(setup):
+    db, settings, bot = setup
+    bot.get_chat_member.return_value.status = ChatMemberStatus.KICKED
+    bot.unban_chat_member = AsyncMock()
+    await db.set_bot_state("reputation_chat_ban:-100700:7", "1")
+    assert await sync_reputation_chat_access(db, settings, bot, -100700, 7, 49) is None
+    bot.unban_chat_member.assert_not_awaited()
+    assert await sync_reputation_chat_access(db, settings, bot, -100700, 7, 50) == "restored"
+    bot.unban_chat_member.assert_awaited_once_with(-100700, 7, only_if_banned=True)
+    assert await db.get_bot_state("reputation_chat_ban:-100700:7") == "0"
+
+
+@pytest.mark.asyncio
+async def test_reputation_does_not_take_over_or_release_unrelated_ban(setup):
+    db, settings, bot = setup
+    bot.get_chat_member.return_value.status = ChatMemberStatus.KICKED
+    bot.ban_chat_member = AsyncMock()
+    bot.unban_chat_member = AsyncMock()
+    assert await sync_reputation_chat_access(db, settings, bot, -100700, 7, 0) is None
+    assert await sync_reputation_chat_access(db, settings, bot, -100700, 7, 50, allow_legacy_recovery=True) is None
+    bot.ban_chat_member.assert_not_awaited()
+    bot.unban_chat_member.assert_not_awaited()
