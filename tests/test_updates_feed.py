@@ -137,6 +137,9 @@ async def test_music_announcement_upload_and_buttons_in_both_destinations(monkey
     calls = bot.send_rich_message.await_args_list
     assert [call.args[0] for call in calls] == [community.id, channel.id]
     bot.pin_chat_message.assert_not_awaited()
+    button = calls[0].kwargs["reply_markup"].inline_keyboard[0][0]
+    assert (button.text, button.url) == ("НОРА - МУЗЫКА", "https://t.me/nora_community_bot?startapp=nora_to_music")
+    assert "reply_markup" not in calls[1].kwargs
     expected_links = ["https://t.me/noranoranoranoranora", "https://t.me/c/999/42"]
     serializer_bot = Bot("123456:fake-token-for-local-form")
     for call, link in zip(calls, expected_links, strict=True):
@@ -163,3 +166,29 @@ async def test_music_announcement_publishes_to_group_when_channel_is_unavailable
 
     bot.send_rich_message.assert_awaited_once()
     assert bot.send_rich_message.await_args.args == (community.id,)
+
+
+async def test_music_announcement_adds_button_to_existing_group_post(monkeypatch):
+    monkeypatch.setattr(updates_feed, "is_production", lambda: True)
+    monkeypatch.setenv("UPDATES_CHAT_ID", "@noranoranoranoranora")
+    community = group(username=None, chat_id=-100999)
+    channel = group()
+    channel.type = "channel"
+    bot = AsyncMock()
+    bot.get_chat.side_effect = lambda destination: community if destination == community.id else channel
+    db = FakeDB()
+    for chat, message_id in [(community, 42), (channel, 43)]:
+        key = f"updates_feed:{chat.id}:{updates_feed.MUSIC_POST['id']}"
+        db.state[key] = str(message_id)
+        db.state[key + ":revision"] = "1"
+
+    settings = SimpleNamespace(community_chat_id=community.id)
+    await updates_feed.publish_music_announcement(db, settings, bot)
+    await updates_feed.publish_music_announcement(db, settings, bot)
+
+    bot.send_rich_message.assert_not_awaited()
+    bot.edit_message_text.assert_not_awaited()
+    bot.edit_message_reply_markup.assert_awaited_once()
+    edit = bot.edit_message_reply_markup.await_args.kwargs
+    assert (edit["chat_id"], edit["message_id"]) == (community.id, 42)
+    assert edit["reply_markup"].inline_keyboard[0][0].text == "НОРА - МУЗЫКА"

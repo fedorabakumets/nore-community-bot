@@ -123,7 +123,7 @@ def load_announcement(asset_name):
     return InputRichMessage.model_validate(rich), InlineKeyboardMarkup.model_validate(markup) if markup else None
 
 
-async def publish_post(db, bot, chat_id, post):
+async def publish_post(db, bot, chat_id, post, *, markup_update=None):
     key = f"updates_feed:{chat_id}:{post['id']}"
     message_id = await db.get_bot_state(key)
     revision_key = key + ":revision"
@@ -159,6 +159,8 @@ async def publish_post(db, bot, chat_id, post):
             rich.blocks.append(InputRichBlockButtons(buttons=[RichMessageButton(**link)]))
     else:
         rich = InputRichMessage(blocks=blocks, skip_entity_detection=True)
+    if markup_update is not None:
+        kwargs["reply_markup"] = markup_update
     if not message_id:
         if await db.get_bot_state(key + ":sending"):
             logger.warning("Updates feed delivery uncertain; duplicate suppressed: %s", post["id"])
@@ -177,9 +179,14 @@ async def publish_post(db, bot, chat_id, post):
     elif await db.get_bot_state(revision_key) != post["revision"]:
         try:
             with keep_in_chat(), without_group_close():
-                await bot.edit_message_text(
-                    chat_id=chat_id, message_id=int(message_id), rich_message=rich, parse_mode=None, **kwargs,
-                )
+                if markup_update is not None:
+                    await bot.edit_message_reply_markup(
+                        chat_id=chat_id, message_id=int(message_id), reply_markup=markup_update,
+                    )
+                else:
+                    await bot.edit_message_text(
+                        chat_id=chat_id, message_id=int(message_id), rich_message=rich, parse_mode=None, **kwargs,
+                    )
         except TelegramBadRequest as error:
             if "not modified" not in error.message.casefold():
                 raise
@@ -239,10 +246,17 @@ async def publish_music_announcement(db, settings, bot):
         try:
             group = await bot.get_chat(settings.community_chat_id)
             if group.id == settings.community_chat_id and group.type in {"group", "supergroup"}:
-                post = MUSIC_POST.copy()
+                post = dict(MUSIC_POST, revision="2")
                 if channel and channel.username:
                     post["destination_button"] = {"text": "Канал обновлений", "url": f"https://t.me/{channel.username}"}
-                message_id = await publish_post(db, bot, group.id, post)
+                markup = InlineKeyboardMarkup(inline_keyboard=[[
+                    InlineKeyboardButton(
+                        text="НОРА - МУЗЫКА",
+                        url="https://t.me/nora_community_bot?startapp=nora_to_music",
+                        style="primary",
+                    ),
+                ]])
+                message_id = await publish_post(db, bot, group.id, post, markup_update=markup)
                 if message_id and group.username:
                     group_url = f"https://t.me/{group.username}/{message_id}"
                 elif message_id and group.type == "supergroup":

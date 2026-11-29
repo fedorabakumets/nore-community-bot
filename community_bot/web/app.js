@@ -637,6 +637,7 @@ function telegramStartParam() {
 function botReplyRoute() {
   if (history.state?.noraView) return null;
   const param = telegramStartParam();
+  if (param === 'nora_to_music') return {view: 'home', showMusic: true};
   const incognito = /^nora_inc_([A-Za-z0-9_-]{24})$/.exec(param);
   if (incognito) return {view: 'community', incognitoToken: incognito[1]};
   const poker = /^nora_poker_([A-HJ-NP-Z2-9]{8})$/.exec(param);
@@ -804,6 +805,10 @@ async function openApp(result) {
   if (linked?.incognitoToken && !blockedLink) {
     window.NoraIntro?.finish(true);
     window.NoraIncognito?.open(linked.incognitoToken);
+  }
+  if (linked?.showMusic) {
+    window.NoraIntro?.finish(true);
+    void window.NoraProfileTrack?.showLibrary();
   }
   openLobbyFromLink();
   openPersonFromLink();
