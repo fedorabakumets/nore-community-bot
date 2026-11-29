@@ -5357,7 +5357,7 @@ body.nora-mini-player-active:not(.nora-desktop):has(#nora-mini-player:not([hidde
 .community-launches > button:nth-child(n+4) {grid-column:span 3}
 .community-launch-tile[data-launch="pet"] {--launch-hue:#83dba5}
 .community-launch-tile[data-launch="games"] {--launch-hue:#ff707f}
-.community-launch-tile[data-launch="people"] {--launch-hue:#b99cff}
+.community-launch-tile[data-launch="music"] {--launch-hue:#b99cff}
 .community-launch-tile[data-launch="anonymous"] {--launch-hue:#ef94ce}
 .community-launch-tile[data-launch="chat"] {--launch-hue:#71ceff}
 .community-launch-tile::before {

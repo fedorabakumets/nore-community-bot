@@ -46,7 +46,10 @@ for (let visit = 0; visit < 2; visit++) {
   const screen = context.NoraCommunity.screen();
   assert.ok(screen.includes('Коммьюнити'));
   assert.deepEqual([...screen.matchAll(/data-launch="([^"]+)"/g)].map(match => match[1]),
-    ['pet', 'games', 'people', 'anonymous', 'chat']);
+    ['pet', 'games', 'music', 'anonymous', 'chat']);
+  assert.match(screen, /data-launch="music" data-music-library=""/);
+  assert.ok(screen.includes('Музыка'));
+  assert.ok(!screen.includes('data-community-jump'));
   assert.match(screen, /data-launch="chat" data-tab="staffchat"/);
   assert.match(screen, /data-launch="anonymous" data-incognito-open/);
   assert.ok(screen.includes('data-record-gift'));
@@ -62,6 +65,7 @@ assert.equal(context.document.documentElement.lang, 'en');
 assert.match(context.NoraI18n.button(), /Русский/);
 assert.ok(context.NoraCommunity.screen().includes('Community'));
 assert.ok(context.NoraCommunity.screen().includes('Anonymous chat'));
+assert.ok(context.NoraCommunity.screen().includes('Music'));
 assert.equal(context.NoraI18n.server('Не хватает печенек на ставку 7 🍪'), 'You need 7 🍪 to place this bet.');
 '''
     subprocess.run([node, '-e', script], cwd=root, check=True, capture_output=True, text=True, encoding='utf-8')
