@@ -606,7 +606,8 @@ async def wave(request):
         return web.json_response({"tracks": [
             {"id": song.id, "title": song.title, "artist": song.artist,
              "duration": song.duration, "cover": catalog_cover(song.id, song.cover, artist=song.artist,
-                                title=song.title, duration=song.duration, album_id=song.album_id), "saved_id": saved.get(song.id)}
+                                title=song.title, duration=song.duration, album_id=song.album_id),
+             "saved_id": saved.get(song.id)}
             for song in selected
         ], "personalized": personalized, "artists": favorites})
     except songs.SongError as exc:
