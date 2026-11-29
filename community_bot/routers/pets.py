@@ -7,8 +7,13 @@ from aiogram import F, Router
 from aiogram.exceptions import TelegramBadRequest, TelegramNotFound
 from aiogram.fsm.context import FSMContext
 from aiogram.types import (
-    CallbackQuery, FSInputFile, InputMediaPhoto, InputRichBlockDetails,
-    InputRichBlockParagraph, InputRichMessage, Message,
+    CallbackQuery,
+    FSInputFile,
+    InputMediaPhoto,
+    InputRichBlockDetails,
+    InputRichBlockParagraph,
+    InputRichMessage,
+    Message,
 )
 
 from community_bot.aliases import command_or_alias
