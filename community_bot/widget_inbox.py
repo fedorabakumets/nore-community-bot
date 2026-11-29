@@ -285,8 +285,8 @@ async def enqueue(bot, db, uid, sender, title, preview, details, target, categor
                        id,recipient_id,sender_type,sender_id,sender_label,title,preview,details,
                        category,target,context,event_at,event_key,created_at,delivery,next_action_at)
                    SELECT ?,user_id,?,?,?,?,?,?,?,?,?,?,?,?,'notice_queued',? FROM users
-                   WHERE user_id=? AND (? OR EXISTS (
-                       SELECT 1 FROM notify_prefs WHERE user_id=users.user_id AND channel=? AND enabled=1
+                   WHERE user_id=? AND (? OR NOT EXISTS (
+                       SELECT 1 FROM notify_prefs WHERE user_id=users.user_id AND channel=? AND enabled=0
                    )) AND NOT EXISTS (
                        SELECT 1 FROM widget_notifications WHERE recipient_id=users.user_id
                        AND category=? AND created_at>? AND ?=?

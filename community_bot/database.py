@@ -4907,7 +4907,7 @@ class Database:
             "SELECT enabled FROM notify_prefs WHERE user_id = ? AND channel = ?",
             (user_id, channel),
         )
-        return bool(row and int(row["enabled"]))
+        return row is None or bool(int(row["enabled"]))
 
     async def notify_digest_on(self, user_id: int, channel: str) -> bool:
         row = await self.fetchone(
@@ -4933,10 +4933,10 @@ class Database:
         )
         if not row:
             await self.execute(
-                "INSERT INTO notify_prefs(user_id, channel, enabled, digest) VALUES (?, ?, 1, 0)",
+                "INSERT INTO notify_prefs(user_id, channel, enabled, digest) VALUES (?, ?, 0, 0)",
                 (user_id, channel),
             )
-            return True
+            return False
         enabled = 0 if int(row["enabled"]) else 1
         await self.execute(
             "UPDATE notify_prefs SET enabled = ? WHERE user_id = ? AND channel = ?",
@@ -4951,7 +4951,7 @@ class Database:
         )
         if not row:
             await self.execute(
-                "INSERT INTO notify_prefs(user_id, channel, enabled, digest) VALUES (?, ?, 0, 1)",
+                "INSERT INTO notify_prefs(user_id, channel, enabled, digest) VALUES (?, ?, 1, 1)",
                 (user_id, channel),
             )
             return True
@@ -4964,8 +4964,9 @@ class Database:
 
     async def notify_unread_count(self, user_id: int) -> int:
         row = await self.fetchone(
-            "SELECT COUNT(*) AS n FROM notify_inbox WHERE user_id = ? AND read = 0",
-            (user_id,),
+            "SELECT (SELECT COUNT(*) FROM notify_inbox WHERE user_id=? AND read=0) + "
+            "(SELECT COUNT(*) FROM widget_notifications WHERE recipient_id=? AND read_at IS NULL "
+            "AND event_key NOT LIKE 'legacy-inbox:%') AS n", (user_id, user_id),
         )
         return int(row["n"]) if row else 0
 
@@ -5007,7 +5008,8 @@ class Database:
 
     async def list_channel_subscribers(self, channel: str) -> list[int]:
         rows = await self.fetchall(
-            "SELECT user_id FROM notify_prefs WHERE channel = ? AND enabled = 1",
+            "SELECT u.user_id FROM users u LEFT JOIN notify_prefs p ON p.user_id=u.user_id AND p.channel=? "
+            "WHERE COALESCE(p.enabled,1)=1 ORDER BY u.user_id",
             (channel,),
         )
         return [int(row["user_id"]) for row in rows]

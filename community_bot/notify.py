@@ -98,14 +98,14 @@ def notices_text(
     lines = [
         "🔔 <b>Уведомления</b>",
         "",
-        "Личка по подписке. По умолчанию всё выкл.",
+        "Все категории включены по умолчанию. Ненужные можно выключить.",
         "Роли мафии и бункера, тикет и решение анкеты приходят всегда.",
         "Системное (био, потолок бронзы) живёт в профиле и не отключается.",
         "",
     ]
     for key, (label, hint) in CHANNELS.items():
         row = prefs.get(key) or {}
-        on = "вкл" if row.get("enabled") else "выкл"
+        on = "вкл" if row.get("enabled", 1) else "выкл"
         digest = "раз в день" if row.get("digest") else "сразу"
         lines.append(f"{label} — <b>{on}</b> · {digest}")
         lines.append(hint)
@@ -126,7 +126,7 @@ def notices_keyboard(prefs: dict[str, dict[str, int]]) -> InlineKeyboardMarkup:
     rows = []
     for key, (label, _hint) in CHANNELS.items():
         row = prefs.get(key) or {}
-        on = bool(row.get("enabled"))
+        on = bool(row.get("enabled", 1))
         digest = bool(row.get("digest"))
         toggle = "выкл" if on else "вкл"
         style = STYLE_GO if on else None

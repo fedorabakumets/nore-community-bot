@@ -78,7 +78,7 @@ from community_bot.domain import (
     transfer_amount,
     transfer_commission_percent,
 )
-from community_bot.ephemeral import delete_user_command, keep_in_chat
+from community_bot.ephemeral import delete_user_command, keep_in_chat, reply_ttl
 from community_bot.group_message_close import without_group_close
 from community_bot.group_profile import LIKE_PREFIX, refresh_group_profile
 from community_bot.helpers import (
@@ -542,7 +542,7 @@ async def _send_like_limit_notice(
             blocks.extend(InputRichBlockButtons(align="center", buttons=buttons[i:i+2])
                           for i in range(0, len(buttons), 2))
         reply = ReplyParameters(message_id=message_id, allow_sending_without_reply=True)
-        with bot_publication(), without_group_close():
+        with bot_publication(), without_group_close(), reply_ttl(30):
             try:
                 await bot.send_rich_message(
                     chat_id, rich_message=InputRichMessage(blocks=blocks, skip_entity_detection=True),
