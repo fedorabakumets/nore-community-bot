@@ -24,7 +24,7 @@ from community_bot.shop_text import plain_shop_text
 logger = logging.getLogger(__name__)
 BUYABLE = frozenset(ITEM_LABELS) | {'support'}
 DESCRIPTIONS = {
-    'restore_rep': '+10 к репутации в пределах доступного максимума.',
+    'restore_rep': '+10 к репутации в пределах доступного максимума. При 50 снимается репутационный мут или автобан.',
     'forgive': 'Очистить предупреждения и снять мут в чате.',
     'rep_shield': 'Один щит поглощает один −реп и исчезает. Срок действия не ограничен.',
     'private_profile': 'Скрывай и открывай профиль в настройках приватности после покупки.',
@@ -234,9 +234,9 @@ async def purchase(db, settings, bot, user, token):
                 if access == 'restored':
                     result = 'Репутация восстановлена. Доступ к чату Норы открыт!'
                 elif reputation < settings.restricted_reputation_threshold:
-                    result = 'Репутация повышена. Для доступа к чату нужно минимум 50.'
+                    result = 'Репутация повышена. Для доступа к чату нужно минимум 50; до этого действует мут или автобан.'
                 else:
-                    result = 'Репутация повышена. Если мут остался, он мог быть выдан модератором.'
+                    result = 'Репутация повышена. Если мут или бан остался, он мог быть выдан модератором.'
             elif reputation >= settings.restricted_reputation_threshold:
                 from community_bot.routers.life import _full_chat_permissions
 

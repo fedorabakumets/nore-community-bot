@@ -192,6 +192,10 @@ async def community_membership_changed(event: ChatMemberUpdated, db: Database, s
     if joined and (was_outside or isinstance(member, ChatMemberRestricted) and not member.can_send_messages):
         await register_telegram_user(db, member.user)
     if joined and was_outside:
+        user = await db.get_user(uid)
+        if user and int(user["reputation"]) <= 0:
+            await sync_reputation_chat_access(db, settings, bot, event.chat.id, uid, int(user["reputation"]))
+            return
         from community_bot.referral_campaign import record_join
 
         try:
@@ -285,7 +289,7 @@ class CommunityModerationMiddleware(BaseMiddleware):
             ):
                 with contextlib.suppress(TelegramAPIError):
                     await event.delete()
-                await sync_reputation_chat_access(
+                access = await sync_reputation_chat_access(
                     db, settings, bot, event.chat.id,
                     event.from_user.id, int(user["reputation"]),
                 )
@@ -297,8 +301,11 @@ class CommunityModerationMiddleware(BaseMiddleware):
                     with contextlib.suppress(TelegramAPIError):
                         await bot.send_message(
                             event.from_user.id,
-                            "🔞 Репутация ниже бронзы. Писать в чат Норы нельзя. "
-                            "Восстанови репутацию через магазин в личном чате с Норой.",
+                            ("🚫 Репутация исчерпана. Ты заблокирован в чате Норы. "
+                             "Для возвращения восстанови репутацию до 50."
+                             if access == "banned" else
+                             "🔞 Репутация ниже бронзы. Писать в чат Норы нельзя. "
+                             "Восстанови репутацию через магазин в личном чате с Норой."),
                         )
                 return None
             if (
@@ -900,7 +907,9 @@ async def profile_action(callback: CallbackQuery, db: Database, settings: Settin
 
         await emit(bot, db, target_id, "pet", pet_line)
     if callback.message.chat.id == settings.community_chat_id:
-        if new_value < settings.restricted_reputation_threshold:
+        if access == "banned":
+            await callback.message.answer("🚫 Репутация достигла нуля или ниже: участник заблокирован в чате.")
+        elif new_value < settings.restricted_reputation_threshold:
             await callback.message.answer("🔞 Репутация ниже 50: отправка сообщений в чат ограничена.")
         elif access == "restored":
             await callback.message.answer("✅ Репутация снова от 50: доступ к чату восстановлен.")
@@ -2212,7 +2221,9 @@ async def _apply_chat_reputation(db, bot, settings, chat_id, user, target, delta
 
         await emit(bot, db, int(target["user_id"]), "pet", pet_line)
     if chat_id == getattr(settings, "community_chat_id", None):
-        if new_value < settings.restricted_reputation_threshold:
+        if access == "banned":
+            await send("🚫 Репутация достигла нуля или ниже: участник заблокирован в чате.")
+        elif new_value < settings.restricted_reputation_threshold:
             await send("🔞 Репутация ниже 50: отправка сообщений в чат ограничена.")
         elif access == "restored":
             await send("✅ Репутация снова от 50: доступ к чату восстановлен.")

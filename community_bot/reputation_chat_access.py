@@ -25,6 +25,10 @@ def _key(chat_id: int, user_id: int) -> str:
     return f"reputation_chat_mute:{chat_id}:{user_id}"
 
 
+def _ban_key(chat_id: int, user_id: int) -> str:
+    return f"reputation_chat_ban:{chat_id}:{user_id}"
+
+
 async def _release_is_safe(db: Database, chat_id: int, user_id: int) -> bool:
     """Never bypass the captcha, re-application or recorded moderator mutes."""
     from community_bot.access import needs_reapplication
@@ -85,7 +89,7 @@ async def sync_reputation_chat_access(
     *,
     allow_legacy_recovery: bool = False,
 ) -> str | None:
-    """Return 'restricted'/'restored' or None when nothing was safely changed.
+    """Return 'banned'/'restricted'/'restored' or None if unchanged.
 
     allow_legacy_recovery is for an explicit positive-reputation event or shop
     restoration. Older reputation mutes were not tracked by this mechanism.
@@ -95,12 +99,35 @@ async def sync_reputation_chat_access(
     key = _key(chat_id, user_id)
     restricted = reputation < settings.restricted_reputation_threshold
     owned = await db.get_bot_state(key) == "1"
-    if not restricted and not owned and not allow_legacy_recovery:
+    ban_key = _ban_key(chat_id, user_id)
+    ban_owned = await db.get_bot_state(ban_key) == "1"
+    if not restricted and not owned and not ban_owned and not allow_legacy_recovery:
         return None
     try:
         member = await bot.get_chat_member(chat_id, user_id)
         if member.status in {ChatMemberStatus.ADMINISTRATOR, ChatMemberStatus.CREATOR}:
             return None
+        if reputation <= 0:
+            # A reputation ban concerns the community chat only, never account data.
+            # Do not take ownership of bans imposed by another moderator.
+            if member.status == ChatMemberStatus.MEMBER or (
+                member.status == ChatMemberStatus.RESTRICTED and getattr(member, "is_member", False)
+            ):
+                await bot.ban_chat_member(chat_id, user_id)
+                await db.set_bot_state(ban_key, "1")
+                if owned:
+                    await db.set_bot_state(key, "0")
+                return "banned"
+            return None
+        if ban_owned and not restricted:
+            if member.status == ChatMemberStatus.KICKED:
+                if db.ban_is_active(await db.ban_reset_state(user_id)) or not await _release_is_safe(db, chat_id, user_id):
+                    return None
+                await bot.unban_chat_member(chat_id, user_id, only_if_banned=True)
+                await db.set_bot_state(ban_key, "0")
+                await db.set_bot_state(key, "0")
+                return "restored"
+            await db.set_bot_state(ban_key, "0")
         if restricted:
             # Do not take ownership of unrelated restrictions.
             if member.status != ChatMemberStatus.MEMBER:
@@ -138,14 +165,17 @@ async def sync_reputation_chat_access(
 
 
 async def recover_tagged_reputation_mutes(db: Database, settings: Settings, bot) -> None:
-    """Repair already stuck reputation restrictions, without scanning all members."""
+    """Reconcile tagged reputation sanctions without scanning all members."""
     if not settings.community_chat_id:
         return
     prefix = f"reputation_chat_mute:{settings.community_chat_id}:"
     rows = await db.fetchall(
         "SELECT u.user_id, u.reputation FROM users u JOIN bot_state s "
+        "ON s.key = ? || u.user_id WHERE s.value='1' AND (u.reputation>=? OR u.reputation<=0) "
+        "UNION SELECT u.user_id, u.reputation FROM users u JOIN bot_state s "
         "ON s.key = ? || u.user_id WHERE s.value='1' AND u.reputation>=?",
-        (prefix, settings.restricted_reputation_threshold),
+        (prefix, settings.restricted_reputation_threshold,
+         f"reputation_chat_ban:{settings.community_chat_id}:", settings.restricted_reputation_threshold),
     )
     for row in rows:
         await sync_reputation_chat_access(

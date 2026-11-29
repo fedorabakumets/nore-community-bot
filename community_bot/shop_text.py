@@ -84,4 +84,9 @@ def catalogue_row(row):
         from community_bot.social_likes import RESET_DESCRIPTION, RESET_LABEL
 
         result.update(title=RESET_LABEL, description=RESET_DESCRIPTION)
+    if result.get('slug') == 'reputation' and 'sku' not in result:
+        notice = '1–49 — мут; 0 и ниже — бан в чате. Восстанови репутацию до 50 для возвращения.'
+        description = result.get('description') or ''
+        if notice not in description:
+            result['description'] = f"{description}\n\n{notice}".strip()
     return result
