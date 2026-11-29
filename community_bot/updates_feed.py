@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
 from aiogram.types import InputRichMessage, BufferedInputFile, InputMediaPhoto, InputRichBlockPhoto, InputRichBlockButtons, RichMessageButton, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import InputRichBlockCollage
 from PIL import Image, ImageDraw, ImageFont
 from pathlib import Path
 import io
@@ -49,6 +51,12 @@ POSTS = (
             {"type": "paragraph", "text": "Добро пожаловать ❤️"},
         ],
     },
+    {
+        "id": "themes-20261129",
+        "revision": "1",
+        "pin": False,
+        "theme_announcement": True,
+    },
 )
 
 
@@ -82,16 +90,37 @@ def intro_cover():
     return (root / "branding" / "nora-logo-ru.jpg").read_bytes()
 
 
+def theme_announcement():
+    root = Path(__file__).resolve().parent.parent / "assets" / "announcements" / "themes-20261129"
+    payload = json.loads((root / "rich_message.json").read_text(encoding="utf-8"))
+    media = {f"attach://{path.name.replace('.', '_')}": path for path in (root / "media").iterdir()}
+
+    def photo(block):
+        path = media[block["photo"]["media"]]
+        return InputRichBlockPhoto(
+            photo=InputMediaPhoto(media=BufferedInputFile(path.read_bytes(), filename=path.name))
+        )
+
+    rich = payload["rich_message"]
+    blocks = rich["blocks"]
+    for index, block in enumerate(blocks):
+        if block["type"] == "photo":
+            blocks[index] = photo(block)
+        elif block["type"] == "collage":
+            blocks[index] = InputRichBlockCollage(blocks=[photo(item) for item in block["blocks"]])
+    return InputRichMessage.model_validate(rich), InlineKeyboardMarkup.model_validate(payload["reply_markup"])
+
+
 async def publish_post(db, bot, chat_id, post):
     key = f"updates_feed:{chat_id}:{post['id']}"
     message_id = await db.get_bot_state(key)
     revision_key = key + ":revision"
-    if post.get("intro") and message_id and await db.get_bot_state(revision_key) == post["revision"]:
+    if message_id and await db.get_bot_state(revision_key) == post["revision"]:
         if post.get("pin") and await db.get_bot_state(key + ":pinned") != "1":
             await bot.pin_chat_message(chat_id, int(message_id), disable_notification=True)
             await db.set_bot_state(key + ":pinned", "1")
         return
-    blocks = list(post["blocks"])
+    blocks = list(post.get("blocks", ()))
     kwargs = {}
     if post.get("intro"):
         url = "https://t.me/nora_community_bot?startapp"
@@ -102,7 +131,10 @@ async def publish_post(db, bot, chat_id, post):
     if post.get("incognito_cover"):
         cover_path = Path(__file__).resolve().parent.parent / "assets" / "branding" / "incognito-search-original.jpg"
         blocks.insert(1, InputRichBlockPhoto(photo=InputMediaPhoto(media=BufferedInputFile(cover_path.read_bytes(), filename="incognito.jpg"))))
-    rich = InputRichMessage(blocks=blocks, skip_entity_detection=True)
+    if post.get("theme_announcement"):
+        rich, kwargs["reply_markup"] = theme_announcement()
+    else:
+        rich = InputRichMessage(blocks=blocks, skip_entity_detection=True)
     if not message_id:
         if await db.get_bot_state(key + ":sending"):
             logger.warning("Updates feed delivery uncertain; duplicate suppressed: %s", post["id"])
@@ -117,6 +149,7 @@ async def publish_post(db, bot, chat_id, post):
         message_id = str(sent.message_id)
         await db.set_bot_state(key, message_id)
         await db.set_bot_state(revision_key, post["revision"])
+        logger.info("Updates feed post published: %s, message_id=%s", post["id"], message_id)
     elif await db.get_bot_state(revision_key) != post["revision"]:
         try:
             with keep_in_chat(), without_group_close():
