@@ -290,7 +290,8 @@ async def overview(request):
                'daily_actions': tier_for(value).daily_actions, 'can_minus': tier_for(value).can_minus,
                'ai_daily_requests': tier_for(value).ai_daily_requests}
               for value, label, span in [
-                  (49, 'Ограничен', 'ниже 50'),
+                  (0, 'Бан в чате', '0 и ниже'),
+                  (49, 'Мут', '1–49'),
                   (50, 'Бронза', '50–69'),
                   (70, 'Серебро', '70–89'),
                   (90, 'Золото', '90–100'),

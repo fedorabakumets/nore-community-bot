@@ -1,6 +1,21 @@
 'use strict';
 // English UI and trusted server copy. Keys are the original Russian strings.
 window.NoraEnglish = Object.freeze({
+  "+10 к репутации в пределах доступного максимума. При 50 снимается репутационный мут или автобан.": "+10 reputation within the available maximum. At 50, a reputation mute or automatic ban is lifted.",
+  "Репутация повышена. Для доступа к чату нужно минимум 50; до этого действует мут или автобан.": "Reputation increased. At least 50 is required for chat access; until then the mute or automatic ban remains.",
+  "Репутация повышена. Если мут или бан остался, он мог быть выдан модератором.": "Reputation increased. Any remaining mute or ban may have been issued by a moderator.",
+  "При 1–49 действует мут, при 0 и ниже — бан в чате. Бронза (50–69) — 1 действие, серебро — 3, золото — 5 в день. Лимиты считаются по часовому поясу сообщества.": "At 1–49, chat is muted; at 0 or below, the user is banned from chat. Bronze (50–69): 1 action, silver: 3, gold: 5 per day. Limits follow the community time zone.",
+  "1–49 — мут, 0 и ниже — бан в чате. Доступ к Mini App, профиль и баланс сохраняются. Для возвращения нужна репутация от 50. Бронза: 50–69, серебро: 70–89, золото: 90–100. Скидки: 2%, 5%, 10%. +реп даёт +5, −реп снимает 10. Скидка не применяется к билетам мероприятий и пакетам печенек.": "1–49: chat mute; 0 or below: chat ban. Mini App access, profile and balance are preserved. A reputation of 50 or more is required to return. Bronze: 50–69, silver: 70–89, gold: 90–100. Discounts: 2%, 5%, 10%. +rep adds 5; −rep removes 10. Discounts do not apply to event tickets or cookie packages.",
+  "/ 100. Поддержка участников даёт +5 репутации, отрицательная оценка — −10. Себе менять репутацию нельзя. Одного человека можно отметить до 10 раз в день в пределах общего лимита. Нора ИИ открывается со 2-го уровня питомца. 1–49 — мут, 0 и ниже — бан в чате. Доступ к Mini App, профиль и баланс сохраняются. Для возвращения нужна репутация от 50.": "/ 100. Support adds 5 reputation and negative feedback removes 10. You cannot change your own reputation. You can rate one member up to 10 times a day within the total limit. NORA AI unlocks at pet level 2. 1–49: chat mute; 0 or below: chat ban. Mini App access, profile and balance are preserved. A reputation of 50 or more is required to return.",
+  "Серебро — от 70, золото — от 90. Чтобы расти выше 69, заполни все пять блоков профиля. Автоматический рост за активность ограничен 89; до золота помогает поддержка участников. При 50 и выше репутационный мут или автобан снимается. После автобана нужно заново войти в чат.": "Silver starts at 70, gold at 90. Complete all five profile sections to exceed 69. Automatic growth is capped at 89; community support helps reach gold. At 50 or more, reputation mutes and automatic bans are lifted. After an automatic ban, you must rejoin the chat.",
+  "Уровни, дневные лимиты и скидки. +реп: +5, −реп: −10. 1–49 — мут; 0 и ниже — бан в чате. Восстанови репутацию до 50 для возвращения.": "Levels, daily limits and discounts. +rep: +5, −rep: −10. 1–49: mute; 0 or below: chat ban. Restore reputation to 50 to return.",
+  "1–49 — мут; 0 и ниже — бан в чате. Восстанови репутацию до 50 для возвращения.": "1–49: mute; 0 or below: chat ban. Restore reputation to 50 to return.",
+  "Бан в чате": "Chat ban",
+  "Мут": "Mute",
+  "0 и ниже": "0 and below",
+  "Действия с репутацией недоступны.": "Reputation actions are unavailable.",
+  "Репутация 0 или ниже: бан в чате": "Reputation 0 or below: chat ban",
+
   "Вход — 5 🍪. Друг получит приглашение сразу.": "Entry is 5 🍪. Your friend gets an invitation right away.",
   "Это закрытый стол для двоих": "This is a private table for two",
   "Отметь, что смогут видеть другие участники.": "Choose what other members can see.",

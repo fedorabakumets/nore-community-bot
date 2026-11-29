@@ -99,7 +99,7 @@ async def _member(request: web.Request):
     user = await db.get_user(uid)
     if user and int(user["reputation"]) < getattr(settings, "restricted_reputation_threshold", 50):
         return None, web.json_response(
-            {"error": "Репутация ниже бронзы: писать в чат нельзя"}, status=403,
+            {"error": ("Репутация 0 или ниже: бан в чате" if int(user["reputation"]) <= 0\n                       else "Репутация ниже бронзы: писать в чат нельзя")}, status=403,
         )
     bot = request.app.get("bot")
     if bot is None or not settings.community_chat_id:
