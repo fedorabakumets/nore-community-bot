@@ -155,7 +155,8 @@ async def search(request):
     saved = {track.get("catalog_id"): key for key, track in existing.items() if track.get("catalog_id")}
     return web.json_response({"tracks": [
         {"id": song.id, "title": song.title, "artist": song.artist,
-         "duration": song.duration, "url": song.url, "cover": catalog_cover(song.id, song.cover), "saved_id": saved.get(song.id)}
+         "duration": song.duration, "url": song.url, "cover": catalog_cover(song.id, song.cover),
+         "saved_id": saved.get(song.id)}
         for song in tracks
     ]})
 
