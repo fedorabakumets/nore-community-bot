@@ -33,8 +33,10 @@ def track_summary(track):
     if not track:
         return None
     summary = {name: track[name] for name in ("title", "artist", "duration", "revision")}
-    if track.get("cover"):
-        summary["cover"] = track["cover"]
+    from community_bot.music_covers import track_cover
+
+    if cover := track_cover(track):
+        summary["cover"] = cover
     return summary
 
 
@@ -163,6 +165,10 @@ async def _build_track(message, audio, document):
         if not audio:
             raise ValueError("Telegram не распознал аудио в этом файле.")
     title = " ".join((audio.title or fallback_title).split())[:160] or "Трек профиля"
-    return {"file_id": audio.file_id, "mime": mime, "title": title,
-            "artist": " ".join((audio.performer or "").split())[:160],
-            "duration": audio.duration, "revision": uuid4().hex}
+    track = {"file_id": audio.file_id, "mime": mime, "title": title,
+             "artist": " ".join((audio.performer or "").split())[:160],
+             "duration": audio.duration, "revision": uuid4().hex}
+    thumbnail = getattr(audio, "thumbnail", None)
+    if thumbnail and isinstance(getattr(thumbnail, "file_id", None), str):
+        track["cover_file_id"] = thumbnail.file_id
+    return track

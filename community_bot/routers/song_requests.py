@@ -145,6 +145,8 @@ def parse_search_results(data: dict) -> list[Song]:
 
 
 def _parse_catalog_tracks(entries, limit):
+    from community_bot.music_covers import cover_from_catalog
+
     if not isinstance(entries, list):
         return []
     songs: list[Song] = []
@@ -172,13 +174,7 @@ def _parse_catalog_tracks(entries, limit):
             duration = max(0, int(duration_ms) // 1000)
         except (TypeError, ValueError):
             duration = 0
-        cover = item.get("coverUri")
-        if isinstance(cover, str):
-            cover = "https://" + cover.removeprefix("https://").replace("%%", "200x200")
-            if not re.fullmatch(r"https://avatars(?:\.mds)?\.yandex\.net/[A-Za-z0-9_./-]+", cover):
-                cover = None
-        else:
-            cover = None
+        cover = cover_from_catalog(item)
         songs.append(Song(track_id, album_id, title[:180], artist[:180], duration, cover))
         seen.add(track_id)
         if len(songs) == limit:

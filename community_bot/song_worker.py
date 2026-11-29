@@ -74,8 +74,10 @@ def resolve_metadata(track_id: str, album_id: str | None, cookie_file: str) -> S
         duration = max(0, int(float(info.get("duration") or 0)))
     except (ValueError, TypeError):
         duration = 0
+    from community_bot.music_covers import normalize_cover
+
     return Song(track_id, album_id or album_from_info or None,
-                title.strip()[:180], str(artist)[:180], duration)
+                title.strip()[:180], str(artist)[:180], duration, normalize_cover(info.get("thumbnail")))
 
 
 def is_full_track(actual: float, expected: int) -> bool:
