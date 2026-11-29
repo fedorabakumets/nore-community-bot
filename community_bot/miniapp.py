@@ -88,7 +88,7 @@ async def protection(request, handler):
                 '/api/music-library', '/api/notices', '/api/admin',
                 '/api/story/dedzytwo/like',
                 '/api/story/dedzytwo/status',
-                '/api/community/chat',
+                '/api/community/chat', '/api/app-tour',
             } or path.startswith((
                 '/api/music-library/', '/api/notices/', '/api/admin/', '/api/games/exit/', '/api/community/chat/',
             ))
@@ -220,6 +220,16 @@ async def submit_application(request):
         request.app['bot'], settings, application_id, uid, request['actor'].get('username'), answers,
     )
     return web.json_response({'status': 'pending', 'application_id': application_id, 'has_photo': False})
+
+
+async def app_tour(request):
+    """Versioned, account-wide acknowledgement of the Mini App walkthrough."""
+    db = request.app['db']
+    key = f"miniapp:tour:v1:{request['actor']['id']}"
+    if request.method == 'POST':
+        await db.set_bot_state(key, '1')
+        return web.json_response({'seen': True})
+    return web.json_response({'seen': await db.get_bot_state(key) == '1'})
 
 
 async def overview(request):
@@ -634,6 +644,8 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
     app.router.add_post('/api/admin/upload', admin_web.upload)
     app.router.add_get('/api/admin/media/{media_id}', admin_web.media)
     app.router.add_get('/api/me', overview)
+    app.router.add_get('/api/app-tour', app_tour)
+    app.router.add_post('/api/app-tour', app_tour)
     from community_bot.beta_games import dice_access
 
     app.router.add_get('/api/dice/access', dice_access)
