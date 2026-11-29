@@ -133,6 +133,7 @@ window.addEventListener('pagehide', () => {
 let applicationScreen = null;
 
 function showCitySetup(registration = {}) {
+  window.NoraWinter?.mount(null);
   document.body.classList.remove('nora-desktop', 'nora-desktop-context');
   applicationScreen = null;
   barricadeView?.unmount();
@@ -194,6 +195,7 @@ function showCitySetup(registration = {}) {
 }
 
 function showApplication(application) {
+  window.NoraWinter?.mount(null);
   document.body.classList.remove('nora-desktop', 'nora-desktop-context');
   cancelPageSwipe?.();
   applicationScreen = application;
@@ -455,6 +457,7 @@ if(tab==='history')content=window.NoraCabinet?.historyScreen()||'';
 if(tab==='notices')content=window.NoraCabinet?.noticesScreen()||'';
 if(window.NoraSea?.handles(tab))content=NoraSea.screen(tab);else if(window.NoraInteractive?.handles(tab))content=NoraInteractive.screen(tab);
 const app=$('#app'), html=screenHTML(content);
+const winterFocus = document.activeElement?.closest('[data-winter-action]');
 const sameProfile = tab === 'lk' && app.dataset.screen === 'lk' && renderedProfile === html;
 renderedProfile = tab === 'lk' ? html : null;
 const expanded=app.dataset.screen===tab
@@ -469,6 +472,8 @@ else if (!sameProfile && !(tab === 'durak' && app.querySelector('#durak-root')) 
          !(tab === 'poker' && app.querySelector('#poker-root')) &&
          !(tab === 'dice' && app.querySelector('#dice-root'))) app.innerHTML=html;
 window.NoraDesktop?.sync(name);
+window.NoraWinter?.mount(app, tab);
+if (winterFocus?.isConnected && document.activeElement !== winterFocus) winterFocus.focus({preventScroll:true});
 mountPoker();
 if(tab==='dice')window.NoraDice?.mount(app.querySelector('#dice-root'), {api,tg,exit:()=>goToTab('games')});else window.NoraDice?.unmount();
 mountDurak();

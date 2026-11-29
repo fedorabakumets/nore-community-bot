@@ -1357,9 +1357,16 @@ window.NoraProfileTrack = (() => {
     mini.style.setProperty('--mini-progress', String(progress));
   }
 
+  let holdingAudio = false;
   function paintMini() {
     syncMiniHost();
     const state = active;
+    const nextHoldingAudio = Boolean(state && !state.audio.ended && (!state.audio.paused ||
+      state.wantsPlayback && !state.playbackBlocked));
+    if (nextHoldingAudio !== holdingAudio) {
+      holdingAudio = nextHoldingAudio;
+      queueMicrotask(() => window.NoraWinter?.syncAudio());
+    }
     const visible = Boolean(state && document.querySelector('#nav .nav-drop'));
     mini.hidden = !visible;
     document.body.classList.toggle('nora-mini-player-active', visible);
@@ -1606,12 +1613,17 @@ window.NoraProfileTrack = (() => {
     if (!state || active !== state) return;
     state.wantsPlayback = true;
     if (state.loading || !state.audio.paused) return;
+    state.playbackBlocked = false;
     const source = state.url;
     try {
       await state.audio.play();
     } catch (error) {
       if (active !== state || state.url !== source || !state.wantsPlayback) return;
-      if (error.name === 'NotAllowedError') toast(NoraI18n.t("Нажми «Включить трек» ещё раз"));
+      if (error.name === 'NotAllowedError') {
+        state.playbackBlocked = true;
+        paintMini();
+        toast(NoraI18n.t("Нажми «Включить трек» ещё раз"));
+      }
       else if (state.progressive) state.progressiveFailed = true;
       else {
         stop();
@@ -2103,5 +2115,6 @@ window.NoraProfileTrack = (() => {
     if (!document.hidden && active) { paint(active); syncSystemPosition(active, true); void preloadNext(active); }
   });
   window.addEventListener('pagehide', () => { stop(); clearMusicCache(); });
-  return {html, libraryButton, showLibrary, back, closeNowPlaying, openNowPlaying, stepQueue, icon, setActivityPublic};
+  return {html, libraryButton, showLibrary, back, closeNowPlaying, openNowPlaying, stepQueue, icon, setActivityPublic,
+    holdsAudio: () => holdingAudio};
 })();
