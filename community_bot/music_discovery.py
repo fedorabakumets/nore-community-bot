@@ -12,6 +12,7 @@ from uuid import uuid4
 from aiogram.exceptions import TelegramAPIError
 from aiohttp import ClientError, web
 
+from community_bot.music_covers import catalog_cover
 from community_bot.music_library import add_resolved_track, get_collection, public_track, track_id
 from community_bot.routers import song_requests as songs
 from community_bot.track_disk_cache import START_BYTES, TrackResponse
@@ -154,7 +155,7 @@ async def search(request):
     saved = {track.get("catalog_id"): key for key, track in existing.items() if track.get("catalog_id")}
     return web.json_response({"tracks": [
         {"id": song.id, "title": song.title, "artist": song.artist,
-         "duration": song.duration, "url": song.url, "cover": song.cover, "saved_id": saved.get(song.id)}
+         "duration": song.duration, "url": song.url, "cover": catalog_cover(song.id, song.cover), "saved_id": saved.get(song.id)}
         for song in tracks
     ]})
 
@@ -602,7 +603,7 @@ async def wave(request):
         saved = {track.get("catalog_id"): key for key, track in collection.items() if track.get("catalog_id")}
         return web.json_response({"tracks": [
             {"id": song.id, "title": song.title, "artist": song.artist,
-             "duration": song.duration, "cover": song.cover, "saved_id": saved.get(song.id)}
+             "duration": song.duration, "cover": catalog_cover(song.id, song.cover), "saved_id": saved.get(song.id)}
             for song in selected
         ], "personalized": personalized, "artists": favorites})
     except songs.SongError as exc:
