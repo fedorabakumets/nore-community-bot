@@ -43,7 +43,7 @@ window.NoraWinter = (() => {
   const keepsakes = {shop:'gift', wallet:'gift', lk:'globe', pet:'globe', events:'star', community:'lantern'};
 
   let season, enabled = false, sound = true, palette = 0;
-  let app, page, rail, courtyard, stage, clock, feedback, values, clockTimeout;
+  let app, page, rail, courtyard, stage, clock, feedback, values, clockTimeout, snowfall;
   let scene, scenePending = false, sceneFailed = false, onScreen = false;
   let aurora = false, gift = false, snowUntil = 0, snowTimer, effect;
   let audio, audioUnlocked = false, mediaPaused = false;
@@ -217,10 +217,33 @@ window.NoraWinter = (() => {
     }
   }
 
+  function syncSnowfall(themed) {
+    const visible = themed && !document.hidden && !mediaPaused && !document.querySelector('.nora-game-screen');
+    if (visible && !snowfall) {
+      snowfall = document.createElement('div');
+      snowfall.className = 'winter-snowfall';
+      snowfall.setAttribute('aria-hidden', 'true');
+      for (let index = 0; index < 12; index++) {
+        const flake = document.createElement('i');
+        flake.style.setProperty('--left', `${2 + index * 8.5}%`);
+        flake.style.setProperty('--size', `${26 + (index * 13) % 30}px`);
+        flake.style.setProperty('--time', `${10 + (index * 3) % 8}s`);
+        flake.style.setProperty('--delay', `${-1.3 * index - .7}s`);
+        flake.style.setProperty('--drift', `${index % 2 ? 32 : -32}px`);
+        flake.style.setProperty('--angle', `${index % 2 ? 140 : -140}deg`);
+        flake.style.setProperty('--rest', `${7 + (index * 19) % 82}%`);
+        snowfall.append(flake);
+      }
+      document.body.prepend(snowfall);
+    }
+    if (snowfall) snowfall.hidden = !visible;
+  }
+
   function reflect() {
     const active = Boolean(app && enabled);
     const visible = Boolean(app && season && !immersive.has(page) && (page === 'home' || active));
     const themed = active && !immersive.has(page);
+    syncSnowfall(themed);
     if (root.hasAttribute('data-nora-winter') !== themed) {
       root.toggleAttribute('data-nora-winter', themed);
       applyProfileTheme(data?.profile);
@@ -365,7 +388,7 @@ window.NoraWinter = (() => {
   new MutationObserver(records => {
     const gameChanged = records.some(record => [...record.addedNodes, ...record.removedNodes]
       .some(node => node.classList?.contains('nora-game-screen')));
-    if (gameChanged) { syncScene(); syncAudio(); }
+    if (gameChanged) { syncScene(); syncAudio(); syncSnowfall(root.hasAttribute('data-nora-winter')); }
   }).observe(document.body, {childList: true});
   document.addEventListener('visibilitychange', () => mount(app, page));
   motion.addEventListener?.('change', syncScene);
