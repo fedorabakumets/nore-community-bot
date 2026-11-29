@@ -241,8 +241,8 @@ window.NoraWinter = (() => {
 
   function reflect() {
     const active = Boolean(app && enabled);
-    const visible = Boolean(app && season && !immersive.has(page) && (page === 'home' || active));
     const themed = active && !immersive.has(page);
+    const showRail = Boolean(app && season && (page === 'home' || (themed && page !== 'lk')));
     syncSnowfall(themed);
     if (root.hasAttribute('data-nora-winter') !== themed) {
       root.toggleAttribute('data-nora-winter', themed);
@@ -253,7 +253,7 @@ window.NoraWinter = (() => {
       target.querySelector(':scope > .winter-trim-lights')?.remove();
       delete target.dataset.winterTrim;
     }
-    if (visible) {
+    if (showRail) {
       if (!rail) makeRail();
       if (rail.parentElement !== app) app.prepend(rail);
       rail.dataset.lit = String(active);
