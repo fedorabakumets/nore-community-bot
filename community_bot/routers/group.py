@@ -151,7 +151,7 @@ _bulk_unmute_lock = asyncio.Lock()
 _rule_sanction_lock = asyncio.Lock()
 _RULE_PERMISSIONS = {"warn": (PERM_WARN,), "mute": (PERM_WARN, PERM_MUTE), "ban": (PERM_BAN,)}
 _like_limit_notices: dict[tuple[int, int], float] = {}
-_LIKE_NOTICE_COOLDOWN = 300
+_LIKE_NOTICE_COOLDOWN = 1800
 
 
 @router.chat_join_request()
@@ -526,17 +526,21 @@ async def _send_like_limit_notice(
         return
     try:
         username = (await bot.me()).username
-        text = "💔 Лайк этому участнику уже поставлен. Можно восстановить лимиты в магазине или сыграв в игры:"
+        text = "💔 Лайк этому участнику уже поставлен. Сыграй в одну из игр, чтобы восстановить только лимит лайков, или сбрось все лимиты в магазине:"
         buttons = []
         if username:
             base = f"https://t.me/{username}?startapp=nora_to_"
             buttons = [
                 RichMessageButton(text="🃏 Дурак", url=f"{base}durak", style="primary"),
                 RichMessageButton(text="🪵 Баррикада", url=f"{base}barricade", style="success"),
+                RichMessageButton(text="🔴 DOT", url=f"{base}dot", style="primary"),
+                RichMessageButton(text="♠️ Покер", url=f"{base}poker", style="success"),
+                RichMessageButton(text="🏠 Нора", url=f"https://t.me/{username}?startapp=nora_lobby", style="primary"),
             ]
         blocks = [InputRichBlockParagraph(text=text)]
         if buttons:
-            blocks.append(InputRichBlockButtons(align="center", buttons=buttons))
+            blocks.extend(InputRichBlockButtons(align="center", buttons=buttons[i:i+2])
+                          for i in range(0, len(buttons), 2))
         reply = ReplyParameters(message_id=message_id, allow_sending_without_reply=True)
         with bot_publication(), without_group_close():
             try:
@@ -545,9 +549,10 @@ async def _send_like_limit_notice(
                     reply_parameters=reply, message_thread_id=thread_id,
                 )
             except (TelegramBadRequest, TelegramNotFound):
-                markup = InlineKeyboardMarkup(inline_keyboard=[[
-                    InlineKeyboardButton(text=b.text, url=b.url, style=b.style) for b in buttons
-                ]]) if buttons else None
+                markup = InlineKeyboardMarkup(inline_keyboard=[
+                    [InlineKeyboardButton(text=b.text, url=b.url, style=b.style) for b in buttons[i:i+2]]
+                    for i in range(0, len(buttons), 2)
+                ]) if buttons else None
                 await bot.send_message(
                     chat_id, text, reply_markup=markup, reply_parameters=reply, message_thread_id=thread_id,
                 )

@@ -359,6 +359,9 @@ async def finish(db, uid, body, now=None):
             "UPDATE mini_dot_sessions SET used=1,result_cookies=?,result_passed=?,new_record=? WHERE token=?",
             (cookies, passed, int(improved), token),
         )
+        from community_bot.social_likes import reset_game_likes
+
+        await reset_game_likes(conn, uid)
         await conn.commit()
     return {"new_record": improved, "dot_earned": cookies, "reward": reward, "world_record": world_record,
             "limit_reached": limit_reached}

@@ -28,8 +28,14 @@ async def test_dot_record_is_single_use_and_does_not_touch_wallet(tmp_path, monk
     monkeypatch.setattr(dot_api, "replay", fake_replay)
     ticket = await dot_api.issue(db, 101, now=100)
     payload = {"token": ticket["token"], "ticks": 120, "flaps": [0]}
+    await db.set_bot_state("likes_sent_day:101", "used")
+    await db.set_bot_state("nora_ai_daily:101", "keep")
     assert (await dot_api.finish(db, 101, payload, now=102))["new_record"]
+    assert await db.get_bot_state("likes_sent_day:101") is None
+    assert await db.get_bot_state("nora_ai_daily:101") == "keep"
+    await db.set_bot_state("likes_sent_day:101", "new")
     assert (await dot_api.finish(db, 101, payload, now=103))["reward"] == 0
+    assert await db.get_bot_state("likes_sent_day:101") == "new"
     row = await db.fetchone("SELECT * FROM mini_dot_records WHERE user_id=101")
     assert (row["cookies"], row["passed"], row["achieved_at"]) == (4, 5, 102)
     assert (await db.get_user(101))["cookies"] == before

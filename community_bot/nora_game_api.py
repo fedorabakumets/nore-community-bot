@@ -287,6 +287,7 @@ async def lobby_snapshot(app, user_id, body, profile=None):
         del presence[key]
         if visits:
             visits.activity.pop(key, None)
+            visits.like_reset_visits.discard(key)
     for key, expired_session in expired:
         await music_api.return_departed_record(app['db'], key, expired_session)
     current = presence.get(user_id)
