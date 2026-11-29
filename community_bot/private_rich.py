@@ -39,7 +39,7 @@ from aiogram.utils.text_decorations import html_decoration
 from community_bot.commands_guide import CLOSE_COMMANDS_CARD
 from community_bot.inline_style import button_style
 from community_bot.keyboards import start_apply_keyboard
-from community_bot.nora_links import nora_link_block, profile_reply
+from community_bot.nora_links import deduplicate_app_links, has_app_link, nora_link_block, profile_reply
 from community_bot.nora_speech import CLOSE_SPEECH_CARD
 
 logger = logging.getLogger(__name__)
@@ -544,7 +544,7 @@ class PrivateRichMiddleware(BaseRequestMiddleware):
             # A handler may send a cover, its long body and a keyboard separately.
             # Keep them together, including ticket headers and their copied attachments.
             blocks = page.get("body", []) + blocks
-        body = blocks + buttons
+        body = deduplicate_app_links(blocks + buttons)
         footer = await navigation(bot, uid, body, current, page.get("back") if append or not personal_turn else None)
         has_web_app = any(
             button.get("web_app")
@@ -561,7 +561,7 @@ class PrivateRichMiddleware(BaseRequestMiddleware):
             if not profile_reply(action, actions) and await miniapp_allowed(db, bot.community_settings, uid):
                 text = getattr(method, "text", None) or getattr(method, "caption", None) or ""
                 link = await nora_link_block(bot, action, actions, text)
-                if link:
+                if link and not has_app_link(body + footer, link):
                     footer.insert(0, link.model_dump(exclude_none=True))
         widget = None
         from community_bot.message_widgets import PICKERS, picker

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from urllib.parse import parse_qs, urlsplit
 
 from aiogram.exceptions import TelegramAPIError
 from aiogram.types import InputRichBlockButtons, RichMessageButton
@@ -61,3 +62,49 @@ async def nora_link_block(bot, action: str, buttons: set[str], text: str) -> Inp
     return InputRichBlockButtons(align="center", buttons=[
         RichMessageButton(text=label, url=f"https://t.me/{username}?{suffix}", style="primary"),
     ])
+
+
+def _app_target(url):
+    if not isinstance(url, str):
+        return None
+    parsed = urlsplit(url)
+    if parsed.scheme != "https" or parsed.netloc.casefold() != "t.me":
+        return None
+    params = parse_qs(parsed.query, keep_blank_values=True)
+    if "startapp" not in params:
+        return None
+    return parsed.path.rstrip("/").casefold(), tuple(params["startapp"])
+
+
+def has_app_link(blocks, link):
+    """Do not add an automatic link when this Mini App already has an explicit link."""
+    target = _app_target(link.buttons[0].url)
+    for block in blocks:
+        if block.get("type") != "buttons":
+            continue
+        for button in block["buttons"]:
+            existing = _app_target(button.get("url"))
+            if button.get("web_app") or (target and existing and existing[0] == target[0]):
+                return True
+    return False
+
+
+def deduplicate_app_links(blocks):
+    """Keep the first button for each Mini App destination, even across rows."""
+    seen = set()
+    result = []
+    for block in blocks:
+        if block.get("type") != "buttons":
+            result.append(block)
+            continue
+        buttons = []
+        for button in block["buttons"]:
+            target = _app_target(button.get("url"))
+            if target is not None:
+                if target in seen:
+                    continue
+                seen.add(target)
+            buttons.append(button)
+        if buttons:
+            result.append({**block, "buttons": buttons})
+    return result

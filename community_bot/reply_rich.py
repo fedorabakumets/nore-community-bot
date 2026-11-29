@@ -16,7 +16,7 @@ from aiogram.methods import EditMessageText, SendRichMessage
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, InputRichMessage, Message, ReplyParameters
 
 from community_bot.aliases import message_trigger
-from community_bot.nora_links import nora_link_block, profile_reply
+from community_bot.nora_links import deduplicate_app_links, has_app_link, nora_link_block, profile_reply
 from community_bot.private_rich import _content, _mode, _reusable, _uploaded_media, button_rows
 
 logger = logging.getLogger(__name__)
@@ -199,6 +199,9 @@ class ReplyRichMiddleware(BaseRequestMiddleware):
 async def _build(bot, blocks, action, buttons, actions, method):
     media = getattr(method, "media", None)
     text = getattr(method, "text", None) or getattr(media or method, "caption", None) or ""
-    has_app = any(button.get("web_app") for row in buttons for button in row["buttons"])
+    body = deduplicate_app_links([*blocks, *buttons])
+    has_app = any(button.get("web_app") for row in body if row["type"] == "buttons" for button in row["buttons"])
     link = None if has_app or profile_reply(action, actions) else await nora_link_block(bot, action, actions, text)
-    return InputRichMessage(blocks=[*blocks, *buttons, *([link] if link else [])])
+    if link and not has_app_link(body, link):
+        body.append(link.model_dump(exclude_none=True))
+    return InputRichMessage(blocks=body)

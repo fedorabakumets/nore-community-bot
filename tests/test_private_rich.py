@@ -1315,3 +1315,35 @@ async def test_commands_card_rich_photo_close_and_expiry(setup, monkeypatch, cha
     assert len(card_deletes()) == 1
     assert await db.get_bot_state("private_rich_panel:7") == saved_panel
     await dp.storage.close()
+
+
+async def test_private_existing_miniapp_link_is_not_added_twice(setup, monkeypatch):
+    monkeypatch.setenv("MINIAPP_URL", "https://miniapp.example.test")
+    _, bot, session, _ = setup
+    url = "https://t.me/test_nora_bot?startapp"
+    markup = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="Открыть в Норе", url=url)],
+        [InlineKeyboardButton(text="Открыть в Норе", url=url)],
+        [InlineKeyboardButton(text="Войти в чат", url="https://t.me/+example")],
+    ])
+    await show_panel(setup, bot.send_message, 7, "Меню", reply_markup=markup)
+    buttons = [b for row in content(session.calls[-1]) if row["type"] == "buttons" for b in row["buttons"]]
+    assert [b["url"] for b in buttons if b.get("url")] == [url, "https://t.me/+example"]
+
+
+async def test_group_existing_miniapp_link_preserves_distinct_destinations(group_reply):
+    bot, session = group_reply
+    bot.session.middleware.register(ReplyRichMiddleware())
+    source = incoming(text="Вопрос").model_copy(update={
+        "chat": Chat(id=-100123, type="supergroup"),
+    }).as_(bot)
+    url = "https://t.me/test_nora_bot?startapp=nora_to_pet"
+    other = "https://t.me/test_nora_bot?startapp=nora_to_games"
+    markup = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="Питомец", url=url)],
+        [InlineKeyboardButton(text="Питомец", url=url)],
+        [InlineKeyboardButton(text="Игры", url=other)],
+    ])
+    await source.reply("Ответ", reply_markup=markup)
+    buttons = [b for row in content(session.calls[-1]) if row["type"] == "buttons" for b in row["buttons"]]
+    assert [b["url"] for b in buttons if b.get("url")] == [url, other]
