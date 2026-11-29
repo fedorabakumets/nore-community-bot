@@ -538,7 +538,7 @@ window.NoraProfileTrack = (() => {
       },
       nexttrack: canStep(1) ? () => { void stepQueue(1); } : null,
       seekto: details => systemSeek(details.seekTime),
-      stop: () => { stop(); },
+      stop: () => { ++playIntent; queueLoading = null; stop(); },
     };
     for (const [action, handler] of Object.entries(handlers)) {
       const enabled = Boolean(active && handler);
@@ -1606,7 +1606,7 @@ window.NoraProfileTrack = (() => {
     try {
       await state.audio.play();
     } catch (error) {
-      if (active !== state || state.url !== source) return;
+      if (active !== state || state.url !== source || !state.wantsPlayback) return;
       if (error.name === 'NotAllowedError') toast(NoraI18n.t("Нажми «Включить трек» ещё раз"));
       else if (state.progressive) state.progressiveFailed = true;
       else {
