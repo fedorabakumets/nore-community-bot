@@ -157,3 +157,25 @@ def test_staff_admin_only_opens_from_message_three_dot_menu():
     assert "data-chat-confirm-toggle" in source
     assert 'data-chat-admin-toggle' not in source
     assert 'id="staff-chat-admin-panel"' not in source
+
+
+@pytest.mark.asyncio
+async def test_admin_reputation_change_restores_chat_access(tmp_path, monkeypatch):
+    from unittest.mock import AsyncMock
+    from aiogram.enums import ChatMemberStatus
+
+    db, app = await setup(tmp_path)
+    app["settings"].restricted_reputation_threshold = 50
+    app["bot"] = SimpleNamespace(
+        get_chat_member=AsyncMock(return_value=SimpleNamespace(
+            status=ChatMemberStatus.RESTRICTED, is_member=True,
+            can_send_messages=False, until_date=None,
+        )),
+        restrict_chat_member=AsyncMock(),
+    )
+    monkeypatch.setattr("community_bot.widget_notifications.send_service_notification", AsyncMock())
+    await db.execute("UPDATE users SET reputation=45 WHERE user_id=22")
+    result = await change(Request(app, 20, payload("reputation", 50, 45)))
+    assert result.status == 200
+    app["bot"].restrict_chat_member.assert_awaited_once()
+    assert app["bot"].restrict_chat_member.await_args.kwargs["permissions"].can_send_messages is True

@@ -2265,6 +2265,15 @@ async def admin_save_user_edit(
             (value, utcnow(), user_id),
         )
         result = f"Репутация установлена: {value}."
+        if settings.community_chat_id:
+            from community_bot.reputation_chat_access import sync_reputation_chat_access
+
+            access = await sync_reputation_chat_access(
+                db, settings, bot, settings.community_chat_id, user_id, value,
+                allow_legacy_recovery=value >= settings.restricted_reputation_threshold,
+            )
+            if access == "restored":
+                result += " Доступ к чату восстановлен."
     elif action == "note":
         value = (message.text or "").strip()
         if value == "-":

@@ -6,8 +6,10 @@ mutes and pending admission checks.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
-from datetime import UTC, datetime
+import re
+from datetime import UTC, datetime, timedelta
 
 from aiogram.enums import ChatMemberStatus
 from aiogram.exceptions import TelegramAPIError
@@ -38,13 +40,39 @@ async def _release_is_safe(db: Database, chat_id: int, user_id: int) -> bool:
     # Telegram does not indicate *why* an indefinite mute was imposed.
     # Preserve an outstanding moderator mute even if the reputation mute is tagged.
     last_moderation = await db.fetchone(
-        "SELECT action FROM admin_audit_log "
+        "SELECT action, details, created_at FROM admin_audit_log "
         "WHERE target=? AND (action IN ('mute', 'unmute') "
         "OR (action='warn' AND details LIKE '%+ мут%')) "
         "ORDER BY id DESC LIMIT 1",
         (str(user_id),),
     )
-    return not last_moderation or last_moderation["action"] == "unmute"
+    if not last_moderation or last_moderation["action"] == "unmute":
+        return True
+    # Preserve unknown and permanent sanctions; expired timed mutes do not block recovery.
+    details = (last_moderation["details"] or "").split("|", 1)[0].strip()
+    if last_moderation["action"] == "warn":
+        details = details.rsplit("+ мут", 1)[-1].strip()
+    else:
+        details = details.rsplit(" · ", 1)[-1].strip()
+    duration = None
+    if re.fullmatch(r"\d+[mhdw]", details):
+        from community_bot.domain import parse_duration
+
+        duration = parse_duration(details)
+    elif re.fullmatch(r"\d+ (?:д|ч|мин)(?: \d+ (?:ч|мин))?", details):
+        units = {"д": 1440, "ч": 60, "мин": 1}
+        duration = timedelta(minutes=sum(
+            int(value) * units[unit] for value, unit in re.findall(r"(\d+) (д|ч|мин)", details)
+        ))
+    if not duration or duration <= timedelta(0):
+        return False
+    try:
+        created = datetime.fromisoformat(last_moderation["created_at"])
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=UTC)
+    except (TypeError, ValueError):
+        return False
+    return created + duration <= datetime.now(UTC)
 
 
 async def sync_reputation_chat_access(
@@ -89,8 +117,6 @@ async def sync_reputation_chat_access(
                 until = getattr(member, "until_date", None)
                 # A timed moderator mute must never disappear after +реп.
                 if isinstance(until, datetime) and until > datetime.now(UTC):
-                    if owned:
-                        await db.set_bot_state(key, "0")
                     return None
                 if not await _release_is_safe(db, chat_id, user_id):
                     return None
@@ -109,3 +135,21 @@ async def sync_reputation_chat_access(
             user_id, type(error).__name__,
         )
     return None
+
+
+async def recover_tagged_reputation_mutes(db: Database, settings: Settings, bot) -> None:
+    """Repair already stuck reputation restrictions, without scanning all members."""
+    if not settings.community_chat_id:
+        return
+    prefix = f"reputation_chat_mute:{settings.community_chat_id}:"
+    rows = await db.fetchall(
+        "SELECT u.user_id, u.reputation FROM users u JOIN bot_state s "
+        "ON s.key = ? || u.user_id WHERE s.value='1' AND u.reputation>=?",
+        (prefix, settings.restricted_reputation_threshold),
+    )
+    for row in rows:
+        await sync_reputation_chat_access(
+            db, settings, bot, settings.community_chat_id,
+            int(row["user_id"]), int(row["reputation"]),
+        )
+        await asyncio.sleep(0.1)

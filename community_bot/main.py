@@ -201,6 +201,12 @@ async def send_memory_notice_once(bot: Bot, db: Database, settings: Settings) ->
 
 
 async def daily_reputation_job(db: Database, settings: Settings, bot: Bot) -> None:
+    from community_bot.reputation_chat_access import recover_tagged_reputation_mutes, sync_reputation_chat_access
+
+    try:
+        await recover_tagged_reputation_mutes(db, settings, bot)
+    except Exception:
+        logger.exception("Could not recover existing reputation chat mutes")
     timezone = ZoneInfo(settings.timezone)
     while True:
         now = datetime.now(timezone)
@@ -210,8 +216,6 @@ async def daily_reputation_job(db: Database, settings: Settings, bot: Bot) -> No
         restored = await db.restore_daily_reputation(datetime.now(timezone).date())
         if not settings.community_chat_id:
             continue
-        from community_bot.reputation_chat_access import sync_reputation_chat_access
-
         for user in restored:
             if int(user["reputation"]) >= settings.restricted_reputation_threshold:
                 await sync_reputation_chat_access(

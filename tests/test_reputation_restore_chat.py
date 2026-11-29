@@ -123,3 +123,29 @@ async def test_no_membership_no_unmute(setup):
         allow_legacy_recovery=True,
     ) is None
     bot.restrict_chat_member.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_expired_moderator_audit_does_not_block_reputation_restore(setup):
+    db, settings, bot = setup
+    audit_id = await db.log_admin_action(1, "mute", "7", "1 ч")
+    await db.execute(
+        "UPDATE admin_audit_log SET created_at=? WHERE id=?",
+        ((datetime.now(UTC) - timedelta(hours=2)).isoformat(), audit_id),
+    )
+    assert await sync_reputation_chat_access(
+        db, settings, bot, settings.community_chat_id, 7, 50,
+        allow_legacy_recovery=True,
+    ) == "restored"
+
+
+@pytest.mark.asyncio
+async def test_recover_existing_tagged_mute(setup):
+    from community_bot.reputation_chat_access import recover_tagged_reputation_mutes
+
+    db, settings, bot = setup
+    await db.execute("UPDATE users SET reputation=50 WHERE user_id=7")
+    await db.set_bot_state("reputation_chat_mute:-100700:7", "1")
+    await recover_tagged_reputation_mutes(db, settings, bot)
+    bot.restrict_chat_member.assert_awaited_once()
+    assert await db.get_bot_state("reputation_chat_mute:-100700:7") == "0"

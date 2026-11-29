@@ -873,6 +873,12 @@ async def profile_action(callback: CallbackQuery, db: Database, settings: Settin
     if not ok or new_value is None:
         await callback.answer(text, show_alert=True)
         return
+    access = None
+    if callback.message.chat.id == settings.community_chat_id:
+        access = await sync_reputation_chat_access(
+            db, settings, bot, callback.message.chat.id, target_id, new_value,
+            allow_legacy_recovery=delta > 0,
+        )
     if callback.message.chat.id == settings.community_chat_id and not callback.from_user.is_bot:
         from community_bot.pet_progress import record_telegram_event
 
@@ -894,10 +900,6 @@ async def profile_action(callback: CallbackQuery, db: Database, settings: Settin
 
         await emit(bot, db, target_id, "pet", pet_line)
     if callback.message.chat.id == settings.community_chat_id:
-        access = await sync_reputation_chat_access(
-            db, settings, bot, callback.message.chat.id, target_id, new_value,
-            allow_legacy_recovery=delta > 0,
-        )
         if new_value < settings.restricted_reputation_threshold:
             await callback.message.answer("🔞 Репутация ниже 50: отправка сообщений в чат ограничена.")
         elif access == "restored":
@@ -2189,6 +2191,12 @@ async def _apply_chat_reputation(db, bot, settings, chat_id, user, target, delta
         if phrase:
             await send(text)
         return False
+    access = None
+    if chat_id == getattr(settings, "community_chat_id", None):
+        access = await sync_reputation_chat_access(
+            db, settings, bot, chat_id, int(target["user_id"]), new_value,
+            allow_legacy_recovery=delta > 0,
+        )
     if delta > 0:
         from community_bot.life import unlock
 
@@ -2204,10 +2212,6 @@ async def _apply_chat_reputation(db, bot, settings, chat_id, user, target, delta
 
         await emit(bot, db, int(target["user_id"]), "pet", pet_line)
     if chat_id == getattr(settings, "community_chat_id", None):
-        access = await sync_reputation_chat_access(
-            db, settings, bot, chat_id, int(target["user_id"]), new_value,
-            allow_legacy_recovery=delta > 0,
-        )
         if new_value < settings.restricted_reputation_threshold:
             await send("🔞 Репутация ниже 50: отправка сообщений в чат ограничена.")
         elif access == "restored":

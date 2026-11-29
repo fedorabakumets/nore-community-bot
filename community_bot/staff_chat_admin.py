@@ -181,6 +181,13 @@ async def change(request: web.Request) -> web.Response:
         audit_id = audit.lastrowid
         await connection.commit()
 
+    if metric == "reputation" and request.app.get("bot") and settings.community_chat_id:
+        from community_bot.reputation_chat_access import sync_reputation_chat_access
+
+        await sync_reputation_chat_access(
+            db, settings, request.app["bot"], settings.community_chat_id, target_id, value,
+            allow_legacy_recovery=value >= settings.restricted_reputation_threshold,
+        )
     if metric in {"cookies", "reputation"} and request.app.get("bot"):
         try:
             from community_bot.widget_notifications import Sender, send_service_notification
