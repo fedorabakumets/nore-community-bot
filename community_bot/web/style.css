@@ -1404,6 +1404,67 @@ form label{font-size:14px;color:var(--poster-muted)}
 }
 @media(prefers-reduced-motion:reduce){.adm-toggle>i::after,.adm-group>summary>svg{transition:none}}
 
+/* Admin journal and controls that stay with the edited value. */
+.adm-audit{display:grid;gap:16px;min-width:0}
+.adm-audit-filter-head,.adm-audit-person-head,.adm-audit-event,.adm-audit-pages{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.adm-audit-filter-head small,.adm-audit-event time,.adm-audit-person-head p{color:var(--poster-muted);font-size:12px}
+.adm-audit-filters{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px}
+.adm-audit-search-box,.adm-audit-filters select{min-width:0;border:1px solid var(--adm-border);border-radius:10px;background:var(--adm-surface)}
+.adm-audit-search-box{display:flex;align-items:center;gap:8px;padding:3px 4px 3px 12px}
+.adm-audit-search-box svg{width:16px;height:16px;color:var(--poster-muted)}
+.adm-audit-search-box input,.adm-inline-setting input{min-height:44px;font:inherit;font-size:16px;color:inherit}
+.adm-audit-search-box input{flex:1;min-width:0;margin:0;padding:4px 2px;background:transparent;border:0;box-shadow:none}
+.adm-audit-search-box button{min-height:44px;padding:0 12px;border:1px solid var(--adm-border);border-radius:7px;background:var(--poster-raised)}
+.adm-audit-filters select{width:auto;min-height:46px;margin:0;padding:8px 30px 8px 12px;color:inherit;font:inherit}
+.adm-audit-list{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.adm-audit-day{margin-top:12px;color:var(--poster-muted);font-size:13px}
+.adm-audit-entry{display:grid;gap:8px;min-width:0;padding:12px 16px;border:1px solid var(--adm-border);border-radius:12px;background:var(--adm-surface)}
+.adm-audit-event time{font-variant-numeric:tabular-nums}
+.adm-audit-tag,.adm-audit-state{width:fit-content;padding:3px 8px;border-radius:6px;background:var(--poster-raised);font-size:12px;font-weight:650}
+.adm-audit-tag[data-tone="danger"],.adm-audit-state[data-state="banned"],.adm-audit-no-reason{color:var(--red-text)}
+.adm-audit-tag[data-tone="release"]{color:var(--green-text,#a9d9ab)}
+.adm-audit-tag[data-tone="moderation"],.adm-audit-state[data-state="muted"]{color:var(--poster-yellow)}
+.adm-audit-people{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 18px}
+.adm-audit-identity{display:grid;align-content:start;min-width:0;overflow-wrap:anywhere}
+.adm-audit-identity>small{color:var(--poster-muted);font-size:12px}
+.adm-audit-identity>strong{align-content:center;min-height:44px}
+.adm-workspace .adm-audit-nick{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:2px 8px;width:fit-content;max-width:100%;min-height:44px;padding:4px 0;text-align:left;border:0;background:transparent}
+.adm-audit-nick strong{text-decoration:underline;text-decoration-color:var(--poster-muted);text-underline-offset:3px}
+.adm-audit-nick>span,.adm-audit-note{color:var(--poster-muted);font-size:13px;overflow-wrap:anywhere}
+.adm-audit-note{display:grid;gap:3px;border-top:1px solid var(--adm-border);padding-top:8px;white-space:pre-wrap}
+.adm-audit-person,.adm-inline-setting{display:grid;gap:12px;padding:16px;border:1px solid var(--adm-border);border-radius:12px;background:var(--adm-surface)}
+.adm-audit-person-head{align-items:start}
+.adm-audit-person-head>div{min-width:0;overflow-wrap:anywhere}
+.adm-audit-person-head h3{margin:0;font:650 18px/1.3 var(--body-font)}
+.adm-audit-person-head p{margin-top:4px}
+.adm-audit-actions{display:flex;flex-wrap:wrap;gap:8px}
+.adm-workspace .adm-audit-actions .adm-control{width:auto;min-height:44px;padding:8px 12px}
+.adm-audit-moderation{border-top:1px solid var(--adm-border);padding-top:12px}
+.adm-audit-empty{padding:24px 16px;color:var(--poster-muted);border:1px solid var(--adm-border);border-radius:12px}
+.adm-audit-pages button:last-child{margin-left:auto}
+.adm-composer.adm-inline-editor{max-width:none;margin-top:12px;padding:12px 0 0;border:0;border-top:1px solid var(--adm-border);border-radius:0;background:transparent}
+.adm-inline-editor .adm-section-title h2{font:650 15px/1.3 var(--body-font)}
+.adm-inline-editor .adm-form-actions{gap:4px 8px}
+.adm-inline-editor .adm-form-actions button{max-width:100%;padding-inline:10px;white-space:normal}
+.adm-composer input[type=range]{display:block;min-height:44px;margin:0;padding:0;border:0;background:transparent;accent-color:var(--red)}
+.adm-composer output{color:var(--poster-ink);font-weight:650}
+.adm-range-endpoints{display:flex;justify-content:space-between;gap:8px;margin-bottom:12px;color:var(--poster-muted);font-size:12px}
+.adm-inline-setting{grid-template-columns:minmax(0,1fr) minmax(0,240px);align-items:center;margin-bottom:16px}
+.adm-inline-setting small{display:block;color:var(--poster-muted);margin-top:3px}
+.adm-inline-setting>div{display:flex;gap:8px;align-items:center}
+.adm-inline-setting input{width:100%;min-width:0;margin:0;padding:6px 10px;border:1px solid var(--adm-border);border-radius:8px;background:var(--poster-bg)}
+.adm-audit :is(button,a,input,select):focus-visible,.adm-inline-editor :is(button,input,textarea):focus-visible,.adm-inline-setting :is(button,input):focus-visible{outline:2px solid var(--poster-ink);outline-offset:2px}
+@media(max-width:620px){
+  .adm-audit-filters,.adm-inline-setting{grid-template-columns:minmax(0,1fr)}
+  .adm-audit-entry{padding:12px}
+  .adm-member-metrics:has(.adm-inline-editor){grid-template-columns:1fr}
+}
+@media(max-width:360px){
+  .adm-audit-search-box svg{display:none}
+  .adm-audit-filter-head small{max-width:86px;text-align:right}
+  .adm-audit-person{padding:12px}
+}
+
 /* Shared role prefix and monochrome symbols. */
 .role-prefix{display:inline-flex;align-items:center;gap:5px;vertical-align:middle;max-width:100%;margin:2px 6px 2px 0;padding:3px 7px;border:1px solid rgb(var(--prefix-rgb) / .28);border-radius:6px;background:rgb(var(--prefix-rgb) / .15);color:rgb(var(--prefix-rgb));font:600 11px/1.3 Rubik,system-ui,sans-serif;white-space:normal;overflow-wrap:anywhere;letter-spacing:0;text-transform:none}
 .role-prefix-symbol{display:inline-block;vertical-align:middle;width:14px;height:14px;flex:none;color:inherit}

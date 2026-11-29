@@ -4,17 +4,20 @@ from __future__ import annotations
 import re
 
 from community_bot.permissions import (
+    PERM_AUDIT,
     PERM_BAN,
+    PERM_KICK,
     PERM_MUTE,
     PERM_USERS_COOKIES,
     PERM_USERS_EDIT,
     role_has_permission,
 )
 
-MEMBER_PERMISSIONS = (PERM_USERS_EDIT, PERM_USERS_COOKIES, PERM_MUTE, PERM_BAN)
+MEMBER_PERMISSIONS = (PERM_USERS_EDIT, PERM_USERS_COOKIES, PERM_MUTE, PERM_BAN, PERM_KICK)
 CHAT_ACTIONS = {
     'mute': ('Выдать мут', PERM_MUTE),
     'unmute': ('Снять мут', PERM_MUTE),
+    'kick': ('Исключить из чата', PERM_KICK),
     'ban': ('Забанить', PERM_BAN),
     'unban': ('Разбанить', PERM_BAN),
 }
@@ -36,7 +39,8 @@ SECTIONS = (
     ('events', 'События', 'Мероприятия, участники и оплаты', 'admin:events:0', ('events.participants', 'chat.post')),
     ('shop', 'Магазин', 'Товары, категории и покупка печенек', 'ashop:home', ('features', 'users.edit')),
     ('settings', 'Настройки', 'Функции Норы и правила чата', 'admin:features', ('features',)),
-    ('system', 'Система', 'Сводка, журнал и инструменты', 'admin:system', ()),
+    ('audit', 'Журнал', 'История действий команды и модерация', 'admin:audit', (PERM_AUDIT,)),
+    ('system', 'Система', 'Сводка и инструменты', 'admin:system', ()),
 )
 
 TOOLS = (
@@ -65,7 +69,6 @@ TOOLS = (
      ('chat.lock', 'chat.mention')),
     ('shop', 'vitrine', 'Витрина', 'Выбор главного товара', 'admin:vitrine', ('features', 'users.edit')),
     ('system', 'health', 'Сводка дня', 'Текущее состояние сообщества', 'admin:health', ()),
-    ('system', 'audit', 'Журнал действий', 'История административных операций', 'admin:audit', ('audit',)),
     ('system', 'commands', 'Команды', 'Команды и ответы Норы', 'admin:cmds', ('commands.studio',)),
 )
 

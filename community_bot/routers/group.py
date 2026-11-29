@@ -1071,8 +1071,7 @@ async def kick_member(message: Message, db: Database, settings: Settings, bot: B
         return
     target_id = int(target["user_id"])
     try:
-        await bot.ban_chat_member(message.chat.id, target_id)
-        await bot.unban_chat_member(message.chat.id, target_id, only_if_banned=True)
+        await kick_chat_member(bot, message.chat.id, target_id)
     except (TelegramBadRequest, TelegramForbiddenError) as exc:
         await _respond(message, f"Telegram отказал в кике: {exc}")
         return
@@ -1089,6 +1088,12 @@ async def kick_member(message: Message, db: Database, settings: Settings, bot: B
         f"👢 {_target_display(target)} исключён из чата · {html.escape(reason)}.",
         parse_mode="HTML",
     )
+
+
+async def kick_chat_member(bot: Bot, chat_id: int, target_id: int) -> None:
+    # The temporary restriction expires even if Telegram rejects the follow-up request.
+    await bot.ban_chat_member(chat_id, target_id, until_date=datetime.now(UTC) + timedelta(minutes=1))
+    await bot.unban_chat_member(chat_id, target_id, only_if_banned=True)
 
 
 async def apply_chat_ban(

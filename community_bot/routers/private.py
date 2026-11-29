@@ -86,6 +86,7 @@ from community_bot.keyboards import (
 from community_bot.permissions import (
     PERM_ADMIN_PANEL,
     PERM_APPLICATIONS,
+    PERM_AUDIT,
     PERM_AUTOMESSAGES,
     PERM_BROADCAST,
     PERM_CHAT_LOCK,
@@ -1194,7 +1195,7 @@ async def admin_health(callback: CallbackQuery, db: Database, settings: Settings
 
 @router.callback_query(F.data == "admin:audit")
 async def admin_audit(callback: CallbackQuery, db: Database, settings: Settings) -> None:
-    if not callback.message or not await _admin_callback(callback, db, settings):
+    if not callback.message or not await _admin_callback(callback, db, settings, PERM_AUDIT):
         return
     rows = await db.recent_admin_actions(20)
     await callback.answer()
@@ -2053,6 +2054,7 @@ async def admin_begin_user_edit(
         "remove_cookies": "Сколько печенек списать? От 1 до 1 000 000.",
         "mute": "Выберите срок мута и укажите причину.",
         "unmute": "Укажите причину снятия мута.",
+        "kick": "Укажите причину исключения из чата.",
         "ban": "Выберите срок бана и укажите причину. Бан сбросит профиль, баланс, репутацию и прогресс.",
         "unban": "Укажите причину разбана.",
         "clear_name": "Имя будет полностью очищено. Магазин и события станут недоступны до заполнения. "
@@ -2182,6 +2184,7 @@ async def admin_save_user_edit(
             await message.answer("Целое число 🍪. 0 — без залога.")
             return
         await db.set_bot_state("rsvp_stake", raw)
+        await db.log_admin_action(message.from_user.id, "rsvp_stake", details=f"{raw} 🍪")
         await state.clear()
         await message.answer(f"Залог RSVP: {raw} 🍪.")
         return
@@ -2334,7 +2337,13 @@ async def admin_save_user_edit(
 async def _save_chat_moderation(
     message: Message, state: FSMContext, db: Database, settings: Settings, bot: Bot, user_id: int, action: str,
 ) -> None:
-    from community_bot.routers.group import _full_permissions, apply_chat_ban, lift_chat_ban, restrict_mute
+    from community_bot.routers.group import (
+        _full_permissions,
+        apply_chat_ban,
+        kick_chat_member,
+        lift_chat_ban,
+        restrict_mute,
+    )
 
     actor = message.from_user
     chat_id = settings.community_chat_id
@@ -2363,11 +2372,16 @@ async def _save_chat_moderation(
     if member.status in {ChatMemberStatus.CREATOR, ChatMemberStatus.ADMINISTRATOR}:
         await message.answer("К администратору Telegram это действие неприменимо.")
         return
-    ban_state = await db.ban_reset_state(user_id) if action in {"ban", "unban"} else {}
-    if action == "ban" and (member.status == ChatMemberStatus.KICKED or db.ban_is_active(ban_state)):
+    ban_state = await db.ban_reset_state(user_id)
+    banned = member.status == ChatMemberStatus.KICKED or db.ban_is_active(ban_state)
+    in_chat = member.status != ChatMemberStatus.LEFT and getattr(member, "is_member", True)
+    if action in {"kick", "mute"} and (not in_chat or banned):
+        await message.answer("Участник сейчас не в чате.")
+        return
+    if action == "ban" and banned:
         await message.answer("Участник уже забанен.")
         return
-    if action == "unban" and member.status != ChatMemberStatus.KICKED and not db.ban_is_active(ban_state):
+    if action == "unban" and not banned:
         await message.answer("У участника нет активного бана.")
         return
     if action == "unmute" and (member.status != ChatMemberStatus.RESTRICTED or member.can_send_messages):
@@ -2380,6 +2394,8 @@ async def _save_chat_moderation(
             await apply_chat_ban(bot, db, settings, chat_id, user_id, duration)
         elif action == "unmute":
             await bot.restrict_chat_member(chat_id, user_id, permissions=_full_permissions())
+        elif action == "kick":
+            await kick_chat_member(bot, chat_id, user_id)
         elif action == "unban":
             await lift_chat_ban(bot, db, settings, chat_id, user_id)
     except (TelegramBadRequest, TelegramForbiddenError):
@@ -2391,6 +2407,7 @@ async def _save_chat_moderation(
         actor_name=actor.full_name, target_name=person_label(target), default_duration=False,
     )
     await message.answer({
+        "kick": "Участник исключён. Он может вступить в чат снова.",
         "mute": "Мут в основном чате установлен.",
         "unmute": "Мут в основном чате снят.",
         "ban": "Участник забанен. Профиль и прогресс сброшены.",

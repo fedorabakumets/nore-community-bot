@@ -4,8 +4,9 @@
 window.NoraAdmin = (() => {
   let panel = null, loading = false, working = false, error = '', mediaURLs = [];
   let draft = emptyDraft(), directoryQuery = '', lastSearch = '', menuOpen = false, focusAfter = '';
+  let memberEditorCard = null, auditTrail = [], auditSearch = '', rsvpDraft = null;
   const expandedPeople = new Set();
-  const expanded = new Set(['profile', 'wallet', 'roles', 'actions', 'settings', 'permissions', 'directory', 'community', 'protection', 'perm_people', 'reports', 'tools', 'catalog', 'storefront', 'prefix_color', 'prefix_emoji']);
+  const expanded = new Set(['profile', 'wallet', 'roles', 'actions', 'settings', 'permissions', 'directory', 'community', 'protection', 'automation', 'perm_people', 'reports', 'tools', 'catalog', 'storefront', 'prefix_color', 'prefix_emoji']);
   const groups = {profile:NoraI18n.t("Профиль"), wallet:NoraI18n.t("Печеньки и баланс"), moderation:NoraI18n.t("Модерация чата"),
     roles:NoraI18n.t("Роль и права"), permissions:NoraI18n.t("Разрешения роли"), settings:NoraI18n.t("Настройки"),
     prefix_color:NoraI18n.t("Цвет префикса"), prefix_emoji:NoraI18n.t("Символ префикса"), directory:NoraI18n.t("Участники"), actions:NoraI18n.t("Действия"), danger:NoraI18n.t("Опасные действия"),
@@ -22,7 +23,7 @@ window.NoraAdmin = (() => {
     note:[NoraI18n.t("Заметка модератора"),NoraI18n.t("Заметка"),NoraI18n.t("Сохранить заметку")], avatar:[NoraI18n.t("Аватар"),NoraI18n.t("Подпись к вложению"),NoraI18n.t("Загрузить")],
     clear_name:[NoraI18n.t("Очистить имя"),NoraI18n.t("Введи ОЧИСТИТЬ для подтверждения"),NoraI18n.t("Очистить имя")],
     clear_bio:[NoraI18n.t("Очистить описание"),NoraI18n.t("Введи ОЧИСТИТЬ для подтверждения"),NoraI18n.t("Очистить описание")]};
-  const moderationLabels = {mute:"Выдать мут", unmute:"Снять мут", ban:"Забанить", unban:"Разбанить"};
+  const moderationLabels = {mute:"Выдать мут", unmute:"Снять мут", kick:"Исключить из чата", ban:"Забанить", unban:"Разбанить"};
   const memberAmounts = ['cookies', 'add_cookies', 'remove_cookies', 'rep', 'warnings'];
   const durationOptions = [
     ['10m', "10 минут"], ['1h', "1 час"], ['12h', "12 часов"],
@@ -33,15 +34,20 @@ window.NoraAdmin = (() => {
     queue:'M4 4h16v16H4z M4 14h5l2 3h2l2-3h5', content:'M4 21V4h16v17l-4-3-4 3-4-3z M8 8h8 M8 12h6',
     events:'M4 5h16v16H4z M4 10h16 M8 2v5 M16 2v5', shop:'M4 8h16v13H4z M8 8V5a4 4 0 0 1 8 0v3',
     settings:'M4 6h16 M4 12h16 M4 18h16 M8 3v6 M16 9v6 M10 15v6',
+    audit:'M4 4h16v16H4z M8 8h8 M8 12h8 M8 16h5',
     system:'M3 5h18v14H3z M8 23h8 M12 19v4 M6 9l3 3-3 3 M12 15h5',
     arrow:'m9 5 7 7-7 7', search:'M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14 M15 15l6 6',
     refresh:'M20 7A9 9 0 1 0 21 14 M20 2v6h-6', back:'m14 5-7 7 7 7', check:'m5 12 4 4 10-10'};
   function icon(key) { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[key] || paths.arrow}"/></svg>`; }
-  function emptyDraft() { return {text:'', format:'plain', kind:'auto', file:null, duration:'', confirmed:false, feedback:false}; }
+  function emptyDraft() { return {text:null, format:'plain', kind:'auto', file:null, duration:'', confirmed:false, feedback:false}; }
   function redraw() { if (tab === 'admin') render(); }
   function clearMedia() { for (const url of mediaURLs) URL.revokeObjectURL(url); mediaURLs = []; }
   function show(next, keepDraft = false) {
+    const previousAudit = panel?.workspace?.audit, nextAudit = next.workspace?.audit;
+    if (!nextAudit || ((!previousAudit || previousAudit.before) && !nextAudit.before)) auditTrail = [];
+    auditSearch = nextAudit?.query || '';
     clearMedia(); if (!keepDraft) draft = emptyDraft(); panel = next; error = '';
+    if (!next.form) { memberEditorCard = null; rsvpDraft = null; }
     if (next.workspace?.screen === 'admin:users') lastSearch = '';
     for (const notice of next.notices || []) toast(NoraI18n.server(notice));
     if (next.exit) { tab = 'lk'; render(); } else redraw();
@@ -61,8 +67,11 @@ window.NoraAdmin = (() => {
     focusAfter = navigation ? 'heading' : focusAfter; redraw();
     try {
       const next = await api('admin/action', {action, version:panel.version});
+      if (next.form && next.workspace?.form_target) memberEditorCard = panel.cards.find(c => c.member);
       if (next.form) focusAfter = 'input';
       else if (next.cards.some(c => c.member)) focusAfter = 'member';
+      else if (next.workspace?.audit?.person) focusAfter = 'audit-person';
+      else if (next.workspace?.audit) focusAfter = 'audit';
       show(next);
     }
     catch (e) { error = e.message; toast(e.message); } finally { working = false; redraw(); }
@@ -125,9 +134,11 @@ window.NoraAdmin = (() => {
     if (m.url) return `<a class="adm-file" href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">${NoraI18n.html("Открыть вложение ↗")}</a>`;
     return `<div class="adm-media" data-admin-media="${esc(m.id)}" data-kind="${esc(m.kind)}"><span class="adm-muted">${NoraI18n.html("Загружаем вложение…")}</span></div>`;
   }
-  function memberCard(member, buttons) {
+  function memberCard(member, buttons, editing = false) {
     const actions = group => buttons.flat().filter(b => b.group === group);
     const wallet = actions('wallet'), reputation = actions('reputation'), moderation = actions('moderation');
+    const kind = editing ? panel.workspace.form_kind : '';
+    const editor = kind ? memberComposer(kind, panel.workspace.form_target, true) : '';
     const tools = buttons.map(row => row.filter(b => !['wallet', 'reputation', 'moderation'].includes(b.group)));
     const status = member.banned ? `<span class="adm-member-ban">${NoraI18n.html("Бан активен")} · ${member.ban_until
       ? esc(new Intl.DateTimeFormat(NoraI18n.locale, {dateStyle:'medium', timeStyle:'short'}).format(member.ban_until * 1000))
@@ -139,25 +150,28 @@ window.NoraAdmin = (() => {
       </div></div>
       <div class="adm-member-metrics">
         <section><h3>${NoraI18n.html("Печеньки")}</h3><strong>${number(member.cookies)}</strong>
-          ${wallet.length ? `<div class="adm-member-buttons">${wallet.map(button).join('')}</div>` : ''}
+          ${['cookies', 'add_cookies', 'remove_cookies'].includes(kind) ? editor :
+            !editing && wallet.length ? `<div class="adm-member-buttons">${wallet.map(button).join('')}</div>` : ''}
         </section>
         <section><h3>${NoraI18n.html("Репутация")}</h3><strong>${number(member.reputation)}</strong>
           <small>${NoraI18n.html("Щиты:")} ${number(member.hate_shields)}</small>
-          ${reputation.length ? `<div class="adm-member-buttons">${reputation.map(button).join('')}</div>` : ''}
+          ${kind === 'rep' ? editor :
+            !editing && reputation.length ? `<div class="adm-member-buttons">${reputation.map(button).join('')}</div>` : ''}
         </section>
       </div>
       <section class="adm-member-moderation"><div class="adm-section-title"><h3>${NoraI18n.html("Модерация чата")}</h3>
         <span>${NoraI18n.html("Предупреждения")} · ${number(member.warnings)}</span></div>
-        ${moderation.length ? `<div class="adm-member-buttons">${moderation.map(button).join('')}</div>` : ''}
+        ${(kind === 'warnings' || Object.hasOwn(moderationLabels, kind)) ? editor :
+          !editing && moderation.length ? `<div class="adm-member-buttons">${moderation.map(button).join('')}</div>` : ''}
         ${member.moderator_note ? `<p class="adm-member-note"><b>${NoraI18n.html("Заметка модератора")}</b>${esc(member.moderator_note)}</p>` : ''}
-      </section></section>${controls(tools)}`;
+      </section></section>${editing ? '' : controls(tools)}`;
   }
   function card(c) {
     if (c.member) return `<div class="adm-card">${memberCard(c.member, c.buttons)}</div>`;
     const summary = c.html && c.layout !== 'features' && !panel?.workspace?.prefix_preview ? `<div class="admin-copy adm-copy">${c.html}</div>` : '';
     return `<section class="adm-card">${media(c.media)}${summary}${controls(c.buttons)}</section>`;
   }
-  function memberComposer(kind, target) {
+  function memberComposer(kind, target, inline = false) {
     const moderation = Object.hasOwn(moderationLabels, kind);
     const timed = kind === 'mute' || kind === 'ban';
     const labels = moderation ? [NoraI18n.t(moderationLabels[kind]), NoraI18n.t("Причина"),
@@ -167,18 +181,23 @@ window.NoraAdmin = (() => {
       kind === 'rep' ? `${NoraI18n.html("Текущая репутация")} · ${number(target.reputation)}` : '';
     const limits = {cookies:'min="0" max="1000000"', add_cookies:'min="1" max="1000000"',
       remove_cookies:`min="1" max="${Math.min(1000000, target.cookies)}"`, rep:'min="-20" max="100"', warnings:'min="0"'};
-    const value = draft.text || (kind === 'cookies' ? target.cookies : kind === 'rep' ? target.reputation : '');
+    const value = draft.text ?? (kind === 'cookies' ? target.cookies : kind === 'rep' ? target.reputation : kind === 'warnings' ? target.warnings : '');
+    const options = durationOptions.filter(([key]) => kind === 'ban' || key !== 'forever');
+    const durationIndex = Math.max(0, options.findIndex(([key]) => key === draft.duration));
     const feedback = draft.feedback ? panel.cards.map(c => c.html).filter(Boolean).join('<br>') : '';
-    return `<section class="adm-composer adm-member-composer">
+    return `<section class="adm-composer adm-member-composer ${inline ? 'adm-inline-editor' : ''}">
       <div class="adm-section-title"><h2>${esc(labels[0])}</h2></div>
-      <p class="adm-form-target">${esc(target.name)} <small>· ID ${esc(target.id)}</small></p>
-      ${current ? `<p class="adm-muted">${current}</p>` : ''}
+      ${inline ? '' : `<p class="adm-form-target">${esc(target.name)} <small>· ID ${esc(target.id)}</small></p>`}
+      ${current && !inline ? `<p class="adm-muted">${current}</p>` : ''}
       ${kind === 'ban' ? `<p class="adm-ban-warning" id="adm-ban-warning">${NoraI18n.html("Бан сбросит профиль, баланс, репутацию и игровой прогресс. Для возвращения нужна новая анкета.")}</p>` : ''}
       <form id="admin-input">
         ${timed ? `<label for="adm-duration">${NoraI18n.html("Срок ограничения")}</label>
-          <select id="adm-duration" required ${disabled()}><option value="">${NoraI18n.html("Выберите срок")}</option>
-          ${durationOptions.filter(([key]) => kind === 'ban' || key !== 'forever').map(([key, label]) =>
-            `<option value="${key}" ${draft.duration === key ? 'selected' : ''}>${NoraI18n.html(label)}</option>`).join('')}</select>` : ''}
+          <output id="adm-duration-value" for="adm-duration">${NoraI18n.html(options[durationIndex][1])}</output>
+          <input id="adm-duration" type="range" min="0" max="${options.length - 1}" step="1"
+            value="${durationIndex}" aria-valuetext="${NoraI18n.html(options[durationIndex][1])}" ${disabled()}>
+          <div class="adm-range-endpoints"><span>${NoraI18n.html(options[0][1])}</span><span>${NoraI18n.html(options.at(-1)[1])}</span></div>` : ''}
+        ${kind === 'rep' ? `<input id="adm-rep-slider" type="range" min="-20" max="100" step="1" value="${esc(value)}"
+          aria-label="${NoraI18n.html("Репутация")}" ${disabled()}><div class="adm-range-endpoints"><span>−20</span><span>100</span></div>` : ''}
         <label for="admin-text">${esc(labels[1])}</label>
         ${moderation ? `<textarea id="admin-text" rows="3" required minlength="2" maxlength="400" ${disabled()}>${esc(draft.text)}</textarea>` :
           `<input id="admin-text" type="number" required step="1" ${limits[kind]} value="${esc(value)}" ${disabled()}>`}
@@ -194,26 +213,150 @@ window.NoraAdmin = (() => {
     const numeric = memberAmounts.includes(kind);
     return `<section class="adm-composer"><div class="adm-section-title"><h2>${labels[0]}</h2><span>${NoraI18n.html("Не сохранено")}</span></div><form id="admin-input"><label for="admin-text">${labels[1]}</label>${numeric ? `<input id="admin-text" type="number" step="1" ${kind === 'rep' ? 'min="-20" max="100"' : kind === 'warnings' ? 'min="0"' : `min="${kind === 'cookies' ? 0 : 1}" max="1000000"`} value="${esc(draft.text)}" ${disabled()}>` : `<textarea id="admin-text" rows="${kind === 'search' ? 2 : 5}" maxlength="4096" placeholder="${labels[1]}" ${disabled()}>${esc(draft.text)}</textarea>`}${numeric || kind === 'age' || kind === 'role_name' || kind === 'search' || kind.startsWith('clear_') ? '' : `<details class="adm-attachments"><summary>${NoraI18n.html("Форматирование и вложения")}${draft.file ? NoraI18n.t(" · файл выбран") : ''}</summary><div class="adm-formatting"><label><input type="checkbox" id="admin-html" ${draft.format === 'html' ? 'checked' : ''}> ${NoraI18n.html("HTML-форматирование")}</label><button type="button" data-admin-format="b" aria-label="${NoraI18n.html("Жирный текст")}">${NoraI18n.html("Ж")}</button><button type="button" data-admin-format="i" aria-label="${NoraI18n.html("Курсив")}">${NoraI18n.html("К")}</button><button type="button" data-admin-format="blockquote">${NoraI18n.html("Цитата")}</button></div><label for="admin-file">${NoraI18n.html("Вложение")}</label><input type="file" id="admin-file" ${disabled()}>${draft.file ? `<p class="adm-muted">${NoraI18n.html("Выбран файл:")} ${esc(draft.file.name)} <button type="button" data-adm-remove-file>${NoraI18n.html("Убрать")}</button></p>` : ''}<label for="admin-kind">${NoraI18n.html("Тип вложения")}</label><select id="admin-kind" ${disabled()}>${[['auto',NoraI18n.t("Определить по файлу")],['photo',NoraI18n.t("Фотография")],['video',NoraI18n.t("Видео")],['animation',NoraI18n.t("GIF / анимация")],['document',NoraI18n.t("Документ")],['audio',NoraI18n.t("Аудио")],['voice',NoraI18n.t("Голосовое OGG")]].map(([value,title]) => `<option value="${value}" ${draft.kind === value ? 'selected' : ''}>${title}</option>`).join('')}</select><p class="adm-muted">${NoraI18n.html("До 20 МБ. Файл сохранится в личном диалоге с Норой. Публикация выполняется отдельным действием.")}</p></details>`}<div class="adm-form-actions"><button class="adm-primary" type="submit" ${disabled()}>${working ? NoraI18n.t("Сохраняем…") : labels[2]}</button><button class="adm-quiet" type="button" data-adm-cancel ${disabled()}>${NoraI18n.html("Отменить")}</button></div></form></section>`;
   }
+  const auditCategories = {all:'Все действия', moderation:'Модерация', other:'Остальные действия'};
+  const auditStatuses = {member:'В основном чате', left:'Вне основного чата', muted:'Мут активен',
+    banned:'Бан активен', protected:'Администратор Telegram', unknown:'Не удалось проверить статус в Telegram'};
+  function auditTime(value, short = false) {
+    const date = new Date(value);
+    if (Number.isNaN(date.valueOf())) return '';
+    return new Intl.DateTimeFormat(NoraI18n.locale, {timeZone:'Europe/Moscow',
+      ...(short ? {timeStyle:'short'} : {dateStyle:'medium', timeStyle:'short'})}).format(date);
+  }
+  function auditIdentity(person, title, selected) {
+    const name = person.username ? `@${person.username}` : person.name;
+    const label = `<strong>${esc(name)}</strong>${person.username && person.name !== person.username
+      ? `<span>${esc(person.name)}</span>` : ''}`;
+    return `<div class="adm-audit-identity"><small>${NoraI18n.html(title)} · ${esc(NoraI18n.t(person.role))}</small>
+      ${person.action ? `<button type="button" class="adm-audit-nick" data-admin-action="${esc(person.action)}"
+        aria-controls="adm-audit-person" aria-expanded="${selected === person.id}" ${disabled()}>${label}</button>` : label}</div>`;
+  }
+  function auditPerson(person) {
+    const telegram = /^[A-Za-z0-9_]{1,32}$/.test(person.username || '') ? `https://t.me/${person.username}?profile` : '';
+    const status = auditStatuses[person.status];
+    const editing = panel.form && panel.workspace.form_target?.id === person.id;
+    return `<section class="adm-audit-person" aria-labelledby="adm-audit-person-title">
+      <div class="adm-audit-person-head"><div><h3 id="adm-audit-person-title" tabindex="-1">${esc(person.name)}</h3>
+        <p>${esc(NoraI18n.t(person.role))}${person.username ? ` · @${esc(person.username)}` : ''} · ID ${esc(person.id)}</p></div>
+        ${editing ? '' : `<button type="button" class="adm-quiet" data-audit-close ${disabled()}>${NoraI18n.html('Закрыть')}</button>`}</div>
+      ${status ? `<p class="adm-audit-state" data-state="${esc(person.status)}">${NoraI18n.html(status)}
+        ${person.until ? ` · ${NoraI18n.html('до')} ${esc(auditTime(person.until * 1000))} МСК` : ''}</p>` : ''}
+      <div class="adm-audit-actions">
+        ${person.known ? `<button type="button" class="adm-control" data-person-view="${esc(person.id)}" ${disabled()}>${NoraI18n.html('Профиль в Норе')}</button>` : ''}
+        ${telegram ? `<a class="adm-control" href="${esc(telegram)}" data-tgk target="_blank" rel="noopener noreferrer">Telegram ↗</a>`
+          : `<button type="button" class="adm-control" data-audit-copy="${esc(person.id)}" ${disabled()}>${NoraI18n.html('Скопировать Telegram ID')}</button>`}
+      </div>
+      ${person.actions.length ? `<div class="adm-audit-actions adm-audit-moderation" aria-label="${NoraI18n.html('Модерация чата')}">
+        ${person.actions.map(({action, label, kind}) => `<button type="button" class="adm-control ${['ban','kick'].includes(kind) ? 'is-danger' : ''}"
+          data-admin-action="${esc(action)}" ${disabled()}>${NoraI18n.html(label)}</button>`).join('')}</div>` : ''}
+      ${editing ? memberComposer(panel.workspace.form_kind, panel.workspace.form_target, true) : ''}</section>`;
+  }
+  function journal(audit) {
+    const day = new Intl.DateTimeFormat(NoraI18n.locale, {timeZone:'Europe/Moscow', dateStyle:'full'});
+    let group = '';
+    const entries = audit.entries.map(entry => {
+      const date = new Date(entry.created_at), label = Number.isNaN(date.valueOf()) ? '' : day.format(date);
+      const heading = label && label !== group ? `<li class="adm-audit-day">${esc(label)}</li>` : '';
+      group = label;
+      const tone = ['ban','kick'].includes(entry.action) ? 'danger' : ['unban','unmute','unwarn'].includes(entry.action)
+        ? 'release' : entry.moderation ? 'moderation' : 'other';
+      return `${heading}<li class="adm-audit-entry"><div class="adm-audit-event"><span class="adm-audit-tag" data-tone="${tone}">${esc(NoraI18n.t(entry.label))}</span>
+        <time datetime="${esc(entry.created_at)}" title="${esc(auditTime(entry.created_at))} МСК">${esc(auditTime(entry.created_at, true))}</time></div>
+        <div class="adm-audit-people">${auditIdentity(entry.actor, 'Кто', audit.person?.id)}
+          ${entry.target ? auditIdentity(entry.target, 'Кого', audit.person?.id) :
+            entry.target_label ? `<div class="adm-audit-identity"><small>${NoraI18n.html('Объект')}</small><strong>${esc(entry.target_label)}</strong></div>` : ''}</div>
+        ${entry.reason || entry.details || entry.status === 'red' ? `<div class="adm-audit-note">
+          ${entry.reason ? `<p>${esc(entry.reason)}</p>` : entry.status === 'red' ? `<p class="adm-audit-no-reason">${NoraI18n.html('Причина не указана')}</p>` : ''}
+          ${entry.details && entry.details !== entry.reason ? `<p>${esc(entry.details)}</p>` : ''}</div>` : ''}</li>`;
+    }).join('');
+    const locked = panel.form ? 'disabled' : disabled();
+    return `<section class="adm-audit" aria-labelledby="adm-audit-title">
+      <div class="adm-audit-filter-head"><h2 id="adm-audit-title" tabindex="-1">${NoraI18n.html('Лента событий')}</h2><small>${NoraI18n.html('Время по Москве')}</small></div>
+      <form id="adm-audit-search" role="search" class="adm-audit-filters">
+        <div class="adm-audit-search-box">${icon('search')}<input type="search" id="adm-audit-query" maxlength="100" autocomplete="off"
+          aria-label="${NoraI18n.html('Поиск по журналу')}" placeholder="${NoraI18n.html('Ник, ID или причина')}" value="${esc(auditSearch)}" ${locked}>
+          <button type="submit" ${locked}>${NoraI18n.html('Найти')}</button></div>
+        <select id="adm-audit-category" aria-label="${NoraI18n.html('Тип действия')}" ${locked}>
+          ${Object.entries(auditCategories).map(([key, label]) => `<option value="${key}" ${audit.category === key ? 'selected' : ''}>${NoraI18n.html(label)}</option>`).join('')}</select>
+      </form>
+      <div id="adm-audit-person" ${audit.person ? '' : 'hidden'}>${audit.person ? auditPerson(audit.person) : ''}</div>
+      ${entries ? `<ol class="adm-audit-list">${entries}</ol>` : `<p class="adm-audit-empty">${NoraI18n.html(audit.query || audit.category !== 'all' ? 'По этим фильтрам ничего не найдено.' : 'В журнале пока пусто.')}</p>`}
+      ${audit.before || audit.next ? `<div class="adm-audit-pages">
+        ${audit.before ? `<button class="adm-quiet" type="button" data-audit-page="newer" ${locked}>← ${NoraI18n.html(auditTrail.length > 1 ? 'Новее' : 'К последним')}</button>` : ''}
+        ${audit.next ? `<button class="adm-quiet" type="button" data-audit-page="older" ${locked}>${NoraI18n.html('Старее')} →</button>` : ''}</div>` : ''}</section>`;
+  }
+  async function changeAudit({query = auditSearch, category = panel.workspace.audit.category, before = null,
+    trail = before ? auditTrail : []} = {}) {
+    if (working || loading || panel.form) return;
+    working = true; error = ''; redraw();
+    try {
+      show(await api('admin/audit/view', {query, category, before, version:panel.version}));
+      auditTrail = trail;
+      focusAfter = 'audit';
+    } catch (e) { error = e.message; focusAfter = 'audit-search'; }
+    finally { working = false; redraw(); }
+  }
+  async function copyAuditId(id) {
+    try {
+      await navigator.clipboard.writeText(id);
+      toast(NoraI18n.t('Telegram ID скопирован'));
+    } catch { toast(NoraI18n.t('Не удалось скопировать ID')); }
+  }
+  function pageAudit(direction) {
+    const {before, next, query} = panel.workspace.audit;
+    if (direction === 'older' && next) changeAudit({query, before:next, trail:[...auditTrail, before]});
+    else if (direction === 'newer' && before) changeAudit({query, before:auditTrail.at(-1) ?? null,
+      trail:auditTrail.slice(0, -1)});
+  }
+  function rsvpSetting(setting) {
+    return `<form id="adm-rsvp" class="adm-inline-setting"><label for="adm-rsvp-value"><strong>${NoraI18n.html('Залог RSVP')}</strong>
+      <small>${NoraI18n.html('Печеньки за запись на событие. 0 — бесплатно.')}</small></label>
+      <div><input name="stake" id="adm-rsvp-value" type="number" min="0" step="1" required value="${esc(setting.value)}" ${disabled()}>
+      <button class="adm-primary" type="submit" ${disabled()}>${NoraI18n.html('Сохранить')}</button></div></form>`;
+  }
+  async function saveRsvp(value) {
+    if (working || loading) return;
+    let next = panel;
+    const setting = panel.workspace.rsvp_stake;
+    if (!setting && panel.workspace.form_kind !== 'rsvpstake') return;
+    rsvpDraft = value;
+    working = true; error = ''; redraw();
+    try {
+      if (!next.form) next = await api('admin/action', {action:setting.action, version:panel.version});
+      if (!next.form) throw Error(NoraI18n.t('Настройка недоступна'));
+      const saved = await api('admin/input', {form:next.form, version:next.version, text:value});
+      show(saved);
+      if (saved.form) error = NoraI18n.t('Введите целое число. 0 — бесплатно.');
+    } catch (e) {
+      if (next !== panel && next.form) show(next);
+      error = e.message;
+    } finally { working = false; focusAfter = 'rsvp'; redraw(); }
+  }
   function renderPanel() {
     if (!panel && !loading && !error) queueMicrotask(() => load());
     const w = panel?.workspace, section = w?.navigation.find(n => n.id === w.section);
     const quickForm = panel?.form && w?.form_target && (memberAmounts.includes(w.form_kind) ||
       Object.hasOwn(moderationLabels, w.form_kind));
     const directory = w?.tools.find(t => t.id === 'directory');
+    const inlineMember = quickForm && memberEditorCard?.member.id === w.form_target.id;
     const member = panel?.cards.some(c => c.member);
     const returnToList = member && directory ? (lastSearch
       ? `<button type="button" class="adm-directory-back" data-adm-search-back ${disabled()}>${icon('back')}${NoraI18n.html("К результатам поиска")}</button>`
       : `<button type="button" class="adm-directory-back" data-adm-go="${esc(directory.action)}" ${disabled()}>${icon('back')}${NoraI18n.html("К списку участников")}</button>`) : '';
     let content = '';
-    if (quickForm) content = memberComposer(w.form_kind, w.form_target);
+    if (w?.audit) content = journal(w.audit);
+    else if (inlineMember) content = memberCard(memberEditorCard.member, memberEditorCard.buttons, true);
+    else if (quickForm) content = memberComposer(w.form_kind, w.form_target);
     else if (w) {
       if (w.screen === 'admin:panel') content = overview(w);
       else if (['admin:people','admin:queue','admin:chatroom'].includes(w.screen) && !panel.form && !(w.section === 'settings')) content = hub(w) ?? panel.cards.map(card).join('');
       else content = `${w.section === 'people' && !panel.form && (w.screen === 'admin:search' || panel.cards.some(c => c.buttons.flat().some(b => b.kind === 'user'))) ? searchForm() : ''}${panel.cards.map(card).join('')}`;
     } else if (panel) content = panel.cards.map(card).join('');
+    const rsvpEditing = panel?.form && w?.form_kind === 'rsvpstake';
+    if (rsvpEditing) content = rsvpSetting({value:rsvpDraft ?? ''});
+    else if (w?.rsvp_stake && !panel.form) content = rsvpSetting({value:rsvpDraft ?? w.rsvp_stake.value}) + content;
     const sectionTools = w?.tools.filter(t => t.section === w.section && t.id !== 'search') || [];
     const shortcuts = w && w.section !== 'overview' && w.screen !== 'admin:people' && !member && !w.form_target && sectionTools.length > 1 ? `<div class="adm-section-tools" aria-label="${NoraI18n.html("Инструменты раздела")}">${sectionTools.map(t => `<button class="${t.current ? 'is-active' : ''}" data-adm-go="${esc(t.action)}" ${t.current ? 'aria-current="page"' : ''} ${disabled()}>${esc(NoraI18n.t(t.title))}</button>`).join('')}</div>` : '';
-    return `<div class="adm-workspace" aria-busy="${working || loading}"><aside class="adm-sidebar"><div class="adm-brand"><span>${NoraI18n.html("Нора")}<span class="adm-brand-dot">.</span></span><small>${NoraI18n.html("Панель команды")}</small></div><button class="adm-menu-button" aria-expanded="${menuOpen}" aria-controls="adm-navigation" data-adm-menu>${icon(w?.section || 'overview')}<span>${esc(NoraI18n.t(section?.title) || NoraI18n.t("Разделы панели"))}</span>${icon('arrow')}</button><nav id="adm-navigation" class="adm-navigation ${menuOpen ? 'is-open' : ''}" aria-label="${NoraI18n.html("Управление Норой")}">${(w?.navigation || []).map(n => navButton(n, n.id === w.section)).join('')}</nav><button class="adm-return" data-tab="lk">${icon('back')}<span>${NoraI18n.html("Личный кабинет")}</span></button></aside><div class="adm-main"><header class="adm-header"><div><p>${NoraI18n.html("Управление сообществом")}</p><h1 id="adm-heading" tabindex="-1">${esc(NoraI18n.t(section?.title) || NoraI18n.t("Админ-панель"))}</h1><span>${esc(NoraI18n.t(section?.description) || NoraI18n.t("Рабочее пространство команды Норы"))}</span></div><button class="adm-refresh" data-admin-refresh aria-label="${NoraI18n.html("Обновить текущий экран")}" title="${NoraI18n.html("Обновить")}" ${disabled()}>${icon('refresh')}</button></header>${error ? `<div class="adm-error" role="alert">${esc(error)}<button data-admin-refresh ${disabled()}>${NoraI18n.html("Обновить экран")}</button></div>` : ''}${loading && !panel ? ("<div class=\"adm-loading\" role=\"status\">" + NoraI18n.html("Открываем панель команды…") + "</div>") : ''}<div class="adm-content">${shortcuts}${w?.prefix_preview?`<div class="adm-prefix-preview"><small>${NoraI18n.html("Так будет выглядеть префикс")}</small><p>${NoraPrefix(w.prefix_preview)||("<span class=\"sub\">" + NoraI18n.html("Без плашки") + "</span>")} ${NoraI18n.html("Имя участника")}</p></div>`:''}${returnToList}${content}${panel?.form && !quickForm ? composer() : ''}</div>${working ? ("<p class=\"adm-progress\" role=\"status\">" + NoraI18n.html("Выполняем действие…") + "</p>") : ''}</div></div>`;
+    return `<div class="adm-workspace" aria-busy="${working || loading}"><aside class="adm-sidebar"><div class="adm-brand"><span>${NoraI18n.html("Нора")}<span class="adm-brand-dot">.</span></span><small>${NoraI18n.html("Панель команды")}</small></div><button class="adm-menu-button" aria-expanded="${menuOpen}" aria-controls="adm-navigation" data-adm-menu>${icon(w?.section || 'overview')}<span>${esc(NoraI18n.t(section?.title) || NoraI18n.t("Разделы панели"))}</span>${icon('arrow')}</button><nav id="adm-navigation" class="adm-navigation ${menuOpen ? 'is-open' : ''}" aria-label="${NoraI18n.html("Управление Норой")}">${(w?.navigation || []).map(n => navButton(n, n.id === w.section)).join('')}</nav><button class="adm-return" data-tab="lk">${icon('back')}<span>${NoraI18n.html("Личный кабинет")}</span></button></aside><div class="adm-main"><header class="adm-header"><div><p>${NoraI18n.html("Управление сообществом")}</p><h1 id="adm-heading" tabindex="-1">${esc(NoraI18n.t(section?.title) || NoraI18n.t("Админ-панель"))}</h1><span>${esc(NoraI18n.t(section?.description) || NoraI18n.t("Рабочее пространство команды Норы"))}</span></div><button class="adm-refresh" data-admin-refresh aria-label="${NoraI18n.html("Обновить текущий экран")}" title="${NoraI18n.html("Обновить")}" ${disabled()}>${icon('refresh')}</button></header>${error ? `<div class="adm-error" role="alert">${esc(error)}<button data-admin-refresh ${disabled()}>${NoraI18n.html("Обновить экран")}</button></div>` : ''}${loading && !panel ? ("<div class=\"adm-loading\" role=\"status\">" + NoraI18n.html("Открываем панель команды…") + "</div>") : ''}<div class="adm-content">${shortcuts}${w?.prefix_preview?`<div class="adm-prefix-preview"><small>${NoraI18n.html("Так будет выглядеть префикс")}</small><p>${NoraPrefix(w.prefix_preview)||("<span class=\"sub\">" + NoraI18n.html("Без плашки") + "</span>")} ${NoraI18n.html("Имя участника")}</p></div>`:''}${returnToList}${content}${panel?.form && !quickForm && !rsvpEditing ? composer() : ''}</div>${working ? ("<p class=\"adm-progress\" role=\"status\">" + NoraI18n.html("Выполняем действие…") + "</p>") : ''}</div></div>`;
   }
   async function search(query) {
     if (working || loading) return;
@@ -235,6 +378,8 @@ window.NoraAdmin = (() => {
   async function submit(e) {
     e.preventDefault(); if (working || loading || !panel?.form) return;
     draft.text = $('#admin-text').value;
+    const duration = $('#adm-duration');
+    if (duration) draft.duration = durationOptions[Number(duration.value)][0];
     const {text, file, format} = draft;
     if (!text.trim() && !file) { toast(NoraI18n.t("Заполни поле или выбери файл")); return; }
     if (file && file.size > 20 * 1024 * 1024) { toast(NoraI18n.t("Файл должен быть не больше 20 МБ")); return; }
@@ -255,12 +400,17 @@ window.NoraAdmin = (() => {
       // Validation errors from existing handlers keep the same form open and retain the input.
       const retry = Boolean(next.form && next.state === panel.state && next.workspace?.form_kind === panel.workspace?.form_kind);
       draft.feedback = retry;
-      focusAfter = next.form ? 'input' : next.cards.some(c => c.member) ? 'member' : 'heading';
+      focusAfter = next.form ? 'input' : next.workspace?.audit?.person ? 'audit-person' :
+        next.cards.some(c => c.member) ? 'member' : 'heading';
       show(next, retry);
     } catch (e) { error = e.message; toast(e.message); } finally { working = false; redraw(); }
   }
   function mount() {
     const form = $('#admin-input'); if (form) form.onsubmit = submit;
+    const auditForm = $('#adm-audit-search');
+    if (auditForm) auditForm.onsubmit = e => { e.preventDefault(); changeAudit(); };
+    const rsvp = $('#adm-rsvp');
+    if (rsvp) rsvp.onsubmit = e => { e.preventDefault(); saveRsvp(rsvp.elements.stake.value); };
     const find = $('#adm-search');
     if (find) find.onsubmit = e => { e.preventDefault(); search($('#adm-search-query').value.trim()); };
     for (const details of document.querySelectorAll('[data-adm-group]')) details.ontoggle = () => {
@@ -271,8 +421,10 @@ window.NoraAdmin = (() => {
     if (!working && !loading && focusAfter) {
       const target = focusAfter === 'input' ? ($('#adm-duration') || $('#admin-text')) :
         focusAfter === 'heading' ? $('#adm-heading') : focusAfter === 'member' ? $('#adm-member-heading') :
+        focusAfter === 'audit-person' ? $('#adm-audit-person-title') : focusAfter === 'audit' ? $('#adm-audit-title') :
+        focusAfter === 'audit-search' ? $('#adm-audit-query') : focusAfter === 'rsvp' ? $('#adm-rsvp-value') :
         Array.from(document.querySelectorAll('[data-control-label]')).find(el => el.dataset.controlLabel === focusAfter);
-      target?.focus({preventScroll:focusAfter === 'heading'}); focusAfter = '';
+      target?.focus({preventScroll:['heading','audit-search'].includes(focusAfter)}); focusAfter = '';
     }
   }
   async function loadMedia(holder) {
@@ -291,11 +443,22 @@ window.NoraAdmin = (() => {
     } catch { holder.textContent = NoraI18n.t("Не удалось открыть вложение. Обнови панель."); }
   }
   document.addEventListener('input', e => {
-    if (e.target.id === 'admin-text') draft.text = e.target.value;
+    if (e.target.id === 'admin-text') {
+      draft.text = e.target.value;
+      if ($('#adm-rep-slider') && e.target.value !== '') $('#adm-rep-slider').value = e.target.value;
+    }
+    if (e.target.id === 'adm-rep-slider') draft.text = $('#admin-text').value = e.target.value;
+    if (e.target.id === 'adm-duration') {
+      const [key, label] = durationOptions[Number(e.target.value)];
+      draft.duration = key;
+      e.target.setAttribute('aria-valuetext', NoraI18n.t(label));
+      $('#adm-duration-value').value = NoraI18n.t(label);
+    }
+    if (e.target.id === 'adm-audit-query') auditSearch = e.target.value;
     if (e.target.id === 'adm-search-query') directoryQuery = e.target.value;
   });
   document.addEventListener('change', e => {
-    if (e.target.id === 'adm-duration') draft.duration = e.target.value;
+    if (e.target.id === 'adm-audit-category') changeAudit({category:e.target.value});
     if (e.target.id === 'adm-confirm-ban') draft.confirmed = e.target.checked;
     if (e.target.id === 'admin-html') draft.format = e.target.checked ? 'html' : 'plain';
     if (e.target.id === 'admin-kind') draft.kind = e.target.value;
@@ -314,6 +477,12 @@ window.NoraAdmin = (() => {
         row.querySelector('.adm-person-info').setAttribute('aria-expanded', String(open));
         row.querySelector('.adm-person-contact').hidden = !open;
       }
+    }
+    if (b.dataset.auditPage) pageAudit(b.dataset.auditPage);
+    if (b.dataset.auditCopy) void copyAuditId(b.dataset.auditCopy);
+    if (b.hasAttribute('data-audit-close')) {
+      const audit = panel.workspace.audit;
+      changeAudit({query:audit.query, before:audit.before});
     }
     if (b.dataset.adminAction) { focusAfter = b.dataset.controlLabel || 'heading'; act(b.dataset.adminAction); }
     if (b.dataset.admGo) act(b.dataset.admGo, true);

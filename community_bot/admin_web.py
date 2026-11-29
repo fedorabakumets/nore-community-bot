@@ -40,6 +40,7 @@ from aiogram.types import (
 from aiohttp import web
 
 from community_bot.access import miniapp_allowed
+from community_bot.admin_audit import read_page, selected_person
 from community_bot.admin_workspace import (
     CHAT_ACTIONS,
     MEMBER_PERMISSIONS,
@@ -50,7 +51,7 @@ from community_bot.admin_workspace import (
     permitted,
 )
 from community_bot.helpers import has_permission, role_title, user_permissions
-from community_bot.permissions import PERM_ADMIN_PANEL
+from community_bot.permissions import PERM_ADMIN_PANEL, PERM_AUDIT
 from community_bot.profile_fields import profile_age
 from community_bot.role_prefixes import prefix_for
 
@@ -58,6 +59,9 @@ ASSETS = Path(__file__).resolve().parent.parent / 'assets'
 ACTIVE: ContextVar[Any] = ContextVar('nora_admin_web_request', default=None)
 MAX_UPLOAD = 20 * 1024 * 1024
 WIDGET_TEST = 'admin:web-widget-notification-test'
+AUDIT_PERSON = 'admin:web-audit-person:'
+AUDIT_MODERATION = tuple(permission for _, permission in CHAT_ACTIONS.values())
+AUDIT_CATEGORIES = {'all', 'moderation', 'other'}
 MEMBER_FORM_FIELDS = {
     'cookies', 'add_cookies', 'remove_cookies', 'rep', 'note', 'name', 'age', 'avatar',
     'warnings', 'clear_name', 'clear_bio', *CHAT_ACTIONS,
@@ -150,6 +154,10 @@ class Session:
     navigation: dict[str, str] = field(default_factory=dict)
     section: str = 'overview'
     screen: str = 'admin:panel'
+    audit_query: str = ''
+    audit_category: str = 'all'
+    audit_before: int | None = None
+    audit_person: int | None = None
 
     def next_id(self):
         self.counter -= 1
@@ -352,6 +360,7 @@ class AdminBridge:
         for uid, person in people.items():
             person['prefix'] = await prefix_for(self.db, self.settings, uid)
         cards = []
+        rsvp_stake = None
         for mid in session.visible:
             card = session.cards.get(mid)
             if card is None:
@@ -370,6 +379,11 @@ class AdminBridge:
                             continue
                         if item.get('kind') == 'user':
                             item['person'] = people.get(int(button.callback_data.rsplit(':', 1)[1]))
+                        if callback == 'admin:rsvpstake':
+                            action = secrets.token_urlsafe(18)
+                            session.actions[action] = (mid, callback)
+                            rsvp_stake = {'action': action, 'value': await self.db.get_bot_state('rsvp_stake') or '0'}
+                            continue
                         if button.callback_data and button.callback_data.startswith('shop:'):
                             item['tab'] = 'shop'
                         elif button.callback_data:
@@ -478,8 +492,12 @@ class AdminBridge:
                     'name': target['profile_name'] or target['telegram_name'] or target['username'] or str(target_id),
                     'cookies': target['cookies'],
                     'reputation': target['reputation'],
+                    'warnings': target['warnings'],
                 }
-                form_return = self.navigation_action(session, f'admin:manage:{target_id}', 'people')
+                if session.section == 'audit' and session.audit_person == target_id:
+                    form_return = self.audit_control(session, f'{AUDIT_PERSON}{target_id}')
+                else:
+                    form_return = self.navigation_action(session, f'admin:manage:{target_id}', 'people')
         prefix_preview = None
         if state == 'AdminFlow:role_prefix':
             prefix_preview = {'text': form_data.get('prefix_name', ''),
@@ -492,12 +510,63 @@ class AdminBridge:
             ('applications', 'pending_applications'), ('payments', 'pending_orders'),
             ('tickets', 'open_tickets'), ('reports', 'pending_reports'), ('mail', 'pending_mail'))
             if any(tool['id'] == key for tool in tools)}
+        audit = None
+        if session.section == 'audit' and permitted(session.permissions, (PERM_AUDIT,)):
+            audit = await self.audit_snapshot(session, drafting=bool(state))
         return {'cards': cards, 'notices': session.notices, 'form': session.form, 'state': state,
                 'version': session.version, 'draft': bool(state),
                 'workspace': {'section': session.section, 'screen': session.screen,
                               'navigation': navigation, 'tools': tools, 'counts': counts,
                               'form_kind': form_kind, 'form_target': form_target, 'form_return': form_return,
+                              'audit': audit, 'rsvp_stake': rsvp_stake,
                               'prefix_preview': prefix_preview}}
+
+    @staticmethod
+    def audit_control(session, callback):
+        token = secrets.token_urlsafe(18)
+        mid = session.visible[0] if session.visible else session.next_id()
+        session.actions[token] = (mid, callback)
+        return token
+
+    async def audit_snapshot(self, session, *, drafting):
+        result = await read_page(self.db, self.settings, query=session.audit_query,
+                                 category=session.audit_category, before=session.audit_before)
+        for item in result['entries']:
+            for person in (item['actor'], item['target']):
+                if person and person.get('id') and not drafting:
+                    person['action'] = self.audit_control(session, f'{AUDIT_PERSON}{person["id"]}')
+        result['person'] = None
+        if uid := session.audit_person:
+            person = await selected_person(
+                self.db, self.settings, self.bot, session.uid, uid,
+                can_moderate=not drafting and permitted(session.permissions, AUDIT_MODERATION),
+            )
+            person['actions'] = [
+                {'kind': kind, 'label': CHAT_ACTIONS[kind][0],
+                 'action': self.audit_control(session, f'admin:edit:{kind}:{uid}')}
+                for kind in person['actions'] if permitted(session.permissions, (CHAT_ACTIONS[kind][1],))
+            ]
+            result['person'] = person
+        return result
+
+    async def audit_view(self, actor, data):
+        session = await self.session(actor['id'])
+        async with session.lock:
+            await self.check_permissions(session)
+            if not permitted(session.permissions, (PERM_AUDIT,)):
+                raise web.HTTPForbidden(text='Журнал недоступен')
+            if (not isinstance(data, dict) or data.get('version') != session.version or session.section != 'audit'
+                    or session.form):
+                raise web.HTTPConflict(text='Экран устарел. Обнови панель')
+            query, category, before = data.get('query', ''), data.get('category'), data.get('before')
+            if (not isinstance(query, str) or len(query) > 100 or not isinstance(category, str)
+                    or category not in AUDIT_CATEGORIES
+                    or before is not None and (type(before) is not int or not 0 < before < 2**63)):
+                raise ValueError('Проверь параметры журнала')
+            session.audit_query, session.audit_category, session.audit_before = query.strip(), category, before
+            session.audit_person = None
+            session.notices.clear()
+            return await self.snapshot(session)
 
     @staticmethod
     def navigation_action(session, callback, section):
@@ -548,6 +617,19 @@ class AdminBridge:
                 }[outcome]]
                 return await self.snapshot(session)
             session.form = ''
+            if callback.startswith(AUDIT_PERSON):
+                if session.section != 'audit' or not permitted(session.permissions, (PERM_AUDIT,)):
+                    raise web.HTTPForbidden(text='Журнал недоступен')
+                await (await self.context(session.uid)).clear()
+                session.audit_person = int(callback.removeprefix(AUDIT_PERSON))
+                session.screen, session.notices = 'admin:audit', []
+                return await self.snapshot(session)
+            if callback == 'admin:audit':
+                if not permitted(session.permissions, (PERM_AUDIT,)):
+                    raise web.HTTPForbidden(text='Журнал недоступен')
+                await (await self.context(session.uid)).clear()
+                session.audit_query, session.audit_category = '', 'all'
+                session.audit_before, session.audit_person = None, None
             section = session.navigation.get(data['action'])
             session.screen = callback
             if section:
@@ -627,10 +709,20 @@ class AdminBridge:
             if (previous_state == 'AdminFlow:user_value' and previous_data.get('admin_action') in MEMBER_FORM_FIELDS
                     and previous_data.get('target_user_id') and not await context.get_state()):
                 notices = list(session.notices) + [session.cards[mid].get('text', '') for mid in session.visible]
-                callback = f'admin:manage:{int(previous_data["target_user_id"])}'
-                await self.feed(session, actor, callback=callback)
-                session.notices = notices + session.notices
-                session.section, session.screen = 'people', callback
+                if session.section == 'audit':
+                    session.screen = 'admin:audit'
+                    session.audit_before = None
+                    session.notices = notices
+                else:
+                    callback = f'admin:manage:{int(previous_data["target_user_id"])}'
+                    await self.feed(session, actor, callback=callback)
+                    session.notices = notices + session.notices
+                    session.section, session.screen = 'people', callback
+            if (previous_state == 'AdminFlow:user_value' and previous_data.get('admin_action') == 'rsvpstake'
+                    and not await context.get_state()):
+                notices = [session.cards[mid].get('text', '') for mid in session.visible]
+                await self.feed(session, actor, callback='admin:system')
+                session.screen, session.notices = 'admin:system', notices + session.notices
             return await self.snapshot(session)
 
     async def get_media(self, actor, media_id):
@@ -689,6 +781,11 @@ async def handle(request, operation):
 
 async def panel(request):
     return await handle(request, lambda bridge: bridge.open(request['actor']))
+
+
+async def audit_view(request):
+    data = await request.json()
+    return await handle(request, lambda bridge: bridge.audit_view(request['actor'], data))
 
 
 async def reset(request):

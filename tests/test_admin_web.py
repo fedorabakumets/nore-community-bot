@@ -726,3 +726,102 @@ async def test_clear_profile_field_requires_confirmation_and_no_repeat_bonus(env
     await env.db.update_profile(8, field, before[field])
     assert profile_fill_percent(await env.db.get_user(8)) == 100
     assert (await env.db.get_user(8))['cookies'] == before['cookies']
+
+
+
+async def audit_view(env, view, *, query='', category='all', before=None):
+    return await env.bridge.audit_view(env.actor, {
+        'version': view['version'], 'query': query, 'category': category, 'before': before,
+    })
+
+
+async def audit_click(env, view, action):
+    return await env.bridge.action(env.actor, {'action': action, 'version': view['version']})
+
+
+async def test_audit_search_paginates_legacy_rows_and_distinguishes_user_ids_from_object_ids(env):
+    await env.db.update_profile(8, 'profile_name', 'Алёна')
+    await env.db.execute("UPDATE users SET username='alena' WHERE user_id=8")
+    legacy_id = await env.db.execute(
+        'INSERT INTO admin_audit_log(actor_id,action,target,details,created_at) VALUES (?,?,?,?,?)',
+        (7, 'mute', '8', '1 час', '2026-11-29T10:00:00+00:00'),
+    )
+    for index in range(31):
+        await env.db.log_admin_action(7, 'event_edit', '8', f'Изменение {index}')
+    view = await navigate(env, await env.bridge.open(env.actor), 'audit')
+    page = view['workspace']['audit']
+    assert len(page['entries']) == 30 and page['next']
+    entry = page['entries'][0]
+    assert entry['target'] is None and entry['target_label'] == '8'
+    assert entry['actor']['role'] == 'Владелец'
+    stale = entry['actor']['action']
+    older = await audit_view(env, view, before=page['next'])
+    assert legacy_id in {entry['id'] for entry in older['workspace']['audit']['entries']}
+    with pytest.raises(web.HTTPConflict):
+        await audit_click(env, older, stale)
+    for query in ('АЛЁНА', '@alena', 'мут'):
+        older = await audit_view(env, older, query=query, category='moderation')
+        entry = next(item for item in older['workspace']['audit']['entries'] if item['id'] == legacy_id)
+        assert entry['id'] == legacy_id and entry['status'] == 'red'
+        assert entry['target']['name'] == 'Алёна' and entry['target']['username'] == 'alena'
+    assert not env.telegram.calls
+
+
+async def test_audit_moderation_uses_live_status_and_returns_to_same_person(env):
+    await env.db.log_admin_action(7, 'warn', '8', reason='проверка')
+    view = await navigate(env, await env.bridge.open(env.actor), 'audit')
+    view = await audit_view(env, view, category='moderation')
+    target = view['workspace']['audit']['entries'][0]['target']
+    view = await audit_click(env, view, target['action'])
+
+    async def moderate(view, operation, value, **extra):
+        person = view['workspace']['audit']['person']
+        action = next(item['action'] for item in person['actions'] if item['kind'] == operation)
+        form = await audit_click(env, view, action)
+        assert form['workspace']['audit']['person']['id'] == 8
+        assert form['workspace']['form_kind'] == operation
+        return await text(env, form, value, **extra)
+
+    assert view['workspace']['audit']['person']['status'] == 'member'
+    view = await moderate(view, 'mute', '1h флуд')
+    assert view['workspace']['audit']['person']['status'] == 'muted'
+    assert view['workspace']['audit']['entries'][0]['reason'] == 'флуд'
+    view = await moderate(view, 'unmute', 'исправлено')
+    view = await moderate(view, 'ban', '7d повтор', confirmed=True)
+    assert view['workspace']['audit']['person']['status'] == 'banned'
+    assert [item['kind'] for item in view['workspace']['audit']['person']['actions']] == ['unban']
+    view = await moderate(view, 'unban', 'пересмотрено')
+    assert view['workspace']['audit']['person']['status'] == 'left'
+    env.telegram.members[8] = SimpleNamespace(status='member')
+    view = await env.bridge.open(env.actor)
+    view = await moderate(view, 'kick', 'реклама')
+    journal = view['workspace']['audit']
+    assert journal['category'] == 'moderation' and journal['person']['status'] == 'left'
+    assert [entry['action'] for entry in journal['entries'][:6]] == ['kick', 'unban', 'ban', 'unmute', 'mute', 'warn']
+    assert not env.db.ban_is_active(await env.db.ban_reset_state(8))
+
+
+async def test_journal_permission_does_not_grant_moderation_and_rsvp_returns_inline(env):
+    await env.db.create_staff_role('audit_only', 'Аудитор', 45, ['admin.panel', 'audit'])
+    await env.db.execute("UPDATE users SET role='audit_only' WHERE user_id=9")
+    await env.db.log_admin_action(7, 'warn', '8', reason='флуд')
+    auditor = SimpleNamespace(bridge=env.bridge, actor={'id': 9, 'first_name': 'Аудитор'})
+    view = await navigate(auditor, await env.bridge.open(auditor.actor), 'audit')
+    view = await audit_click(auditor, view, view['workspace']['audit']['entries'][0]['target']['action'])
+    assert not view['workspace']['audit']['person']['actions']
+    assert not env.telegram.calls
+    await env.db.create_staff_role('no_audit', 'Помощник', 45, ['admin.panel'])
+    await env.db.execute("UPDATE users SET role='no_audit' WHERE user_id=8")
+    helper = SimpleNamespace(bridge=env.bridge, actor={'id': 8, 'first_name': 'Помощник'})
+    home = await env.bridge.open(helper.actor)
+    assert 'audit' not in {item['id'] for item in home['workspace']['navigation']}
+    with pytest.raises(web.HTTPForbidden):
+        await audit_view(helper, home)
+
+    view = await navigate(env, await env.bridge.open(env.actor), 'system')
+    assert view['workspace']['rsvp_stake']['value'] == '0'
+    form = await audit_click(env, view, view['workspace']['rsvp_stake']['action'])
+    view = await text(env, form, '12')
+    assert view['workspace']['screen'] == 'admin:system'
+    assert view['workspace']['rsvp_stake']['value'] == '12'
+    assert (await env.db.recent_admin_actions(1))[0]['action'] == 'rsvp_stake'
