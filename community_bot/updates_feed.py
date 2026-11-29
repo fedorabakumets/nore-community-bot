@@ -76,6 +76,18 @@ POSTS = (
         "asset_announcement": "music-20261129",
         "channel_only": True,
     },
+    {
+        "id": "tree-teaser-20261130",
+        "revision": "1",
+        "pin": False,
+        "channel_only": True,
+        "nora_inline": True,
+        "blocks": [
+            {"type": "heading", "size": 1, "text": "🎄 Кажется, в Норе что-то пробуждается…"},
+            {"type": "paragraph", "text": "На главной появилась новая кнопка."},
+            {"type": "paragraph", "text": [{"type": "italic", "text": "Попробуй зажечь ёлочку. Остальное пока секрет."}]},
+        ],
+    },
 )
 
 
@@ -141,6 +153,10 @@ async def publish_post(db, bot, chat_id, post):
         return int(message_id)
     blocks = list(post.get("blocks", ()))
     kwargs = {}
+    if post.get("nora_inline"):
+        kwargs["reply_markup"] = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="НОРА", url="https://t.me/nora_community_bot?startapp", style="danger"),
+        ]])
     if post.get("intro"):
         url = "https://t.me/nora_community_bot?startapp"
         blocks.insert(0, InputRichBlockPhoto(photo=InputMediaPhoto(
