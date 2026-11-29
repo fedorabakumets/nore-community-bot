@@ -91,7 +91,8 @@ def track_cover(track):
         catalog_id = track["file_id"][8:]
     if isinstance(catalog_id, str) and _ID.fullmatch(catalog_id):
         return catalog_cover(catalog_id, track.get("cover"), artist=track.get("artist"),
-                             title=track.get("title"), duration=track.get("duration", 0), album_id=track.get("album_id"))
+                             title=track.get("title"), duration=track.get("duration", 0),
+                             album_id=track.get("album_id"))
     source = normalize_cover(track.get("cover"))
     if source:
         return _url({"src": source}) or source
@@ -106,7 +107,7 @@ def track_cover(track):
 
 
 def _decode(payload, signature, secret):
-    if len(payload) > 2400 or not re.fullmatch(r"[A-Za-z0-9_-]+", payload):
+    if len(payload) > 4096 or not re.fullmatch(r"[A-Za-z0-9_-]+", payload):
         return None
     if not hmac.compare_digest(_sign(payload, secret), signature):
         return None
@@ -172,7 +173,7 @@ async def _download(url):
 
 
 def _rows(payload):
-    result = payload.get("result")
+    result = payload.get("result", payload)
     if isinstance(result, dict):
         result = result.get("tracks") or [result]
     return result if isinstance(result, list) else []
