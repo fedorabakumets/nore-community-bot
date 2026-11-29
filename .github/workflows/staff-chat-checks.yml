@@ -44,6 +44,14 @@ on:
       - "tests/test_staff_chat.py"
       - "tests/staff_chat_media.cjs"
       - ".github/workflows/staff-chat-checks.yml"
+  pull_request:
+    branches: [cursor/nora-2-update-d133]
+    paths:
+      - "community_bot/reputation_chat_access.py"
+      - "community_bot/routers/group.py"
+      - "tests/test_reputation_restore_chat.py"
+      - "tests/test_reputation_chat_gate.py"
+      - ".github/workflows/staff-chat-checks.yml"
   workflow_dispatch:
 
 jobs:
