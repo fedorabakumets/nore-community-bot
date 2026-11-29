@@ -254,6 +254,7 @@ async def create_friend_lobby(conn, engine, uid, member, body, actor):
     notice_id = await inbox_in_connection(
         conn, recipient, f"{name} зовёт сыграть в покер на {FRIEND_ENTRY} 🍪. Открой Игры → Покер.",
     )
+    await conn.execute("INSERT INTO bot_state(key,value) VALUES(?,?)", (f"poker_notice:{notice_id}", code))
     return {"code": code, "friend_notice": (notice_id, recipient)}, status
 
 

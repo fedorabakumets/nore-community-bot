@@ -352,6 +352,56 @@ async def widget_notice(request):
     return web.json_response(dict(row, target_label=TARGETS[row["target"]]))
 
 
+async def live_notices(request):
+    """Small read-only feed, scoped to the authenticated member."""
+    from community_bot.updates import latest_update
+
+    db, uid = request.app["db"], request["actor"]["id"]
+    rows = await db.fetchall(
+        """SELECT n.id,n.channel,n.text,
+                  CASE WHEN r.status='waiting' AND r.deadline>strftime('%s','now')
+                       THEN COALESCE(json_extract(r.config,'$.game'),'durak') END AS game,
+                  CASE WHEN r.status='waiting' AND r.deadline>strftime('%s','now')
+                       THEN r.id END AS room,
+                  p.value AS poker_room
+           FROM notify_inbox n
+           LEFT JOIN durak_invites i ON i.uid=n.user_id AND i.notice_id=n.id
+           LEFT JOIN durak_rooms r ON r.id=i.room
+           LEFT JOIN bot_state p ON p.key='poker_notice:' || n.id
+           WHERE n.user_id=? AND n.read=0
+             AND n.channel IN ('games','events','shop','pet')
+             AND julianday(n.created_at)>=julianday('now','-30 minutes')
+             AND (i.room IS NULL OR (r.status='waiting' AND r.deadline>strftime('%s','now')))
+           ORDER BY n.id DESC LIMIT 12""", (uid,),
+    )
+    items = []
+    for row in reversed(rows):
+        game = row["game"] or ("poker" if row["poker_room"] else None)
+        room = row["room"] or row["poker_room"]
+        items.append({
+            "id": f"inbox:{row['id']}", "kind": row["channel"],
+            "text": plain_shop_text(row["text"])[:240], "game": game, "room": room,
+        })
+    widgets = await db.fetchall(
+        """SELECT id,category,title,preview,target,event_key FROM widget_notifications
+           WHERE recipient_id=? AND read_at IS NULL AND created_at>=strftime('%s','now')-1800
+             AND category IN ('widget_nora','widget_events','widget_rewards','widget_reputation','widget_shop')
+             AND event_key NOT LIKE 'legacy-inbox:%'
+           ORDER BY created_at DESC LIMIT 8""", (uid,),
+    )
+    for row in reversed(widgets):
+        items.append({
+            "id": f"widget:{row['id']}", "kind": row["category"],
+            "title": plain_shop_text(row["title"])[:90],
+            "text": plain_shop_text(row["preview"])[:240], "target": row["target"],
+        })
+    update = latest_update()
+    return web.json_response({
+        "items": items,
+        "news": {"id": update.number, "title": update.title, "text": update.summary},
+    }, headers={"Cache-Control": "no-store"})
+
+
 async def notices(request):
     from community_bot.birthday import pending_gift
     from community_bot.notify import CHANNELS

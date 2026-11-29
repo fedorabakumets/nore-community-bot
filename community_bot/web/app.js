@@ -782,6 +782,7 @@ async function openApp(result) {
   }
   render();
   loadAvatar();
+  void window.NoraLiveNotices?.poll();
   if (NoraI18n.switched) {
     window.NoraIntro?.finish(true);
     return;
@@ -927,6 +928,123 @@ async function refresh() {
   }
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});setInterval(refresh,30000);
+
+/* Live banners are independent of screen renders and never mark the inbox read. */
+window.NoraLiveNotices = (() => {
+  let user = null, seen = new Set(), queue = [], active = null, timer = 0, polling = false, news = null;
+  let host = null, nextTimer = 0;
+  const gameNames = {durak:"Дурак",barricade:"Баррикада",poker:"Покер"};
+  const titles = {games:"Игры",events:"Событие Норы",shop:"Магазин",pet:"Питомец",widget_nora:"Новости Норы",widget_events:"Событие Норы",widget_rewards:"Награда",widget_reputation:"Репутация",widget_shop:"Магазин",news:"Обновление Норы"};
+  const symbols = {games:"🎮",events:"✦",shop:"◈",pet:"🐾",widget_rewards:"✦",widget_reputation:"♡",news:"✦"};
+  const translate = s => NoraI18n.server(s) || s;
+  function persist() {
+    try { localStorage.setItem("nora-live-notices:"+user, JSON.stringify({seen:[...seen].slice(-120),news})); } catch {}
+  }
+  function switchUser(uid) {
+    if (user === uid) return;
+    clearTimeout(timer);clearTimeout(nextTimer);
+    if(host) {try{host.hidePopover?.()}catch{} host.remove();host=null;}
+    user=uid;seen=new Set();queue=[];active=null;news=null;
+    try {const old=JSON.parse(localStorage.getItem("nora-live-notices:"+uid)||"{}");seen=new Set(old.seen||[]);news=old.news??null;}catch{}
+  }
+  function remember(id) {
+    seen.add(id);
+    if(seen.size>160)seen=new Set([...seen].slice(-120));
+    persist();
+  }
+  function ensureHost() {
+    if(host)return host;
+    host=document.createElement("aside");host.id="nora-live-banner";
+    host.setAttribute("popover","manual");host.hidden=true;
+    host.innerHTML='<button class="nora-live-body" type="button"><span class="nora-live-icon" aria-hidden="true"></span><span class="nora-live-copy"><b></b><span></span></span><span class="nora-live-arrow" aria-hidden="true">›</span></button><button class="nora-live-close" type="button" aria-label="Close">×</button>';
+    const css=document.createElement("style");
+    css.textContent=`
+      #nora-live-banner{position:fixed;inset:calc(max(var(--safe-top,0px),calc(var(--device-top,0px) + 48px)) + 8px) max(12px,var(--safe-right,0px)) auto max(12px,var(--safe-left,0px));width:auto;max-width:400px;margin:0 auto;padding:0;box-sizing:border-box;z-index:100050;display:flex;align-items:center;gap:3px;border:1px solid #ffffff25;border-radius:19px;background:rgba(25,25,30,.94);color:#fff;box-shadow:0 10px 34px #0006,inset 0 1px #ffffff14;-webkit-backdrop-filter:blur(24px) saturate(145%);backdrop-filter:blur(24px) saturate(145%);overflow:hidden;animation:nora-live-in .3s cubic-bezier(.2,.8,.2,1);touch-action:pan-x}
+      #nora-live-banner[hidden]{display:none!important}#nora-live-banner::backdrop{background:transparent;pointer-events:none}
+      #nora-live-banner .nora-live-body,#nora-live-banner .nora-live-close{background:transparent;border:0;box-shadow:none;color:inherit;min-height:0;height:auto;margin:0;text-align:left;font-family:system-ui,sans-serif;touch-action:manipulation}
+      #nora-live-banner .nora-live-body{display:flex;align-items:center;gap:11px;flex:1;min-width:0;padding:11px 0 11px 12px;border-radius:0}
+      #nora-live-banner .nora-live-icon{flex:0 0 34px;height:34px;display:grid;place-items:center;border-radius:11px;color:#fff;background:#ffffff12;font-size:17px}
+      #nora-live-banner .nora-live-copy{flex:1;min-width:0;display:grid;gap:3px;font-size:12px;line-height:1.3;color:#c9c9d0}
+      #nora-live-banner .nora-live-copy b{font-size:13px;font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      #nora-live-banner .nora-live-copy>span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+      #nora-live-banner .nora-live-arrow{color:#a7a7b0;font-size:20px}
+      #nora-live-banner .nora-live-close{padding:0 10px;width:34px;min-width:34px;height:38px;display:grid;place-items:center;font-size:20px;color:#b7b7bf;border-radius:0}
+      @keyframes nora-live-in{from{opacity:0;transform:translateY(-14px) scale(.98)}to{opacity:1;transform:none}}
+      @media(prefers-reduced-motion:reduce){#nora-live-banner{animation:none}}
+    `;
+    document.head.append(css);document.body.append(host);
+    host.querySelector(".nora-live-close").onclick=()=>dismiss();
+    host.querySelector(".nora-live-body").onclick=()=>{const item=active;if(!item)return;dismiss();openItem(item);};
+    let startY=null;
+    host.addEventListener("touchstart",e=>{startY=e.touches[0]?.clientY??null;},{passive:true});
+    host.addEventListener("touchend",e=>{if(startY!==null&&startY-(e.changedTouches[0]?.clientY??startY)>28)dismiss();startY=null;},{passive:true});
+    return host;
+  }
+  function dismiss() {
+    clearTimeout(timer);
+    if(host){try{host.hidePopover?.()}catch{}host.hidden=true;}
+    active=null;clearTimeout(nextTimer);nextTimer=setTimeout(showNext,450);
+  }
+  function showNext() {
+    if(active||!queue.length||document.hidden||!data?.user||document.body.classList.contains("intro-playing"))return;
+    const item=queue.shift();active=item;remember(item.id);
+    const el=ensureHost(),modal=[...document.querySelectorAll("dialog[open]")].at(-1);
+    (modal||document.body).append(el);
+    el.querySelector(".nora-live-icon").textContent=symbols[item.kind]||"✦";
+    const heading=item.game?NoraI18n.t("Приглашение в игру")+" · "+NoraI18n.t(gameNames[item.game]||item.game):translate(item.title||titles[item.kind]||"Нора");
+    el.querySelector("b").textContent=heading;
+    el.querySelector(".nora-live-copy>span").textContent=translate(item.text||"");
+    el.querySelector(".nora-live-close").setAttribute("aria-label",NoraI18n.t("Закрыть"));
+    el.hidden=false;
+    try{el.showPopover?.()}catch{}
+    timer=setTimeout(dismiss,7000);
+  }
+  function openItem(item) {
+    const run=()=>{
+      if(!data?.user||data.user.user_id!==user)return;
+      const game=item.game;
+      if(game&&item.room&&Object.hasOwn(gameNames,game)&&tab!==game&&!profileTabLocked(game)){
+        goToTab(game,()=>{if(game==="durak")durakInboxRoom=item.room;if(game==="barricade")barricadeEntry={id:item.room};if(game==="poker")pokerCode=item.room;});
+      } else if(item.kind==="news")goToTab("home",null,false,{after:()=>{void refresh().then(()=>document.querySelector("[data-home-news]")?.click());}});
+      else {
+        const target={events:"events",shop:"shop",pet:"pet",widget_events:"events",widget_shop:"shop",widget_reputation:"lk",widget_rewards:"notices",widget_nora:"notices"}[item.kind]||"notices";
+        goToTab(profileTabLocked(target)?"notices":target,null,true);
+      }
+    };
+    const modal=[...document.querySelectorAll("dialog[open]")].at(-1);
+    if(modal&&modal.id!=="sheet"){
+      const expires=Date.now()+60000;
+      modal.addEventListener("close",()=>{if(Date.now()<expires)run();},{once:true});
+      return;
+    }
+    if(modal?.id==="sheet")modal.close();
+    run();
+  }
+  async function poll() {
+    if(!auth||!data?.user||document.hidden||polling||applicationScreen)return;
+    const uid=data.user.user_id;switchUser(uid);polling=true;
+    try{
+      const result=await api("notices/live");
+      if(document.hidden||data?.user?.user_id!==uid)return;
+      const pending=new Set(queue.map(i=>i.id));
+      for(const item of result.items||[])if(!seen.has(item.id)&&!pending.has(item.id)&&item.id!==active?.id&&queue.length<12){queue.push(item);pending.add(item.id);}
+      const latest=result.news;
+      if(latest){
+        const previous=news??data.home?.news?.[0]?.number??latest.id;
+        if(latest.id>previous){
+          const id="news:"+latest.id;
+          if(!seen.has(id)&&!pending.has(id))queue.push({id,kind:"news",title:latest.title,text:latest.text});
+        }
+        news=latest.id;persist();
+      }
+      showNext();
+    }catch{}finally{polling=false;}
+  }
+  document.addEventListener("visibilitychange",()=>{if(document.hidden){if(active)dismiss();}else{void poll();showNext();}});
+  setInterval(poll,20000);
+  return {poll};
+})();
+
 
 // Capture the activation before a button handler replaces its screen.
 document.addEventListener('click', event => {

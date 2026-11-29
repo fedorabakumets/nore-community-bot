@@ -839,6 +839,7 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
     app.router.add_post('/api/wallet/prepare', cabinet_api.wallet_prepare)
     app.router.add_post('/api/wallet/confirm', cabinet_api.wallet_confirm)
     app.router.add_get('/api/wallet/history', cabinet_api.wallet_history)
+    app.router.add_get('/api/notices/live', cabinet_api.live_notices)
     app.router.add_get('/api/notices', cabinet_api.notices)
     app.router.add_get('/api/notices/widget/{notice_id}', cabinet_api.widget_notice)
     app.router.add_post('/api/notices', cabinet_api.notices_update)
