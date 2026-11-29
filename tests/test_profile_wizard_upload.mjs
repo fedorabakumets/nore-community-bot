@@ -40,6 +40,7 @@ function scenario(uploadPhoto) {
       throw Error('Unexpected selector: ' + selector);
     },
     esc: String,
+    NoraI18n: {t: String, html: String},
     uploadPhoto,
     async api(path) {
       assert.equal(path, 'me');
