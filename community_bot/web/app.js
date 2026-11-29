@@ -651,7 +651,7 @@ function botReplyRoute() {
   if (/^nora_(?:d_[A-Za-z0-9_-]{22}|i_[a-f0-9]{16})$/.test(param)) return {view: 'durak'};
   const event = /^nora_event_([A-Za-z0-9_-]{1,64})$/.exec(param);
   if (event) return {view: 'events', eventId: event[1]};
-  const screen = /^nora_to_(commands|cookies|shop|pet|notices|games|mafia|rocket|events|community|durak|barricade|dot)$/.exec(param);
+  const screen = /^nora_to_(commands|cookies|shop|pet|notices|games|mafia|rocket|events|community|durak|barricade|dot|poker)$/.exec(param);
   if (screen?.[1] === 'cookies') return {view: 'shop', category: '__cookies'};
   if (screen) return {view: screen[1]};
   const shop = /^nora_(cat|item)_([a-zA-Z0-9_-]{1,64})$/.exec(param);
@@ -934,7 +934,7 @@ async function refresh() {
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});setInterval(refresh,30000);
 
-/* Live banners are independent of screen renders and never mark the inbox read. */
+/* Live banners follow server unread state; only explicit actions mark read. */
 window.NoraLiveNotices = (() => {
   let user = null, seen = new Set(), queue = [], active = null, timer = 0, polling = false, news = null;
   let host = null, nextTimer = 0;
@@ -961,7 +961,7 @@ window.NoraLiveNotices = (() => {
     if(host)return host;
     host=document.createElement("aside");host.id="nora-live-banner";
     host.setAttribute("popover","manual");host.hidden=true;
-    host.innerHTML='<button class="nora-live-body" type="button"><span class="nora-live-icon" aria-hidden="true"></span><span class="nora-live-copy"><b></b><span></span></span><span class="nora-live-arrow" aria-hidden="true">›</span></button><button class="nora-live-close" type="button" aria-label="Close">×</button>';
+    host.innerHTML='<div class="nora-live-top"><button class="nora-live-body" type="button"><span class="nora-live-icon" aria-hidden="true"></span><span class="nora-live-copy"><b></b><span></span></span></button><button class="nora-live-close" type="button" aria-label="Close">×</button></div><div class="nora-live-actions"><button type="button" class="nora-live-open"></button><button type="button" class="nora-live-read"></button></div>';
     const css=document.createElement("style");
     css.textContent=`
       #nora-live-banner{position:fixed;inset:calc(max(var(--safe-top,0px),calc(var(--device-top,0px) + 48px)) + 8px) max(12px,var(--safe-right,0px)) auto max(12px,var(--safe-left,0px));width:auto;max-width:400px;margin:0 auto;padding:0;box-sizing:border-box;z-index:100050;display:flex;align-items:center;gap:3px;border:1px solid #ffffff25;border-radius:19px;background:rgba(25,25,30,.94);color:#fff;box-shadow:0 10px 34px #0006,inset 0 1px #ffffff14;-webkit-backdrop-filter:blur(24px) saturate(145%);backdrop-filter:blur(24px) saturate(145%);overflow:hidden;animation:nora-live-in .3s cubic-bezier(.2,.8,.2,1);touch-action:pan-x}
@@ -974,15 +974,18 @@ window.NoraLiveNotices = (() => {
       #nora-live-banner .nora-live-copy>span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
       #nora-live-banner .nora-live-arrow{color:#a7a7b0;font-size:20px}
       #nora-live-banner .nora-live-close{padding:0 10px;width:34px;min-width:34px;height:38px;display:grid;place-items:center;font-size:20px;color:#b7b7bf;border-radius:0}
+      #nora-live-banner{flex-direction:column;align-items:stretch;padding:2px 8px 8px;gap:0}#nora-live-banner .nora-live-top{display:flex;align-items:center}#nora-live-banner .nora-live-actions{display:flex;gap:6px;padding:0 4px}#nora-live-banner .nora-live-actions button{flex:1;border-radius:10px;padding:8px 6px;background:#ffffff12;color:#fff;font:600 12px system-ui;min-height:32px}#nora-live-banner .nora-live-actions .nora-live-open{background:var(--red,#ff0750);color:#fff}
       @keyframes nora-live-in{from{opacity:0;transform:translateY(-14px) scale(.98)}to{opacity:1;transform:none}}
       @media(prefers-reduced-motion:reduce){#nora-live-banner{animation:none}}
     `;
     document.head.append(css);document.body.append(host);
-    host.querySelector(".nora-live-close").onclick=()=>dismiss();
-    host.querySelector(".nora-live-body").onclick=()=>{const item=active;if(!item)return;dismiss();openItem(item);};
+    host.querySelector(".nora-live-close").onclick=()=>void resolveActive(false);
+    host.querySelector(".nora-live-read").onclick=()=>void resolveActive(false);
+    host.querySelector(".nora-live-open").onclick=()=>void resolveActive(true);
+    host.querySelector(".nora-live-body").onclick=()=>void resolveActive(true);
     let startY=null;
     host.addEventListener("touchstart",e=>{startY=e.touches[0]?.clientY??null;},{passive:true});
-    host.addEventListener("touchend",e=>{if(startY!==null&&startY-(e.changedTouches[0]?.clientY??startY)>28)dismiss();startY=null;},{passive:true});
+    host.addEventListener("touchend",e=>{if(startY!==null&&startY-(e.changedTouches[0]?.clientY??startY)>28)void resolveActive(false);startY=null;},{passive:true});
     return host;
   }
   function dismiss() {
@@ -992,7 +995,8 @@ window.NoraLiveNotices = (() => {
   }
   function showNext() {
     if(active||!queue.length||document.hidden||!data?.user||document.body.classList.contains("intro-playing"))return;
-    const item=queue.shift();active=item;remember(item.id);
+    const item=queue.shift();active=item;
+    if(item.kind==="news")remember(item.id);
     const el=ensureHost(),modal=[...document.querySelectorAll("dialog[open]")].at(-1);
     (modal||document.body).append(el);
     el.querySelector(".nora-live-icon").textContent=symbols[item.kind]||"✦";
@@ -1002,7 +1006,20 @@ window.NoraLiveNotices = (() => {
     el.querySelector(".nora-live-close").setAttribute("aria-label",NoraI18n.t("Закрыть"));
     el.hidden=false;
     try{el.showPopover?.()}catch{}
-    timer=setTimeout(dismiss,7000);
+    el.querySelector(".nora-live-open").textContent=NoraI18n.t(item.game?"Перейти в игру":"Открыть");
+    el.querySelector(".nora-live-read").textContent=NoraI18n.t("Прочитано");
+    if(item.kind==="news")timer=setTimeout(dismiss,7000);
+  }
+  let resolving=false;
+  async function resolveActive(open) {
+    const item=active;if(!item||resolving)return;
+    resolving=true;
+    try {
+      if(item.kind!=="news")await api("notices",{action:"read_item",id:item.id});
+      if(active!==item)return;
+      dismiss();if(open)openItem(item);
+      void poll();window.NoraCabinet?.refreshCurrent();
+    }catch(error){toast(error.message)}finally{resolving=false;}
   }
   function openItem(item) {
     const run=()=>{
@@ -1012,7 +1029,7 @@ window.NoraLiveNotices = (() => {
         goToTab(game,()=>{if(game==="durak")durakInboxRoom=item.room;if(game==="barricade")barricadeEntry={id:item.room};if(game==="poker")pokerCode=item.room;});
       } else if(item.kind==="news")goToTab("home",null,false,{after:()=>{void refresh().then(()=>document.querySelector("[data-home-news]")?.click());}});
       else {
-        const target={events:"events",shop:"shop",pet:"pet",widget_events:"events",widget_shop:"shop",widget_reputation:"lk",widget_rewards:"notices",widget_nora:"notices"}[item.kind]||"notices";
+        const target=item.target==="reputation"?"lk":(["notices","lk","shop","events","history"].includes(item.target)?item.target:({events:"events",shop:"shop",pet:"pet",games:"games",widget_events:"events",widget_shop:"shop",widget_reputation:"lk",widget_rewards:"notices",widget_nora:"notices"}[item.kind]||"notices"));
         goToTab(profileTabLocked(target)?"notices":target,null,true);
       }
     };
@@ -1031,8 +1048,12 @@ window.NoraLiveNotices = (() => {
     try{
       const result=await api("notices/live");
       if(document.hidden||data?.user?.user_id!==uid)return;
+      const items=result.items||[];
+      if(active&&active.kind!=="news"&&!items.some(i=>i.id===active.id))dismiss();
+      queue=[...items.filter(i=>i.id!==active?.id),...queue.filter(i=>i.kind==="news")];
       const pending=new Set(queue.map(i=>i.id));
-      for(const item of result.items||[])if(!seen.has(item.id)&&!pending.has(item.id)&&item.id!==active?.id&&queue.length<12){queue.push(item);pending.add(item.id);}
+      data.unread_notices=result.unread??items.length;
+      document.querySelector(".nav-profile-wrap")?.classList.toggle("has-unread",!!data.unread_notices);
       const latest=result.news;
       if(latest){
         const previous=news??data.home?.news?.[0]?.number??latest.id;
@@ -1045,8 +1066,8 @@ window.NoraLiveNotices = (() => {
       showNext();
     }catch{}finally{polling=false;}
   }
-  document.addEventListener("visibilitychange",()=>{if(document.hidden){if(active)dismiss();}else{void poll();showNext();}});
-  setInterval(poll,20000);
+  document.addEventListener("visibilitychange",()=>{if(document.hidden){if(active){if(active.kind!=="news")queue.unshift(active);dismiss();}}else{void poll();showNext();}});
+  setInterval(poll,10000);
   return {poll};
 })();
 

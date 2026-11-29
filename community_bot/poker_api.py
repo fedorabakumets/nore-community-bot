@@ -365,6 +365,16 @@ async def wallet_action(conn, engine, uid, kind, code, body, actor, *, is_admin=
             raise RuntimeError("Invalid training membership")
     elif set(after) != expected or sum(after.values()) != sum(before.values()) + amount:
         raise RuntimeError("Poker escrow does not conserve cookies")
+    # Reward only a newly completed hand, not polling or a repeated command.
+    hand = new.get("hand") or {}
+    previous_hand = (old or {}).get("hand") or {}
+    if (not practice and hand.get("street") == "complete"
+            and (previous_hand.get("id") != hand.get("id") or previous_hand.get("street") != "complete")):
+        from community_bot.social_likes import reset_game_likes
+
+        for player in new["players"]:
+            if player["id"] in old_seats and len(player.get("hole", [])) == 2:
+                await reset_game_likes(conn, old_seats[player["id"]])
     # Debit and durable room update commit in a single SQLite transaction.
     if entering and not practice:
         await Database._add_cookies(conn, uid, -amount, "poker_buyin", new_code, utcnow())

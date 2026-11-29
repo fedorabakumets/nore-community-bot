@@ -41,7 +41,7 @@ def test_cabinet_profile_is_short_and_has_fields() -> None:
     assert not any("Почему предупреждение" in text for text in labels)
 
 
-async def test_notify_default_off_and_digest(tmp_path, monkeypatch) -> None:
+async def test_notify_default_on_and_digest(tmp_path, monkeypatch) -> None:
     from pathlib import Path
 
     from community_bot.database import Database
@@ -58,6 +58,8 @@ async def test_notify_default_off_and_digest(tmp_path, monkeypatch) -> None:
 
     monkeypatch.setattr("community_bot.notify.send_service_notification", send)
     bot = object()
+    assert await db.notify_channel_on(1, "pet") is True
+    assert await db.notify_toggle_enabled(1, "pet") is False
     assert await db.notify_channel_on(1, "pet") is False
     assert await emit(bot, db, 1, "pet", "голод") is False
     assert sent_notices == []
@@ -70,7 +72,7 @@ async def test_notify_default_off_and_digest(tmp_path, monkeypatch) -> None:
 
     sent_notices.clear()
     assert await db.notify_toggle_digest(1, "games") is True
-    assert await db.notify_toggle_enabled(1, "games") is True
+    assert await db.notify_channel_on(1, "games") is True
     assert await emit(bot, db, 1, "games", "ваш ход") is True
     assert sent_notices == []
     pending = await db.notify_pending_digest()
@@ -80,9 +82,10 @@ async def test_notify_default_off_and_digest(tmp_path, monkeypatch) -> None:
     assert sent_notices == [(1, "Дайджест за день", "• ваш ход")]
     assert await db.notify_pending_digest() == []
 
-    await db.notify_toggle_enabled(2, "shop")
+    assert await db.list_channel_subscribers("shop") == [1, 2]
+    await db.notify_toggle_enabled(1, "shop")
     assert await db.list_channel_subscribers("shop") == [2]
-    assert await db.list_channel_subscribers("pet") == [1]
+    assert await db.list_channel_subscribers("pet") == [1, 2]
 
 
 async def test_vitrine_close_flag(tmp_path) -> None:
@@ -106,7 +109,7 @@ def test_notices_copy_lists_channels() -> None:
     text = notices_text({}, [], 0)
     for label, _hint in CHANNELS.values():
         assert label.split()[1] in text or label in text
-    assert "выкл" in text
+    assert "вкл" in text
     markup = notices_keyboard({})
     data = [button.callback_data for row in markup.inline_keyboard for button in row]
     assert "n:ch:pet" in data

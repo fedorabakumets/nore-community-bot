@@ -369,13 +369,12 @@ async def live_notices(request):
            LEFT JOIN durak_rooms r ON r.id=i.room
            LEFT JOIN bot_state p ON p.key='poker_notice:' || n.id
            WHERE n.user_id=? AND n.read=0
-             AND n.channel IN ('games','events','shop','pet')
-             AND julianday(n.created_at)>=julianday('now','-30 minutes')
-             AND (i.room IS NULL OR (r.status='waiting' AND r.deadline>strftime('%s','now')))
-           ORDER BY n.id DESC LIMIT 12""", (uid,),
+             AND NOT EXISTS (SELECT 1 FROM notify_prefs np WHERE np.user_id=n.user_id AND np.channel=n.channel AND np.enabled=0)
+
+           ORDER BY n.id ASC LIMIT 30""", (uid,),
     )
     items = []
-    for row in reversed(rows):
+    for row in rows:
         game = row["game"] or ("poker" if row["poker_room"] else None)
         room = row["room"] or row["poker_room"]
         items.append({
@@ -384,12 +383,12 @@ async def live_notices(request):
         })
     widgets = await db.fetchall(
         """SELECT id,category,title,preview,target,event_key FROM widget_notifications
-           WHERE recipient_id=? AND read_at IS NULL AND created_at>=strftime('%s','now')-1800
-             AND category IN ('widget_nora','widget_events','widget_rewards','widget_reputation','widget_shop')
+           WHERE recipient_id=? AND read_at IS NULL
+             AND NOT EXISTS (SELECT 1 FROM notify_prefs np WHERE np.user_id=recipient_id AND np.channel=category AND np.enabled=0)
              AND event_key NOT LIKE 'legacy-inbox:%'
-           ORDER BY created_at DESC LIMIT 8""", (uid,),
+           ORDER BY created_at ASC LIMIT 30""", (uid,),
     )
-    for row in reversed(widgets):
+    for row in widgets:
         items.append({
             "id": f"widget:{row['id']}", "kind": row["category"],
             "title": plain_shop_text(row["title"])[:90],
@@ -398,6 +397,7 @@ async def live_notices(request):
     update = latest_update()
     return web.json_response({
         "items": items,
+        "unread": await db.notify_unread_count(uid),
         "news": {"id": update.number, "title": update.title, "text": update.summary},
     }, headers={"Cache-Control": "no-store"})
 
@@ -410,7 +410,7 @@ async def notices(request):
 
     user, db = await actor(request), request.app["db"]
     rows = await db.fetchall(
-        "SELECT id,channel,text,created_at,read FROM notify_inbox WHERE user_id=? ORDER BY id DESC LIMIT 40",
+        "SELECT id,channel,text,created_at,read FROM notify_inbox WHERE user_id=? ORDER BY read ASC,id DESC LIMIT 40",
         (user["user_id"],),
     )
     from community_bot.mafia_api import read_status
@@ -430,12 +430,19 @@ async def notices(request):
         row["mafia_invite"] = invitations.get(room_id)
         sea_id = await db.get_bot_state(f"sea_notice:{row['id']}")
         row["sea_invite"] = sea_invitations.get(sea_id)
+        row["poker_invite"] = await db.get_bot_state(f"poker_notice:{row['id']}")
+    widget_rows = await db.fetchall(
+        "SELECT id,category,title,preview,details,event_at,target,read_at FROM widget_notifications "
+        "WHERE recipient_id=? AND event_key NOT LIKE 'legacy-inbox:%' "
+        "ORDER BY read_at IS NOT NULL,created_at DESC LIMIT 40", (user["user_id"],),
+    )
     prefs = await db.notify_prefs_map(user["user_id"])
     return web.json_response(
         {
             "items": [
                 dict(row, text=plain_shop_text(row["text"]), profile_invite=row["channel"] == REQUEST) for row in rows
             ],
+            "widgets": [dict(row, read=row["read_at"] is not None) for row in widget_rows],
             "mafia_invites": [item for key, item in invitations.items()
                               if not any(row.get("mafia_invite") == item for row in rows)],
             "sea_invites": [item for key, item in sea_invitations.items()
@@ -447,14 +454,14 @@ async def notices(request):
                     "id": key,
                     "title": plain_shop_text(value[0]),
                     "description": value[1],
-                    "enabled": bool(prefs.get(key, {}).get("enabled")),
+                    "enabled": bool(prefs.get(key, {}).get("enabled", 1)),
                     "digest": bool(prefs.get(key, {}).get("digest")),
                 }
                 for key, value in CHANNELS.items()
             ] + [
                 {
                     "id": key, "title": title, "description": "HTML-уведомления в личном чате с Норой",
-                    "enabled": bool(prefs.get(key, {}).get("enabled")), "digest": False, "widget": True,
+                    "enabled": bool(prefs.get(key, {}).get("enabled", 1)), "digest": False, "widget": True,
                 }
                 for key, title in CATEGORIES.items()
             ],
@@ -482,6 +489,29 @@ async def notices_update(request):
         if not await claim_gift(db, user["user_id"], day):
             return result(False, "Подарок уже получен или недоступен")
         return result(True, "Подарок получен: +500 🍪!")
+    if body.get("action") == "read_item":
+        from community_bot.widget_notifications import NOTICE_ID
+        from community_bot.widget_inbox import mark_notice_read
+        item = body.get("id")
+        uid = user["user_id"]
+        if not isinstance(item, str):
+            raise ValueError("Уведомление недоступно")
+        if item.startswith("inbox:") and item[6:].isdigit() and len(item[6:]) <= 18:
+            number = int(item[6:])
+            await db.execute("UPDATE notify_inbox SET read=1 WHERE user_id=? AND id=?", (uid, number))
+            linked = await db.fetchall("SELECT id FROM widget_notifications WHERE recipient_id=? AND event_key=?",
+                                       (uid, f"legacy-inbox:{number}"))
+            for row in linked:
+                await mark_notice_read(db, uid, row["id"], delay=30)
+                await db.execute("UPDATE widget_notifications SET read_at=COALESCE(read_at,strftime('%s','now')) "
+                                 "WHERE recipient_id=? AND id=?", (uid, row["id"]))
+        elif item.startswith("widget:") and NOTICE_ID.fullmatch(item[7:]):
+            await mark_notice_read(db, uid, item[7:], delay=30)
+            await db.execute("UPDATE widget_notifications SET read_at=COALESCE(read_at,strftime('%s','now')) "
+                             "WHERE recipient_id=? AND id=?", (uid, item[7:]))
+        else:
+            raise ValueError("Уведомление недоступно")
+        return result(True, "Прочитано")
     if body.get("action") == "read":
         through = body.get("through_id")
         if type(through) is not int or through < 0:

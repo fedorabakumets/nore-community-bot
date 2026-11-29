@@ -87,8 +87,17 @@ async def test_wallet_round_restart_and_cashout(wallet):
     await wallet[1].close()
     restored, status = await call(wallet, 1, "state", code)
     assert status == 200 and restored["snapshot"]["hand"]["id"] == view["hand"]["id"]
+    for uid in (1, 2):
+        await wallet[0].set_bot_state(f"likes_sent_day:{uid}", "used")
+        await wallet[0].set_bot_state(f"nora_ai_daily:{uid}", "keep")
     folded, status = await command(wallet, 1, restored["snapshot"], {"type": "poker", "action": {"type": "fold"}})
     assert status == 200 and folded["snapshot"]["hand"]["street"] == "complete"
+    for uid in (1, 2):
+        assert await wallet[0].get_bot_state(f"likes_sent_day:{uid}") is None
+        assert await wallet[0].get_bot_state(f"nora_ai_daily:{uid}") == "keep"
+    await wallet[0].set_bot_state("likes_sent_day:1", "new")
+    await call(wallet, 1, "state", code)
+    assert await wallet[0].get_bot_state("likes_sent_day:1") == "new"
     denied, status = await command(wallet, 1, folded["snapshot"], {"type": "rebuy"})
     assert status == 400
     stacks = {p["id"]: p["stack"] for p in folded["snapshot"]["players"]}

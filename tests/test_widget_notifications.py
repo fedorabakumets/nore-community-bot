@@ -44,7 +44,7 @@ class WidgetSession(BaseSession):
         if name in {"sendWidget", "sendMessage"}:
             number = sum(call.__api_method__ == name for call in self.calls)
             return Message(message_id=455 + number, chat=Chat(id=method.chat_id, type="private"),
-                           date=datetime.now(UTC), widget={"id": "fixture"})
+                           date=datetime.now(UTC), widget={"id": "fixture", "html": "<div>fixture</div>"})
         return True
 
 
@@ -81,6 +81,8 @@ def api_calls(session):
 
 async def test_opt_in_concurrent_delivery_and_caption(runtime):
     bot, db, session, _ = runtime
+    assert await db.notify_channel_on(7, "widget_reputation")
+    assert not await db.notify_toggle_enabled(7, "widget_reputation")
     assert await emit(bot, db) == "suppressed"
     assert not api_calls(session)
     request = Request(db, body={"channel": "widget_reputation", "enabled": True, "digest": False})
@@ -168,7 +170,7 @@ async def test_query_authorization_and_restart_with_failed_edit(runtime):
 @pytest.mark.parametrize("failure,status", [(TelegramNetworkError, "unconfirmed"), (TelegramForbiddenError, "blocked")])
 async def test_send_failure_does_not_duplicate_or_spam(runtime, failure, status):
     bot, db, session, clock = runtime
-    await db.notify_toggle_enabled(7, "widget_reputation")
+    assert await db.notify_channel_on(7, "widget_reputation")
     session.failures["sendWidget"] = failure
     assert await emit(bot, db) == status
     clock.now += notices.SEND_INTERVAL + 1
@@ -224,7 +226,7 @@ def test_widget_uses_text_nodes_and_stays_within_telegram_limits():
 
 async def test_read_and_close_only_affect_their_own_widget(runtime):
     bot, db, session, clock = runtime
-    await db.notify_toggle_enabled(7, "widget_reputation")
+    assert await db.notify_channel_on(7, "widget_reputation")
     assert await emit(bot, db) == "sent"
     assert await emit(bot, db, "rep:101") == "sent"
     first, second = [json.loads(call.chat_data) for call in api_calls(session)]
@@ -279,7 +281,7 @@ async def test_widget_rejection_sends_separate_text_and_can_be_read(runtime):
 
 async def test_closing_old_inbox_keeps_new_notice(runtime):
     bot, db, session, _ = runtime
-    await db.notify_toggle_enabled(7, "widget_reputation")
+    assert await db.notify_channel_on(7, "widget_reputation")
     assert await emit(bot, db) == "sent"
     old = json.loads(api_calls(session)[0].chat_data)
     await db.execute("UPDATE widget_notifications SET delivery='inbox_open' WHERE message_id=456")
@@ -312,7 +314,7 @@ async def test_profile_completion_removes_only_its_invite(runtime, monkeypatch, 
     assert "Прочитать и закрыть" in sent.html
     assert json.loads(sent.chat_data)["p"]["id"] == row["id"]
     if with_other_notice:
-        await db.notify_toggle_enabled(7, "widget_reputation")
+        assert await db.notify_channel_on(7, "widget_reputation")
         assert await emit(bot, db) == "sent"
 
     await db.update_profile(7, "birth_date", "2000-01-01")

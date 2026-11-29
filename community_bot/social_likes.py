@@ -34,6 +34,12 @@ async def liked_today(db, actor_id: int, target_id: int) -> bool:
     return target_id in _recipients(await db.get_bot_state(f"{DAY_PREFIX}{actor_id}"), _today())
 
 
+async def reset_game_likes(conn, user_id: int) -> None:
+    """Restore only outgoing profile/story likes in the caller's transaction."""
+    await conn.execute("DELETE FROM bot_state WHERE key IN (?,?)",
+                       (f"{DAY_PREFIX}{user_id}", f"story_like:dedzytwo:{user_id}"))
+
+
 async def give(
     db, actor_id: int, target_id: int, *,
     reaction_message: tuple[int, int] | None = None,

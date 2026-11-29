@@ -257,11 +257,13 @@ async def _finish(conn, r, now, *, cancel=None):
                            (amount, r["id"], m["uid"]))
     if not cancel and result["reason"] in ("played", "draw", "goal"):
         from community_bot.pet_progress import record
+        from community_bot.social_likes import reset_game_likes
 
         # Only completed games count; forfeiting players receive no quest credit.
         for m in members:
             if m["seat"] not in result["forfeit"]:
                 await record(conn, m["uid"], r.get("kind", "durak"), now=datetime.fromtimestamp(now, UTC))
+                await reset_game_likes(conn, m["uid"])
     await conn.execute("DELETE FROM durak_invites WHERE room=?", (r["id"],))
     r.update(status="cancelled" if cancel else "finished", result=result, deadline=0)
 

@@ -9,7 +9,7 @@ from uuid import uuid4
 from aiohttp import web
 
 from community_bot.database import utcnow
-from community_bot.social_likes import COUNT_PREFIX
+from community_bot.social_likes import COUNT_PREFIX, reset_game_likes
 
 WEB = Path(__file__).with_name('web')
 ITEMS = json.loads((WEB / 'nora-burrow-items.json').read_text(encoding='utf-8'))
@@ -68,6 +68,7 @@ class Visits:
         self.sets = {}
         self.bursts = {}
         self.activity = {}
+        self.like_reset_visits = set()
 
     async def touch(self, database, uid, now, *, leaving=False):
         last = self.activity.get(uid)
@@ -76,16 +77,22 @@ class Visits:
         if last == now:
             return
         self.activity[uid] = now
+        reset = not leaving and last is not None and uid not in self.like_reset_visits
         try:
             async with database.connect() as db:
                 await mark_seen(db, uid)
+                if reset:
+                    await reset_game_likes(db, uid)
                 await db.commit()
+            if reset:
+                self.like_reset_visits.add(uid)
         except BaseException:
             if self.activity.get(uid) == now:
                 self.activity.pop(uid, None)
             raise
         if leaving:
             self.activity.pop(uid, None)
+            self.like_reset_visits.discard(uid)
 
     def prune(self):
         now = time.monotonic()
