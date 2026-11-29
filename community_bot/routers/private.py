@@ -120,6 +120,16 @@ router = Router(name="private")
 router.message.filter(F.chat.type == "private")
 router.callback_query.filter(F.message.chat.type == "private")
 
+ACQUISITION_SOURCES = frozenset({
+    "alltelegram", "app_t", "botlistchat", "directorytg", "dtf", "findmini",
+    "gamedev_ru", "gamedevvplus", "grambots", "indie_dev", "indiegamesgg",
+    "launchator", "launchbusiness", "minitelegram", "nidium", "openlaunch",
+    "peerpush", "perelesok", "producthunt", "productradar", "productradar_chat",
+    "reddit_indiegames", "sideproject", "startupbase", "startupfellows", "storebot", "tcatalog",
+    "telegram2", "telepot", "teleseeker", "teletop", "tgapp", "tgappmarket", "tgbot",
+    "tgcatalog", "tghot", "tlgme", "vc",
+})
+
 EMERGENCY_STOP_COMMAND = "nore_stop_9x4q"
 EMERGENCY_STOP_KEYBOARD = InlineKeyboardMarkup(
     inline_keyboard=[
@@ -247,6 +257,7 @@ async def emergency_stop_confirm(
 async def start(message: Message, state: FSMContext, db: Database, settings: Settings) -> None:
     if not message.from_user:
         return
+    payload = (message.text or "").partition(" ")[2].strip()
     if message.chat.type == "private":
         from community_bot.private_rich import reopen_private_panel
 
@@ -263,16 +274,19 @@ async def start(message: Message, state: FSMContext, db: Database, settings: Set
             await offer_special_on_contact(db, message.from_user, SPECIAL_DAY)
         day = await pending_gift(db, message.from_user.id)
         is_recipient = (message.from_user.username or "").casefold() == SPECIAL_USERNAME.casefold()
-        birthday_link = (message.text or "").partition(" ")[2].strip() == "birthday"
+        birthday_link = payload == "birthday"
         if day and (is_recipient or birthday_link):
             await message.answer("🎁 <b>Подарок НОРЫ</b> · 500 🍪", parse_mode="HTML", reply_markup=gift_keyboard(day))
             return
     await register_telegram_user(db, message.from_user)
     await state.clear()
-    if message.chat.type == "private" and (message.text or "").partition(" ")[2].strip() == "idea":
+    if message.chat.type == "private" and payload == "idea":
         await open_ticket(message, state, db, settings, message.bot)
         return
     await _send_welcome(message, db, settings)
+    prefix, _, source = payload.partition("_")
+    if prefix == "src" and source in ACQUISITION_SOURCES and not message.from_user.is_bot:
+        logger.info("nora_acquisition_start source=%s", source)
 
 
 @router.message(command_or_alias("pogoda"), F.chat.type == "private")
