@@ -44,7 +44,7 @@ class WidgetSession(BaseSession):
         if name in {"sendWidget", "sendMessage"}:
             number = sum(call.__api_method__ == name for call in self.calls)
             return Message(message_id=455 + number, chat=Chat(id=method.chat_id, type="private"),
-                           date=datetime.now(UTC), widget={"id": "fixture"})
+                           date=datetime.now(UTC), widget={"id": "fixture", "html": "<div>fixture</div>"})
         return True
 
 
