@@ -613,6 +613,7 @@ function goToTab(next, prepare, refreshAfter = false, {swiped = false, after} = 
     NoraShop.tabChanged(tab, from);
     render(swiped);
     window.scrollTo(0, 0);
+    if (next === 'notices') window.NoraCabinet?.refreshCurrent();
     after?.();
     if (refreshAfter && tab !== 'admin') refresh();
   });

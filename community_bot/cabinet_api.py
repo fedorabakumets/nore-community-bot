@@ -410,8 +410,10 @@ async def notices(request):
 
     user, db = await actor(request), request.app["db"]
     rows = await db.fetchall(
-        "SELECT id,channel,text,created_at,read FROM notify_inbox WHERE user_id=? ORDER BY read ASC,id DESC LIMIT 40",
-        (user["user_id"],),
+        """SELECT id,channel,text,created_at,read FROM notify_inbox WHERE user_id=?
+           ORDER BY id=COALESCE((SELECT MAX(id) FROM notify_inbox WHERE user_id=? AND channel='winter_gift'),0) DESC,
+                    read ASC,id DESC LIMIT 40""",
+        (user["user_id"], user["user_id"]),
     )
     from community_bot.mafia_api import read_status
     from community_bot.sea_api import read_status as read_sea_status

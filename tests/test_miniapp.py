@@ -64,6 +64,28 @@ async def db(tmp_path):
     return db
 
 
+async def test_read_winter_gift_remains_in_notice_list_with_unread_backlog(db):
+    from community_bot.cabinet_api import notices, notices_update
+    from community_bot.winter_gift import record_action
+
+    for action in ('star', 'snow', 'gift'):
+        await record_action(db, 7, 2026, action)
+    gift = await db.fetchone("SELECT id FROM notify_inbox WHERE user_id=7 AND channel='winter_gift'")
+    await notices_update(Request(db, body={'action': 'read_item', 'id': f"inbox:{gift['id']}"}))
+    for _ in range(41):
+        await db.execute(
+            "INSERT INTO notify_inbox(user_id,channel,text,created_at) "
+            "VALUES(7,'games','Старое приглашение','2026-11-30')"
+        )
+
+    items = json.loads((await notices(Request(db))).body)['items']
+    assert len(items) == 40
+    assert items[0]['id'] == gift['id'] and items[0]['read']
+    assert items[0]['text'].startswith('С наступающим Новым годом!')
+    assert (await db.get_user(7))['cookies'] == 150
+    assert not json.loads((await notices(Request(db, uid=8))).body)['items']
+
+
 async def test_shop_prepare_never_debits_and_confirmation_is_actor_bound_and_once(db):
     response = await prepare(Request(db, body={'sku': 'rep_shield', 'price': 1, 'user_id': 8}))
     intent = json.loads(response.body)
