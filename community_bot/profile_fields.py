@@ -51,11 +51,19 @@ def age_on(birth_date: str, today: date) -> int:
 def profile_age(user, today: date | None = None) -> int | None:
     value = user.get('birth_date')
     if not value:
-        return None
+        age = user.get('age')
+        return age if type(age) is int and 14 <= age <= 120 else None
     try:
         return age_on(value, today or datetime.now(ZoneInfo('Europe/Moscow')).date())
     except (ValueError, TypeError):
         return None
+
+
+def app_profile_ready(user) -> bool:
+    """The Mini App requires only name, age and city, not chat approval."""
+    return bool(str(user.get('profile_name') or '').strip()
+                and str(user.get('city') or '').strip()
+                and 14 <= (profile_age(user) or 0) <= 120)
 
 
 def validate_birth_date(value):

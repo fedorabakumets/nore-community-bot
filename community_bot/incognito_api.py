@@ -375,15 +375,15 @@ async def endpoint(request):
         if request.content_length is None or request.content_length > 16000:
             raise ValueError('Слишком большой запрос')
         data = await request.json()
-        from community_bot.access import private_allowed
-        from community_bot.profile_fill import profile_is_complete
+        from community_bot.access import registered_app_allowed
+        from community_bot.profile_fields import profile_age
 
         db, settings = request.app['db'], request.app['settings']
 
         async def allowed(uid):
             user = await db.get_user(uid)
-            return bool(user and user.get('city') and profile_is_complete(user)
-                        and await private_allowed(db, settings, uid))
+            return bool(user and (profile_age(user) or 0) >= 18
+                        and await registered_app_allowed(db, settings, uid))
 
         result = await operate(db, request['actor']['id'], action, data, allowed=allowed)
     except PermissionError as exc:

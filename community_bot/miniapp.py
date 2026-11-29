@@ -74,35 +74,16 @@ async def protection(request, handler):
                     return web.json_response({'error': 'Раздел откроется после одобрения анкеты'},
                                              status=403, headers={'Cache-Control': 'no-store'})
                 request['application_ban'] = ban
-            elif path not in {'/api/me', '/api/city', '/api/cities', '/api/application', '/api/application/photo'}:
+            elif path not in {'/api/me', '/api/cities', '/api/register',
+                              '/api/application', '/api/application/photo'}:
+                from community_bot.profile_fields import app_profile_ready
+
                 registered = await db.get_user(uid)
-                if not registered or not str(registered.get('city') or '').strip():
+                if not app_profile_ready(registered or {}):
                     return web.json_response(
-                        {'error': 'Сначала укажи город в профиле Норы'},
+                        {'error': 'Сначала зарегистрируйся в Норе'},
                         status=403, headers={'Cache-Control': 'no-store'},
                     )
-            profile_optional = path in {
-                '/api/me', '/api/city', '/api/cities', '/api/application', '/api/application/photo',
-                '/api/profile', '/api/profile/avatar',
-                '/api/profile/privacy', '/api/profile/theme', '/api/profile/track', '/api/profile/track/save',
-                '/api/music-library', '/api/notices', '/api/admin',
-                '/api/story/dedzytwo/like',
-                '/api/story/dedzytwo/status',
-                '/api/community/chat', '/api/app-tour',
-            } or path.startswith((
-                '/api/music-library/', '/api/notices/', '/api/admin/', '/api/games/exit/', '/api/community/chat/',
-            ))
-            if not profile_optional:
-                from community_bot.events_api import allowed
-                from community_bot.profile_fill import profile_is_complete
-
-                user = await db.get_user(uid)
-                event_editor = path.startswith('/api/events/') and path != '/api/events/join'
-                if not profile_is_complete(user or {}) and not (
-                    event_editor and await allowed(db, settings, uid)
-                ):
-                    return web.json_response({'error': 'Заполни профиль на 100%, чтобы открыть этот раздел'},
-                                             status=403, headers={'Cache-Control': 'no-store'})
         from community_bot.group_message_close import group_message_actors
 
         with group_message_actors(request.get('actor', {}).get('id', 0)):
@@ -245,8 +226,13 @@ async def overview(request):
     from community_bot.shop_api import shop_data
 
     user = await actor(request)
-    if not str(user.get('city') or '').strip():
-        return web.json_response({'city_required': True})
+    from community_bot.profile_fields import app_profile_ready, profile_age
+
+    if not app_profile_ready(user):
+        return web.json_response({'registration_required': {
+            'name': user.get('profile_name') or user.get('telegram_name') or '',
+            'age': profile_age(user), 'city': user.get('city') or '',
+        }})
     pet = await pet_data(db, user, development=True)
     user = await db.get_user(user['user_id'])
     shop = await shop_data(db, user, settings)
@@ -260,7 +246,7 @@ async def overview(request):
                            reason='' if events else 'Сейчас нет опубликованного мероприятия')
     from community_bot.domain import reputation_tier
     from community_bot.helpers import effective_role, has_permission, role_title
-    from community_bot.profile_fields import profile_age, profile_revision
+    from community_bot.profile_fields import profile_revision
     from community_bot.profile_fill import profile_block_states, profile_fill_percent, reputation_cap
 
     tier = reputation_tier(int(user['reputation']), settings.restricted_reputation_threshold)
@@ -347,6 +333,44 @@ async def city_suggestions(request):
     except ValueError as error:
         return web.json_response({'error': str(error)}, status=400)
     return web.json_response({'items': cities}, headers={'Cache-Control': 'no-store'})
+
+
+async def register_app(request):
+    """Self-registration never creates, approves or changes a chat application."""
+    from community_bot.application_form import validate_application_age
+    from community_bot.city_lookup import city_label_matches, resolve_city_id
+    from community_bot.database import utcnow
+    from community_bot.profile_fields import app_profile_ready, profile_revision
+
+    db = request.app['db']
+    user = await actor(request)
+    if app_profile_ready(user):
+        return web.json_response({'ok': True, 'revision': profile_revision(user)})
+    body = await request.json()
+    if not isinstance(body, dict) or set(body) - {'name', 'age', 'city', 'city_id'}:
+        raise ValueError('Проверь поля регистрации')
+    name = body.get('name')
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 50:
+        return web.json_response({'error': 'Укажи имя (до 50 символов)'}, status=400)
+    try:
+        age = validate_application_age(body.get('age'))
+        if isinstance(body.get('city_id'), str):
+            city = await resolve_city_id(body['city_id'])
+            if not city_label_matches(body.get('city', ''), city):
+                raise ValueError('Выбери город заново')
+        elif user.get('city') and body.get('city') == user['city']:
+            city = user['city']
+        else:
+            raise ValueError('Выбери город из списка')
+    except ValueError as error:
+        return web.json_response({'error': str(error)}, status=400)
+    # Preserve existing identity, balance, roles, moderation and application state.
+    await db.execute(
+        'UPDATE users SET profile_name=?, age=?, city=?, updated_at=? WHERE user_id=?',
+        (name.strip(), age, city, utcnow(), user['user_id']),
+    )
+    updated = await db.get_user(user['user_id'])
+    return web.json_response({'ok': True, 'revision': profile_revision(updated)})
 
 
 async def set_city(request):
@@ -670,6 +694,7 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
     app.router.add_get('/api/dice/access', dice_access)
     app.router.add_get('/api/cities', city_suggestions)
     app.router.add_post('/api/city', set_city)
+    app.router.add_post('/api/register', register_app)
     app.router.add_post('/api/application', submit_application)
     app.router.add_post('/api/application/photo', upload_application_photo)
     app.router.add_post('/api/profile', save_profile)

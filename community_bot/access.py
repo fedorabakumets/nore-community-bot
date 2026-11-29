@@ -34,6 +34,16 @@ async def miniapp_allowed(db, settings, uid):
     ))
 
 
+async def registered_app_allowed(db, settings, uid):
+    from community_bot.profile_fields import app_profile_ready
+
+    if not await miniapp_allowed(db, settings, uid):
+        return False
+    if db.ban_is_active(await db.ban_reset_state(uid)):
+        return False
+    return app_profile_ready(await db.get_user(uid) or {})
+
+
 async def needs_reapplication(db, uid):
     return bool(await db.ban_reset_state(uid)) and not await db.has_approved_application(uid)
 

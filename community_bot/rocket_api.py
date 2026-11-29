@@ -16,8 +16,7 @@ from typing import Any
 from aiohttp import web
 
 from community_bot.database import Database
-from community_bot.profile_fields import profile_age
-from community_bot.profile_fill import profile_is_complete
+from community_bot.profile_fields import app_profile_ready, profile_age
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS mini_rocket_quotes (
@@ -129,8 +128,8 @@ async def stake_restriction(connection, user: dict | None, *,
     flag = await _one(connection, "SELECT enabled FROM feature_flags WHERE key='games'")
     if not flag or not flag["enabled"]:
         return "Игры временно выключены администрацией"
-    if not profile_is_complete(user):
-        return "Заполни профиль на 100% в ЛК, чтобы открыть игру со ставками"
+    if not app_profile_ready(user):
+        return "Сначала зарегистрируйся в Норе"
     if (profile_age(user) or 0) < 18:
         return age_message
     if int(user.get("cookie_debt") or 0) > 0:

@@ -35,8 +35,7 @@ document.addEventListener('click',event=>{
   if(link&&tg?.openTelegramLink){event.preventDefault();tg.openTelegramLink(link.href);}
 });
 function profileTabLocked(target) {
-  return data.profile.fill_percent < 100 && !['home','commands','lk','notices','admin','reputation','staffchat'].includes(target)
-    && !(target==='events'&&data.events_admin);
+  return !data?.user;
 }
 const number=n=>new Intl.NumberFormat(NoraI18n.locale).format(Number(n||0));
 const profileLikeText=likes=>`${likes>=50?'💜':'❤️'} ${number(likes)}`;
@@ -133,7 +132,7 @@ window.addEventListener('pagehide', () => {
 });
 let applicationScreen = null;
 
-function showCitySetup() {
+function showCitySetup(registration = {}) {
   document.body.classList.remove('nora-desktop', 'nora-desktop-context');
   applicationScreen = null;
   barricadeView?.unmount();
@@ -149,19 +148,22 @@ function showCitySetup() {
   window.scrollTo(0, 0);
   app.innerHTML = `<section class="application-panel card"><div class="application-language">${NoraI18n.button()}</div>
     <span class="eyebrow">${NoraI18n.html("Нора · твой профиль")}</span>
-    <h1>${NoraI18n.html("Из какого ты города?")}</h1>
-    <p class="sub">${NoraI18n.html("Укажи город, чтобы открыть Нору и пользоваться командами в чате.")}</p>
+    <h1>${NoraI18n.html("Добро пожаловать в Нору")}</h1>
+    <p class="sub">Создай профиль и сразу пользуйся приложением. Общий чат остаётся доступным по заявке.</p>
     <form id="city-setup-form">
+      <label>Имя<input name="name" autocomplete="given-name" maxlength="50" required value="${esc(registration.name || '')}"></label>
+      <label>Возраст<input name="age" type="number" inputmode="numeric" min="14" max="120" step="1" required value="${esc(registration.age ?? '')}"></label>
       <label>${NoraI18n.html("Город")}
         <input name="city" autocomplete="address-level2" minlength="2" maxlength="100"
-          placeholder="${NoraI18n.html("Например, Санкт-Петербург")}" required autofocus>
+          placeholder="${NoraI18n.html("Например, Санкт-Петербург")}" value="${esc(registration.city || '')}" required>
       </label>
+      <label>Фото (необязательно)<input name="photo" type="file" accept="${AVATAR_ACCEPT}"></label>
       <p class="application-error" id="city-setup-error" role="alert"></p>
       <button type="submit" class="primary">${NoraI18n.html("Продолжить")}</button>
     </form>
   </section>`;
   const form = $('#city-setup-form');
-  window.NoraCity.mount(form);
+  window.NoraCity.mount(form, registration.city || '');
   form.onsubmit = async event => {
     event.preventDefault();
     if (busy) return;
@@ -171,8 +173,17 @@ function showCitySetup() {
     button.textContent = NoraI18n.t("Сохраняем…");
     error.textContent = '';
     try {
-      await api('city', {city_id: window.NoraCity.choice(form)});
-      await openApp(await api('me'));
+      const {name, age, city, photo} = Object.fromEntries(new FormData(form));
+      const city_id = window.NoraCity.choice(form, registration.city || '');
+      const result = await api('register', {name, age, city, ...(city_id ? {city_id} : {})});
+      let photoError = '';
+      if (photo?.size) {
+        try { await uploadPhoto(photo, 'profile/avatar', {'X-Profile-Revision': result.revision}); }
+        catch (err) { photoError = err.message; }
+      }
+      await openApp(await api('me'), true);
+      if (photoError) toast(photoError + ' · Фото можно добавить в профиле.');
+
     } catch (err) {
       error.textContent = err.message;
     } finally {
@@ -429,7 +440,7 @@ const screenHTML = content => `${demo?("<div class=\"demo\">" + NoraI18n.html("�
 let cancelPageSwipe, pageTouchInProgress;
 
 let renderedProfile = null;
-function render(swiped = false){if(!data)return;applyProfileTheme(data.profile);if(data.onboarding){showApplication(data.onboarding);return}if (tab === 'dice' && data.beta_games_available !== true) tab='games';if(profileTabLocked(tab))tab='lk';window.NoraCabinet?.syncHistory();if(data.profile.fill_percent===100){window.NoraShop?.preloadSeasonal();window.NoraPeople?.start()}const u=data.user,name=u.profile_name||u.telegram_name||NoraI18n.t("Друг");let content=Object.hasOwn(mainTabScreens,tab)?mainTabScreens[tab]()||'':'';
+function render(swiped = false){if(!data)return;applyProfileTheme(data.profile);if(data.onboarding){showApplication(data.onboarding);return}if (tab === 'dice' && data.beta_games_available !== true) tab='games';if(profileTabLocked(tab))tab='lk';window.NoraCabinet?.syncHistory();window.NoraShop?.preloadSeasonal();window.NoraPeople?.start();const u=data.user,name=u.profile_name||u.telegram_name||NoraI18n.t("Друг");let content=Object.hasOwn(mainTabScreens,tab)?mainTabScreens[tab]()||'':'';
 if(tab==='commands')content=NoraCommands.screen();
 if(tab==='staffchat')content=window.NoraStaffChat?.screen()||("<section class=\"nora-staff-chat\"><h1>" + NoraI18n.html("Чат Норы") + "</h1><p class=\"sub\">" + NoraI18n.html("Экран чата не загрузился. Закрой и заново открой Нору.") + "</p><button type=\"button\" data-tab=\"community\" class=\"secondary\">" + NoraI18n.html("Назад") + "</button></section>");
 if(tab==='admin')content=window.NoraAdmin?.render()||("<p>" + NoraI18n.html("Открываем админ-панель…") + "</p>");
@@ -610,9 +621,6 @@ document.addEventListener('click', e => {
   }, true);
   if (b.dataset.filter) {filter=b.dataset.filter;render()}
   if (b.dataset.product) product(b.dataset.product);
-  if (b.dataset.event && data.profile.fill_percent<100) {
-    toast(NoraI18n.t("Заполни профиль на 100% в ЛК"));return;
-  }
   if (b.hasAttribute('data-reputation')) showReputation();
   if (b.dataset.event) bookEvent(b);
   if (b.hasAttribute('data-profile')) goToTab('lk');
@@ -725,14 +733,14 @@ const memberScreensReady = new Promise(resolve => {
   document.addEventListener('DOMContentLoaded', resolve, {once: true});
 });
 
-async function openApp(result) {
+async function openApp(result, justRegistered = false) {
   if (result.onboarding) {
     showApplication(result.onboarding);
     window.NoraIntro?.finish(true);
     return;
   }
-  if (result.city_required) {
-    showCitySetup();
+  if (result.registration_required || result.city_required) {
+    showCitySetup(result.registration_required || {});
     window.NoraIntro?.finish(true);
     return;
   }
@@ -740,8 +748,8 @@ async function openApp(result) {
   applicationScreen = null;
   data = result;
   tab = 'home';
-  const linked = NoraI18n.switched ? null : botReplyRoute();
-  let view = NoraI18n.switched ? 'home' : linked?.view || window.NoraShop?.route()?.view || 'home';
+  const linked = NoraI18n.switched || justRegistered ? null : botReplyRoute();
+  let view = NoraI18n.switched || justRegistered ? 'home' : linked?.view || window.NoraShop?.route()?.view || 'home';
   const blockedLink = linked && profileTabLocked(view);
   const topupClosed = linked?.category === '__cookies' && !data.cookie_shop?.enabled;
   let inviteError;
@@ -767,7 +775,7 @@ async function openApp(result) {
   else if (blockedLink) tab = 'lk';
   else if (view === 'admin' && data.admin_available) tab = 'admin';
   else if (['commands','pet','lk','wallet','history','notices','interactive','games','mafia','rocket','sea','durak','barricade','dot','poker','dice','friends','community','events'].includes(view)) tab = view;
-  else if (view === 'shop' && data.profile.fill_percent === 100) {
+  else if (view === 'shop') {
     tab = 'shop';
     window.NoraShop?.resume(linked ? (topupClosed ? null : linked.category ?? null) : undefined);
   }
@@ -787,6 +795,7 @@ async function openApp(result) {
     window.NoraIntro?.finish(true);
     return;
   }
+  if (justRegistered) { void window.NoraAppTour?.start(); return; }
   if (telegramStartParam() === 'nora_home_screen') {
     window.NoraIntro?.finish(true);
     window.NoraHomeScreen?.open();
