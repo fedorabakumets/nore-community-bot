@@ -5746,23 +5746,46 @@ body:has(#app[data-screen="poker"]) :is(#nav,#nora-mini-player,#scroll-jump){dis
 .notice-settings{margin:20px 0;padding:12px;border:1px solid var(--line);border-radius:16px}.notice-settings summary{cursor:pointer;font-weight:700;padding:8px}.notice-settings .notice-channels{display:grid;gap:8px;margin-top:10px}.notice-settings .notice-channel{padding:12px}.notice-settings .notice-channel label{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0}.notice-settings input[role="switch"]{appearance:none;-webkit-appearance:none;flex:0 0 42px;width:42px;height:24px;border:0;border-radius:20px;background:var(--line);position:relative;cursor:pointer;transition:background .2s}.notice-settings input[role="switch"]:checked{background:var(--red)}.notice-settings input[role="switch"]:before{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .2s}.notice-settings input[role="switch"]:checked:before{transform:translateX(18px)}.notice-actions{display:flex;gap:8px;margin-top:10px}.notice-actions button{flex:1;min-width:0;margin:0;padding:9px 5px;font:600 12px system-ui,sans-serif}
 
 
-/* Telegram-inspired scroll morph. The layout box never shrinks: doing so would
-   change scroll height mid-gesture and make the WebView jump or oscillate. */
+/* Mobile profile: compact avatar on entry, full cover on intentional reveal. */
+@property --nora-cover-fade {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
 @media (max-width:767px) {
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-photo-wrap:has(img),
+  body:not(.nora-desktop) #sheet #person-profile .profile-heading:has(.person-photo img) {
+    padding-top:calc(max(var(--device-top,0px),40px) + 10px);
+    transition:padding-top .46s cubic-bezier(.22,.75,.25,1);
+  }
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"][data-nora-portrait="expanded"] .lk-photo-wrap:has(img),
+  body:not(.nora-desktop) #sheet[data-nora-portrait="expanded"] #person-profile .profile-heading:has(.person-photo img) {
+    padding-top:0;
+  }
   body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-photo-wrap .profile-photo:has(img),
   body:not(.nora-desktop) #sheet #person-profile .person-photo:has(img) {
-    transform-origin: center top;
-    transform: translate3d(0,var(--nora-portrait-lift,0px),0) scale(var(--nora-portrait-scale,1));
-    border-radius: var(--nora-portrait-radius,0%);
-    overflow: hidden;
+    width:clamp(108px,27vw,128px);height:auto;aspect-ratio:1;
+    border-radius:50%;transform:none;--nora-cover-fade:1;
+    transition:width .46s cubic-bezier(.22,.75,.25,1),border-radius .46s cubic-bezier(.22,.75,.25,1),--nora-cover-fade .46s ease;
+  }
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"][data-nora-portrait="expanded"] .lk-photo-wrap .profile-photo:has(img),
+  body:not(.nora-desktop) #sheet[data-nora-portrait="expanded"] #person-profile .person-photo:has(img) {
+    width:100%;border-radius:0;--nora-cover-fade:0;
   }
   body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-photo-wrap .profile-photo img,
   body:not(.nora-desktop) #sheet #person-profile .person-photo img {
-    -webkit-mask-image: linear-gradient(to bottom,#000 0%,#000 48%,rgb(0 0 0 / calc(.87 + .13 * var(--nora-portrait-progress,0))) 64%,rgb(0 0 0 / calc(.56 + .44 * var(--nora-portrait-progress,0))) 78%,rgb(0 0 0 / calc(.18 + .82 * var(--nora-portrait-progress,0))) 90%,rgb(0 0 0 / var(--nora-portrait-progress,0)) 100%);
-    mask-image: linear-gradient(to bottom,#000 0%,#000 48%,rgb(0 0 0 / calc(.87 + .13 * var(--nora-portrait-progress,0))) 64%,rgb(0 0 0 / calc(.56 + .44 * var(--nora-portrait-progress,0))) 78%,rgb(0 0 0 / calc(.18 + .82 * var(--nora-portrait-progress,0))) 90%,rgb(0 0 0 / var(--nora-portrait-progress,0)) 100%);
+    -webkit-mask-image:linear-gradient(to bottom,#000 0%,#000 48%,rgb(0 0 0 / calc(.87 + .13 * var(--nora-cover-fade))) 64%,rgb(0 0 0 / calc(.56 + .44 * var(--nora-cover-fade))) 78%,rgb(0 0 0 / calc(.18 + .82 * var(--nora-cover-fade))) 90%,rgb(0 0 0 / var(--nora-cover-fade)) 100%);
+    mask-image:linear-gradient(to bottom,#000 0%,#000 48%,rgb(0 0 0 / calc(.87 + .13 * var(--nora-cover-fade))) 64%,rgb(0 0 0 / calc(.56 + .44 * var(--nora-cover-fade))) 78%,rgb(0 0 0 / calc(.18 + .82 * var(--nora-cover-fade))) 90%,rgb(0 0 0 / var(--nora-cover-fade)) 100%);
   }
   body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-photo-wrap:has(img) + .lk-identity-copy,
-  body:not(.nora-desktop) #sheet #person-profile .person-photo:has(img) + div {margin-top:-42px;z-index:1;}
+  body:not(.nora-desktop) #sheet #person-profile .person-photo:has(img) + div {
+    margin-top:0;z-index:1;transition:margin-top .46s cubic-bezier(.22,.75,.25,1);
+  }
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"][data-nora-portrait="expanded"] .lk-photo-wrap:has(img) + .lk-identity-copy,
+  body:not(.nora-desktop) #sheet[data-nora-portrait="expanded"] #person-profile .person-photo:has(img) + div {margin-top:-42px;}
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-photo-wrap:has(img) #change-avatar {top:auto;bottom:0;right:calc(50% - 78px);width:34px;height:34px;transition:right .46s ease,bottom .46s ease;}
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"][data-nora-portrait="expanded"] .lk-photo-wrap:has(img) #change-avatar {top:calc(max(var(--safe-top,0px),var(--device-top,0px) + 48px) + 8px);right:12px;bottom:auto;width:46px;height:46px;}
+  body:not(.nora-desktop) #sheet:has(#person-profile) {overflow-anchor:none;}
   body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-screen > .lk-identity {gap:13px;padding-bottom:6px;}
   body:not(.nora-desktop) #sheet #person-profile {gap:15px;padding-inline:15px;}
   body:not(.nora-desktop) #sheet #person-profile .profile-heading {margin-inline:-15px;gap:9px;}
@@ -5787,4 +5810,9 @@ body:has(#app[data-screen="poker"]) :is(#nav,#nora-mini-player,#scroll-jump){dis
   body:not(.nora-desktop) #sheet #person-profile .tg-profile-field {padding-block:13px;font-size:16px;}
   body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .tg-profile-field > span,
   body:not(.nora-desktop) #sheet #person-profile .tg-profile-field > span {font-size:13px;margin-bottom:4px;}
+}
+
+@media (max-width:767px) and (prefers-reduced-motion:reduce) {
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] :is(.lk-photo-wrap,.profile-photo,.lk-identity-copy,#change-avatar),
+  body:not(.nora-desktop) #sheet #person-profile :is(.profile-heading,.person-photo,.profile-heading > div) {transition:none!important;}
 }

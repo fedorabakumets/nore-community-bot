@@ -1092,6 +1092,7 @@ document.addEventListener('click', event => {
   if (!event.isTrusted) return;
   const button = event.target.closest?.('button');
   if (!button || button.matches(':disabled, [aria-disabled="true"]') || button.closest('.nora-game-screen')) return;
+  if (button.matches('#profile-photo,[data-view-avatar]') && window.NoraPortrait?.isCompact(button)) return;
   if (button.hasAttribute('data-wave-like')) {
     if (tg?.HapticFeedback?.impactOccurred && tg.isVersionAtLeast?.('6.1') !== false) {
       tg.HapticFeedback.impactOccurred('soft');
@@ -1633,76 +1634,136 @@ window.NoraAppTour = (() => {
 })();
 
 
-/* Scroll-driven portrait morph: the photo contracts towards the top safe
-   area, then follows the profile out of view. No changes to layout height. */
-(() => {
+/* Compact by default; a deliberate tap or pull at the top opens the cover.
+   Only a mobile profile owns this gesture; all other screens keep native scroll. */
+window.NoraPortrait = (() => {
   const mobile = matchMedia('(max-width:767px)');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  const states = new WeakMap();
-  let frame = 0, last = 0;
-  const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
-  function morph(photo, scroll, dt) {
-    if (!photo || !photo.querySelector('img')) return false;
-    const size = Math.min(photo.offsetWidth, photo.offsetHeight);
-    if (!size) return false;
-    const compact = Math.min(size, clamp(innerWidth * .27, 92, 112));
-    const deviceTop = Number(window.Telegram?.WebApp?.safeAreaInset?.top) || 0;
-    const dock = clamp(deviceTop + 10, 48, 78);
-    let state = states.get(photo);
-    // With a top transform origin, remove the last translation to recover
-    // the original layout top even during an interrupted or reversed gesture.
-    const initialTop = photo.getBoundingClientRect().top + scroll - (state?.lift || 0);
-    const distance = Math.max(72, initialTop + size - compact - dock - 52);
-    const target = clamp(scroll / distance, 0, 1);
-    if (!state) { state = {progress:target,lift:0,signature:''}; states.set(photo,state); }
-    const alpha = reduced.matches ? 1 : 1 - Math.exp(-dt / 36);
-    state.progress += (target - state.progress) * alpha;
-    if (Math.abs(target - state.progress) < .002 || scroll <= 0) state.progress = target;
-    const t = state.progress;
-    // Gentle acceleration and deceleration, without spring overshoot.
-    const p = t * t * (3 - 2 * t);
-    const scale = 1 - p * (1 - compact / size);
-    state.lift = p * (distance + dock - initialTop);
-    const signature = [p.toFixed(4),scale.toFixed(4),(p * 50).toFixed(2),state.lift.toFixed(3)];
-    const key = signature.join('/');
-    if (state.signature !== key) {
-      photo.style.setProperty('--nora-portrait-progress', signature[0]);
-      photo.style.setProperty('--nora-portrait-scale', signature[1]);
-      photo.style.setProperty('--nora-portrait-radius', signature[2] + '%');
-      photo.style.setProperty('--nora-portrait-lift', signature[3] + 'px');
-      state.signature = key;
+  const own = {key:null, expanded:false, until:0};
+  const other = {key:null, expanded:false, until:0};
+  let gesture = null, frame = 0, suppressTapUntil = 0;
+  const app = () => document.getElementById('app');
+  const dialog = () => document.getElementById('sheet');
+  const enabled = () => mobile.matches && !document.body.classList.contains('nora-desktop');
+  const pos = s => Math.max(0,s === own ? window.scrollY : dialog()?.scrollTop || 0);
+  function syncOne(s, host, key) {
+    if (!host) return;
+    if (s.key !== key) {
+      s.key=key; s.expanded=false; s.until=0;
+      if (gesture?.state === s) gesture=null;
     }
-    return Math.abs(target - t) >= .002;
+    if (key && enabled()) host.dataset.noraPortrait=s.expanded?'expanded':'compact';
+    else delete host.dataset.noraPortrait;
   }
-  function update(now) {
-    frame = 0;
-    const dt = last ? clamp(now - last, 8, 64) : 16;
-    last = now;
-    if (!mobile.matches || document.body.classList.contains('nora-desktop') || document.hidden) { last=0; return; }
-    let moving = morph(document.querySelector('#app[data-screen="lk"] #profile-photo'), Math.max(0, window.scrollY), dt);
-    const dialog = document.getElementById('sheet');
-    if (dialog?.open) moving = morph(dialog.querySelector('#person-profile .person-photo'), Math.max(0, dialog.scrollTop), dt) || moving;
-    if (moving) queue();
-    else last = 0;
+  function sync() {
+    const a=app(), d=dialog(), p=d?.querySelector('#person-profile');
+    syncOne(own,a,a?.dataset.screen==='lk'?'own':null);
+    syncOne(other,d,d?.open&&p?'person:'+p.dataset.personId:null);
   }
-  function queue() { if (!frame) frame = requestAnimationFrame(update); }
+  function photoOf(s) {
+    return s===own?app()?.querySelector('#profile-photo'):dialog()?.querySelector('#person-profile .person-photo');
+  }
+  function active(target) {
+    if (!enabled() || !(target instanceof Element)) return null;
+    const d=dialog();
+    if (d?.open) return other.key&&target.closest('#person-profile')?other:null;
+    if (document.querySelector('dialog[open]')) return null;
+    return own.key&&target.closest('#app[data-screen="lk"] .lk-screen')?own:null;
+  }
+  function stateForPhoto(photo) {
+    sync();
+    const s=active(photo);
+    return s&&photo===photoOf(s)&&photo.querySelector('img')&&!photo.disabled?s:null;
+  }
+  function impact() {
+    try {
+      if (tg?.HapticFeedback?.impactOccurred && tg.isVersionAtLeast?.('6.1')!==false)
+        tg.HapticFeedback.impactOccurred('soft');
+      else navigator.vibrate?.(12);
+    } catch {}
+  }
+  function setStage(s, expanded) {
+    if (!s.key || s.expanded===expanded) return;
+    s.expanded=expanded; s.until=performance.now()+(reduced.matches?80:490);
+    if (expanded) {
+      if (s===own) window.scrollTo({top:0,behavior:'instant'});
+      else dialog()?.scrollTo({top:0,behavior:'instant'});
+      impact();
+    }
+    sync();
+    const photo=photoOf(s);
+    photo?.setAttribute('aria-expanded',String(expanded));
+  }
+  function isCompact(photo) {
+    const s=stateForPhoto(photo);
+    return !!s&&!s.expanded;
+  }
+  function handleTap(photo) {
+    const s=stateForPhoto(photo);
+    if (!s) return false;
+    if (performance.now()<suppressTapUntil) return true;
+    if (s.expanded) return false; // a second tap still opens the existing photo viewer
+    setStage(s,true);
+    return true;
+  }
+  function check() {
+    frame=0; sync();
+    for(const s of [own,other]) {
+      const photo=photoOf(s);
+      if(s.key&&photo?.querySelector('img')) photo.setAttribute('aria-expanded',String(s.expanded));
+      if(s.key&&s.expanded&&performance.now()>=s.until&&pos(s)>65) setStage(s,false);
+    }
+  }
+  function queue() { if(!frame) frame=requestAnimationFrame(check); }
+  function touchStart(e) {
+    sync(); gesture=null;
+    if(e.touches.length!==1) return;
+    const s=active(e.target), p=e.touches[0];
+    if(!s||s.expanded||!photoOf(s)?.querySelector('img')||e.target.closest('input,textarea,select,[contenteditable],.profile-track,.profile-library-open')) return;
+    gesture={state:s,id:p.identifier,x:p.clientX,y:p.clientY,edge:pos(s)<=2?p.clientY:null,lastY:p.clientY,fired:false};
+  }
+  function touchMove(e) {
+    const g=gesture;
+    if(!g||e.touches.length!==1) {gesture=null;return;}
+    const p=Array.from(e.touches).find(t=>t.identifier===g.id);
+    if(!p) return;
+    if(g.fired) {if(e.cancelable)e.preventDefault();return;}
+    const dy=p.clientY-g.y, dx=p.clientX-g.x;
+    if(Math.abs(dx)>Math.max(12,Math.abs(dy)*1.2)) {gesture=null;return;}
+    const downward=p.clientY>g.lastY; g.lastY=p.clientY;
+    if(pos(g.state)>2) {g.edge=null;return;}
+    if(!downward&&g.edge===null) return;
+    if(g.edge===null||p.clientY<g.edge) g.edge=p.clientY;
+    const pull=p.clientY-g.edge;
+    if(pull>12&&e.cancelable) e.preventDefault();
+    if(pull>=46) {
+      g.fired=true; suppressTapUntil=performance.now()+650;
+      setStage(g.state,true);
+    }
+  }
+  function touchEnd(e) {
+    if(gesture?.fired&&e.cancelable) e.preventDefault();
+    gesture=null;
+  }
   function init() {
-    const app = document.getElementById('app');
-    const dialog = document.getElementById('sheet');
-    const content = document.getElementById('sheet-content');
-    const observer = new MutationObserver(queue);
-    if (app) observer.observe(app, {childList:true, subtree:true, attributes:true, attributeFilter:['data-screen']});
-    if (content) observer.observe(content, {childList:true, subtree:true});
-    if (dialog) {
-      observer.observe(dialog, {attributes:true, attributeFilter:['open']});
-      dialog.addEventListener('scroll', queue, {passive:true});
+    const a=app(), d=dialog(), content=document.getElementById('sheet-content');
+    const observer=new MutationObserver(queue);
+    if(a) observer.observe(a,{childList:true,subtree:true,attributes:true,attributeFilter:['data-screen']});
+    if(content) observer.observe(content,{childList:true,subtree:true});
+    if(d) {
+      observer.observe(d,{attributes:true,attributeFilter:['open']});
+      d.addEventListener('scroll',queue,{passive:true});
+      d.addEventListener('close',()=>{other.key=null;other.expanded=false;other.until=0;delete d.dataset.noraPortrait;});
     }
-    window.addEventListener('scroll', queue, {passive:true});
-    window.addEventListener('resize', queue, {passive:true});
-    window.visualViewport?.addEventListener('resize', queue, {passive:true});
-    document.addEventListener('visibilitychange', queue);
+    window.addEventListener('scroll',queue,{passive:true});
+    window.addEventListener('resize',queue,{passive:true});
+    document.addEventListener('touchstart',touchStart,{capture:true,passive:true});
+    document.addEventListener('touchmove',touchMove,{capture:true,passive:false});
+    document.addEventListener('touchend',touchEnd,{capture:true,passive:false});
+    document.addEventListener('touchcancel',()=>{gesture=null;},{capture:true,passive:true});
     queue();
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, {once:true});
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',init,{once:true});
   else init();
+  return {isCompact,handleTap};
 })();

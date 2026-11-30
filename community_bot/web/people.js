@@ -104,6 +104,7 @@ window.NoraPeople = (() => {
     const photo=e.target.closest('[data-view-avatar],#profile-photo');
     const img=photo?.querySelector('img');
     if(!img)return;
+    if(window.NoraPortrait?.handleTap(photo))return;
     const viewer=document.createElement('dialog');viewer.className='avatar-viewer';
     const full=document.createElement('img');full.src=img.src;full.alt=NoraI18n.t("Фото профиля");
     const close=document.createElement('button');close.type='button';close.textContent=NoraI18n.t("Закрыть");close.className='secondary';
