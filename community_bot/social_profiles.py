@@ -607,8 +607,14 @@ async def profile_gifts(request):
             "SELECT COUNT(*) FROM profile_gifts WHERE recipient_id=? AND (? OR hidden=0) AND sku IN ('heels','noodles','toilet')",
             (target_id, int(own)),
         )).fetchone()
-    return web.json_response({"items": [dict(row) for row in rows], "count": count[0],
-                              "catalog": PROFILE_GIFTS, "own": own})
+    from community_bot.telegram_profile_gifts import public_gifts
+
+    telegram, telegram_count, available = await public_gifts(request.app.get("bot"), target_id)
+    items = [dict(row, source="nora") for row in rows] + telegram
+    items.sort(key=lambda item: item["created_at"], reverse=True)
+    return web.json_response({"items": items[:100], "count": count[0] + telegram_count,
+                              "catalog": PROFILE_GIFTS, "own": own,
+                              "telegram_available": available})
 
 
 async def send_profile_gift(request):
