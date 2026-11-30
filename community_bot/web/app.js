@@ -1652,6 +1652,7 @@ window.NoraPortrait = (() => {
     return el?Math.max(0,el.scrollHeight-el.clientHeight):0;
   };
   const pos = s => Math.min(limit(s),Math.max(0,s===own?window.scrollY:dialog()?.scrollTop||0));
+  const revealDistance=112;
   function rubber(distance,cap) {
     return cap*(1-Math.exp(-Math.max(0,distance)*.55/cap));
   }
@@ -1659,6 +1660,8 @@ window.NoraPortrait = (() => {
     const host=hostOf(s);
     if (!host) return;
     delete host.dataset.noraEdgeDragging;
+    delete host.dataset.noraPortraitPull;
+    host.style.removeProperty('--nora-reveal');
     host.style.removeProperty('--nora-edge-stretch');
     host.style.removeProperty('--nora-edge-shift');
   }
@@ -1667,7 +1670,7 @@ window.NoraPortrait = (() => {
     if (!host||reduced.matches) return;
     host.dataset.noraEdgeDragging='true';
     const cover=g.edge==='top'&&s.expanded&&photoOf(s)?.querySelector('img');
-    const amount=rubber(distance,cover?82:g.edge==='top'?36:32);
+    const amount=rubber(distance,cover?42:g.edge==='top'?24:18);
     if(cover) {
       host.style.setProperty('--nora-edge-stretch',amount.toFixed(2)+'px');
       host.style.removeProperty('--nora-edge-shift');
@@ -1675,6 +1678,14 @@ window.NoraPortrait = (() => {
       host.style.removeProperty('--nora-edge-stretch');
       host.style.setProperty('--nora-edge-shift','0 '+(g.edge==='top'?amount:-amount).toFixed(2)+'px');
     }
+  }
+  function drawReveal(g,progress) {
+    const host=hostOf(g.state);
+    if (!host||reduced.matches) return;
+    host.dataset.noraPortraitPull='true';
+    host.dataset.noraEdgeDragging='true';
+    host.style.setProperty('--nora-reveal',String(progress));
+    host.style.removeProperty('--nora-edge-shift');
   }
   function endGesture() {
     if(gesture) clearEdge(gesture.state);
@@ -1756,7 +1767,7 @@ window.NoraPortrait = (() => {
     const s=active(e.target), p=e.touches[0];
     if(!s||e.target.closest('input,textarea,select,[contenteditable],.profile-track,.profile-library-open')) return;
     gesture={state:s,id:p.identifier,x:p.clientX,y:p.clientY,lastY:p.clientY,
-      anchor:null,edge:null,locked:false,revealed:false};
+      anchor:null,edge:null,locked:false,progress:0};
   }
   function touchMove(e) {
     const g=gesture;
@@ -1781,17 +1792,30 @@ window.NoraPortrait = (() => {
     g.lastY=p.clientY;
     if(e.cancelable) e.preventDefault();
     const distance=Math.max(0,(p.clientY-g.anchor)*(g.edge==='top'?1:-1));
-    if(g.edge==='top'&&!g.state.expanded&&!g.revealed&&distance>=46&&photoOf(g.state)?.querySelector('img')) {
-      clearEdge(g.state);
-      g.revealed=true;g.anchor=p.clientY;
-      suppressTapUntil=performance.now()+650;
+    if(g.edge==='top'&&!g.state.expanded&&photoOf(g.state)?.querySelector('img')) {
+      const threshold=reduced.matches?46:revealDistance;
+      g.progress=Math.min(1,distance/threshold);
+      if(g.progress<1) {
+        drawReveal(g,g.progress);
+        return;
+      }
+      // At full size the cover stays at the top. Only the extra pull stretches it.
+      const extra=distance-threshold;
       setStage(g.state,true);
+      clearEdge(g.state);
+      g.anchor+=threshold;
+      drawEdge(g,extra);
       return;
     }
     drawEdge(g,distance);
   }
   function touchEnd(e) {
-    if(gesture?.locked&&e.cancelable) e.preventDefault();
+    const g=gesture;
+    if(g?.locked) {
+      if(e.cancelable) e.preventDefault();
+      suppressTapUntil=performance.now()+650;
+      if(g.edge==='top'&&!g.state.expanded&&g.progress>=.55) setStage(g.state,true);
+    }
     endGesture();
   }
   function init() {
