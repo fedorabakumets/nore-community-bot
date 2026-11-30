@@ -40,6 +40,7 @@ from community_bot.pet_progress import level
 from community_bot.pet_video import PetVideoQueue, video_command
 from community_bot.private_rich import standalone_rich_message
 from community_bot.profile_track import save_from_message, track_command
+from community_bot.recipient_errors import message_error
 from community_bot.reply_rich import bot_publication
 from community_bot.rule_sanctions import BY_CODE, MAX_BAN_DAYS, WARNING_DAYS
 
@@ -82,7 +83,8 @@ async def _respond_to_speech(
         result = await chat.answer_speech(source, prompt, user_id)
     with standalone_rich_message(), reply_ttl(None), bot_publication():
         if isinstance(result, str):
-            sent = await message.reply(result, parse_mode=None)
+            await message_error(message, result, parse_mode=None)
+            return
         else:
             transcript, answer = result
             summary = "Текст голосового" if source.voice else "Текст кружка"
@@ -162,6 +164,9 @@ async def _respond_to_prompt(
         answer = await chat.answer_with_history(history, prompt, message.from_user.id, message=message)
     if not answer:
         return
+    if chat.is_error_reply(answer):
+        await message_error(message, answer, parse_mode=None, link_preview_options=reply_options)
+        return
     sent = await message.reply(
         _noted_answer(prompt, answer, settings),
         parse_mode=None,
@@ -214,7 +219,7 @@ async def nora_address(
             return
         error = await assistant_access_error(message.from_user.id, db)
         if error:
-            await message.reply(error, parse_mode=None)
+            await message_error(message, error, parse_mode=None)
             return
         if message.reply_to_message is not None:
             found = openrouter_chat.continuation_for(message)
@@ -228,7 +233,9 @@ async def nora_address(
 
     now = datetime.now(ZoneInfo(settings.timezone))
     answer = await reply_for(text, settings, now)
-    if answer:
+    if answer and answer.startswith("Не до конца поняла."):
+        await message_error(message, answer, parse_mode="HTML")
+    elif answer:
         with reply_ttl(reply_ttl_seconds(text)):
             await message.answer(
                 answer,
@@ -260,7 +267,7 @@ async def nora_reply_continuation(
         return
     error = await assistant_access_error(message.from_user.id, db)
     if error:
-        await message.reply(error, parse_mode=None)
+        await message_error(message, error, parse_mode=None)
     elif found is not None:
         await _respond_to_prompt(message, settings, openrouter_chat, *found)
     elif openrouter_chat.can_read_archive(message):
