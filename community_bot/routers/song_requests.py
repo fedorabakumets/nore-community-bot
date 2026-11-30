@@ -29,6 +29,7 @@ from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.filters import StateFilter
 from aiogram.types import CallbackQuery, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
+from community_bot.recipient_errors import message_error, send_error
 from community_bot.config import Settings
 from community_bot.database import Database
 from community_bot.ephemeral import delete_user_command
@@ -356,15 +357,15 @@ async def send_song(bot, db: Database, choice: Choices, song: Song) -> None:
     async with _SEND_LOCK:
         care_problem = await song_care_error(db, choice.user_id)
         if care_problem:
-            await bot.send_message(choice.chat_id, care_problem)
+            await send_error(bot, choice.chat_id, choice.user_id, care_problem)
             return
         quota_error = await _quota_error(db, choice.user_id)
         if quota_error:
-            await bot.send_message(choice.chat_id, quota_error)
+            await send_error(bot, choice.chat_id, choice.user_id, quota_error)
             return
         remaining = await _remaining(db, choice.user_id, choice.chat_id)
         if remaining:
-            await bot.send_message(choice.chat_id, f"Следующую песню можно запросить через {remaining} сек.")
+            await send_error(bot, choice.chat_id, choice.user_id, f"Следующую песню можно запросить через {remaining} сек.")
             return
         cache_key = f"song:file_id:{song.id}"
         cached = await db.get_bot_state(cache_key)
@@ -384,7 +385,7 @@ async def send_song(bot, db: Database, choice: Choices, song: Song) -> None:
                 path = await download_song(song, temp)
                 care_problem = await song_care_error(db, choice.user_id)
                 if care_problem:
-                    await bot.send_message(choice.chat_id, care_problem)
+                    await send_error(bot, choice.chat_id, choice.user_id, care_problem)
                     return
                 sent = await bot.send_audio(
                     choice.chat_id, FSInputFile(path), title=song.title,
@@ -397,12 +398,12 @@ async def send_song(bot, db: Database, choice: Choices, song: Song) -> None:
                 return sent.audio
         except (asyncio.TimeoutError, TelegramAPIError):
             logger.warning("Music download/upload failed for track %s", song.id)
-            await bot.send_message(choice.chat_id, "Не удалось отправить песню. Повтори запрос позднее.")
+            await send_error(bot, choice.chat_id, choice.user_id, "Не удалось отправить песню. Повтори запрос позднее.")
         except SongError as exc:
-            await bot.send_message(choice.chat_id, str(exc))
+            await send_error(bot, choice.chat_id, choice.user_id, str(exc))
         except Exception:
             logger.exception("Song download failed for track %s", song.id)
-            await bot.send_message(choice.chat_id, "Ошибка загрузки песни. Проверь сессию или попробуй другой трек.")
+            await send_error(bot, choice.chat_id, choice.user_id, "Ошибка загрузки песни. Проверь сессию или попробуй другой трек.")
         finally:
             try:
                 await status.delete()
@@ -447,17 +448,17 @@ async def request_song(message: Message, settings: Settings, db: Database) -> No
     if query is None and link is None:
         return
     if not enabled():
-        await message.answer("Музыкальные запросы пока не подключены. Нужна настройка Яндекса владельцем.")
+        await message_error(message, "Музыкальные запросы пока не подключены. Нужна настройка Яндекса владельцем.")
         return
     care_problem = await song_care_error(db, message.from_user.id)
     if care_problem:
-        await message.answer(care_problem)
+        await message_error(message, care_problem)
         return
     if link is not None:
         try:
             song = await find_song_by_link(link)
         except SongError as exc:
-            await message.answer(str(exc))
+            await message_error(message, str(exc))
             return
         choice = Choices(message.from_user.id, message.chat.id, time.monotonic() + CHOICE_TTL, [song])
         await send_song(message.bot, db, choice, song)
@@ -465,15 +466,15 @@ async def request_song(message: Message, settings: Settings, db: Database) -> No
             await delete_user_command(message, message.bot)
         return
     if query is None or len(query) < 2:
-        await message.answer("Напиши: Нора песня Кино Группа крови")
+        await message_error(message, "Напиши: Нора песня Кино Группа крови")
         return
     try:
         tracks = await find_songs(query)
     except SongError as exc:
-        await message.answer(str(exc))
+        await message_error(message, str(exc))
         return
     if not tracks:
-        await message.answer("Песен по этому запросу не нашла.")
+        await message_error(message, "Песен по этому запросу не нашла.")
         return
     now = time.monotonic()
     for key in list(_CHOICES):
