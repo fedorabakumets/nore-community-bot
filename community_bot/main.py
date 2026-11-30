@@ -8,7 +8,8 @@ from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from aiogram import Bot, Dispatcher
-from aiogram.exceptions import TelegramNetworkError, TelegramRetryAfter, TelegramServerError
+from aiogram.exceptions import TelegramAPIError, TelegramNetworkError, TelegramRetryAfter, TelegramServerError
+from aiogram.methods.base import TelegramMethod
 from aiogram.types import (
     BotCommand,
     BotCommandScopeAllGroupChats,
@@ -57,7 +58,34 @@ from community_bot.updates import announcement_key, community_announcement, late
 logger = logging.getLogger(__name__)
 
 
+class SetNoraInlineSettings(TelegramMethod[bool]):
+    """Bot API 10.5 compatibility for older aiogram builds."""
+
+    __returning__ = bool
+    __api_method__ = "setMySettings"
+
+    supports_inline_queries: bool = True
+    inline_query_placeholder: str = "Картинки, музыка, игры и функции Норы"
+
+
+async def configure_inline_mode(bot: Bot) -> None:
+    try:
+        me = await bot.get_me()
+        if (me.username or "").casefold() != "nora_community_bot":
+            return
+        placeholder = SetNoraInlineSettings().inline_query_placeholder
+        if me.supports_inline_queries and getattr(me, "inline_query_placeholder", None) == placeholder:
+            return
+        if await bot(SetNoraInlineSettings()):
+            logger.info("NORA inline mode enabled via Bot API")
+    except (TelegramNetworkError, TelegramRetryAfter, TelegramServerError):
+        raise
+    except TelegramAPIError as error:
+        logger.warning("NORA inline setup rejected by Telegram (%s)", type(error).__name__)
+
+
 async def configure_commands(bot: Bot, community_chat_id: int) -> None:
+    await configure_inline_mode(bot)
     private_commands = [BotCommand(command="start", description="Открыть НОРУ")]
     group_commands = [BotCommand(command="commands", description="Нора команды")]
     for language_code in (None, "ru"):
