@@ -495,7 +495,10 @@ async def test_closed_profile_gift_visibility_and_nft_theme_are_independent(env)
     from community_bot.social_profiles import profile_gifts, send_profile_gift
 
     db = env.db
-    await db.execute("INSERT INTO profile_gifts(sender_id,recipient_id,sku,price,request_id,created_at) VALUES(8,9,'toilet',1000,'private-theme-test','2026-11-30')")
+    await db.execute(
+        "INSERT INTO profile_gifts(sender_id,recipient_id,sku,price,request_id,created_at) "
+        "VALUES(8,9,'toilet',1000,'private-theme-test','2026-11-30')"
+    )
     assert (await db.buy_item(9, "private_profile", 10))[0]
     await save_profile_theme(Request(env, uid=9, body={"theme": "nft"}))
     assert not json.loads((await profile(Request(env))).body)["gifts_visible"]
@@ -513,7 +516,9 @@ async def test_closed_profile_gift_visibility_and_nft_theme_are_independent(env)
     assert visitor["gifts_visible"] and not visitor["hidden"] and "theme" not in visitor
     gifts = json.loads((await profile_gifts(Request(env))).body)
     assert gifts["count"] == 1 and gifts["items"][0]["sku"] == "toilet"
-    result = await send_profile_gift(Request(env, body={"sku": "noodles", "request_id": "33345678-1234-1234-1234-123456789abc"}))
+    result = await send_profile_gift(Request(env, body={
+        "sku": "noodles", "request_id": "33345678-1234-1234-1234-123456789abc",
+    }))
     assert json.loads(result.body)["ok"]
     assert await set_fields(db, 9, {"gifts": False})
     with pytest.raises(web.HTTPNotFound):
