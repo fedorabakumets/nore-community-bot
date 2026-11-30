@@ -1653,8 +1653,8 @@ window.NoraAppTour = (() => {
 window.NoraPortrait = (() => {
   const mobile = matchMedia('(max-width:767px)');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  const own = {key:null, expanded:false, until:0};
-  const other = {key:null, expanded:false, until:0};
+  const portraitState=()=>({key:null,expanded:false,until:0,visual:0,motion:null,motionFrame:0});
+  const own=portraitState(), other=portraitState();
   let gesture = null, frame = 0, suppressTapUntil = 0;
   const app = () => document.getElementById('app');
   const dialog = () => document.getElementById('sheet');
@@ -1666,7 +1666,42 @@ window.NoraPortrait = (() => {
     return el?Math.max(0,el.scrollHeight-el.clientHeight):0;
   };
   const pos = s => Math.min(limit(s),Math.max(0,s===own?window.scrollY:dialog()?.scrollTop||0));
-  const revealDistance=112, collapseDistance=112;
+  const revealDistance=200, collapseDistance=200;
+  const clamp01=n=>Math.max(0,Math.min(1,n));
+  const ease=n=>n*n*(3-2*n);
+  function paintReveal(s,value) {
+    s.visual=clamp01(value);
+    hostOf(s)?.style.setProperty('--nora-reveal',String(s.visual));
+  }
+  function cancelReveal(s) {
+    if(s.motionFrame) cancelAnimationFrame(s.motionFrame);
+    s.motionFrame=0;s.motion=null;s.visual=s.expanded?1:0;
+    hostOf(s)?.style.removeProperty('--nora-reveal');
+  }
+  function animateReveal(s,target,drag=false) {
+    target=clamp01(target);
+    if(reduced.matches) {cancelReveal(s);return;}
+    if(s.motion?.target===target&&s.motion.drag===drag) return;
+    if(drag&&s.motion?.drag) {s.motion.target=target;return;}
+    if(s.motionFrame) cancelAnimationFrame(s.motionFrame);
+    if(Math.abs(target-s.visual)<.0005) {
+      paintReveal(s,target);s.motionFrame=0;s.motion=null;return;
+    }
+    const m={target,drag,from:s.visual,start:performance.now(),last:performance.now(),
+      duration:Math.max(280,760*Math.sqrt(Math.abs(target-s.visual)))};
+    s.motion=m;paintReveal(s,s.visual);
+    function tick(now) {
+      if(s.motion!==m) return;
+      const dt=Math.max(1,Math.min(50,now-m.last));m.last=now;
+      const value=m.drag?s.visual+(m.target-s.visual)*(1-Math.exp(-dt/85)):
+        m.from+(m.target-m.from)*ease(clamp01((now-m.start)/m.duration));
+      const done=m.drag?Math.abs(value-m.target)<.001:now-m.start>=m.duration;
+      paintReveal(s,done?m.target:value);
+      if(done) {s.motionFrame=0;s.motion=null;}
+      else s.motionFrame=requestAnimationFrame(tick);
+    }
+    s.motionFrame=requestAnimationFrame(tick);
+  }
   function rubber(distance,cap) {
     return cap*(1-Math.exp(-Math.max(0,distance)*.55/cap));
   }
@@ -1674,9 +1709,7 @@ window.NoraPortrait = (() => {
     const host=hostOf(s);
     if (!host) return;
     delete host.dataset.noraEdgeDragging;
-    delete host.dataset.noraPortraitPull;
-    host.style.removeProperty('--nora-reveal');
-    host.style.removeProperty('--nora-edge-stretch');
+     host.style.removeProperty('--nora-edge-stretch');
     host.style.removeProperty('--nora-edge-shift');
   }
   function drawEdge(g,distance) {
@@ -1696,13 +1729,17 @@ window.NoraPortrait = (() => {
   function drawReveal(g,progress) {
     const host=hostOf(g.state);
     if (!host||reduced.matches) return;
-    host.dataset.noraPortraitPull='true';
     host.dataset.noraEdgeDragging='true';
-    host.style.setProperty('--nora-reveal',String(progress));
+    animateReveal(g.state,ease(clamp01(progress)),true);
     host.style.removeProperty('--nora-edge-shift');
   }
   function endGesture() {
-    if(gesture) clearEdge(gesture.state);
+    if(gesture) {
+      const s=gesture.state;
+      clearEdge(s);
+      if(gesture.locked&&(gesture.edge==='top'||gesture.edge==='collapse')&&photoOf(s)?.querySelector('img'))
+        animateReveal(s,s.expanded?1:0);
+    }
     gesture=null;
     queue();
   }
@@ -1712,7 +1749,9 @@ window.NoraPortrait = (() => {
       s.key=key; s.expanded=false; s.until=0;
       if (gesture?.state === s) endGesture();
       clearEdge(s);
+      cancelReveal(s);
     }
+    if (!enabled()&&s.motion) cancelReveal(s);
     if (key && enabled()) host.dataset.noraPortrait=s.expanded?'expanded':'compact';
     else delete host.dataset.noraPortrait;
   }
@@ -1745,7 +1784,8 @@ window.NoraPortrait = (() => {
   }
   function setStage(s, expanded) {
     if (!s.key || s.expanded===expanded) return;
-    s.expanded=expanded; s.until=performance.now()+(reduced.matches?80:490);
+    s.expanded=expanded; s.until=performance.now()+(reduced.matches?80:780);
+    animateReveal(s,expanded?1:0);
     if (expanded) {
       if (s===own) window.scrollTo({top:0,behavior:'instant'});
       else dialog()?.scrollTo({top:0,behavior:'instant'});
@@ -1859,7 +1899,7 @@ window.NoraPortrait = (() => {
     if(d) {
       observer.observe(d,{attributes:true,attributeFilter:['open']});
       d.addEventListener('scroll',queue,{passive:true});
-      d.addEventListener('close',()=>{if(gesture?.state===other)endGesture();clearEdge(other);other.key=null;other.expanded=false;other.until=0;delete d.dataset.noraPortrait;});
+      d.addEventListener('close',()=>{if(gesture?.state===other)endGesture();clearEdge(other);other.key=null;other.expanded=false;other.until=0;cancelReveal(other);delete d.dataset.noraPortrait;});
     }
     window.addEventListener('scroll',queue,{passive:true});
     window.addEventListener('resize',queue,{passive:true});
