@@ -75,7 +75,7 @@ window.NoraWinter = (() => {
     reported.clear();
     let saved;
     try { saved = JSON.parse(localStorage.getItem(storage)); } catch {}
-    enabled = Boolean(season && saved?.season === season && saved.enabled);
+    enabled = data?.profile?.theme === 'winter';
     sound = saved?.sound !== false;
     resetSong();
     songStarted = songFinished = Boolean(enabled && saved?.songStarted);
@@ -322,7 +322,8 @@ window.NoraWinter = (() => {
   function reflect() {
     const active = Boolean(app && enabled);
     const themed = active && !immersive.has(page);
-    const showRail = Boolean(app && season && (page === 'home' || (themed && page !== 'lk')));
+    const settings = document.querySelector('#sheet[open] [data-winter-settings]');
+    if(settings){settings.hidden=!enabled;const details=settings.querySelector('[data-winter-details]');if(details)details.hidden=!season;}
     syncSnowfall(themed);
     if (root.hasAttribute('data-nora-winter') !== themed) {
       root.toggleAttribute('data-nora-winter', themed);
@@ -333,19 +334,8 @@ window.NoraWinter = (() => {
       target.querySelector(':scope > .winter-trim-lights')?.remove();
       delete target.dataset.winterTrim;
     }
-    if (showRail) {
-      if (!rail) makeRail();
-      if (rail.parentElement !== app) app.prepend(rail);
-      rail.dataset.lit = String(active);
-      const toggle = rail.querySelector('[data-winter-action="toggle"]');
-      toggle.setAttribute('aria-checked', String(active));
-      toggle.setAttribute('aria-label', active ? words.off : words.ignite);
-      toggle.title = active ? words.off : words.ignite;
-      rail.dataset.palette = String(palette);
-      rail.dataset.keepsake = keepsakes[page] || '';
-    } else rail?.remove();
-
-    const slot = active && app.querySelector('[data-winter-slot]');
+    rail?.remove();
+    const slot = enabled && season && settings?.querySelector('[data-winter-details][open] [data-winter-slot]');
     if (slot) {
       if (!courtyard) makeCourtyard();
       if (courtyard.parentElement !== slot) slot.append(courtyard);
@@ -355,22 +345,40 @@ window.NoraWinter = (() => {
       scene?.destroy();
       scene = null;
     }
-    for (const control of app?.querySelectorAll('[data-winter-action="sound"]') || []) {
+    for (const control of document.querySelectorAll('#sheet[open] [data-winter-action="sound"]')) {
       if (control.getAttribute('aria-pressed') === String(sound)) continue;
       control.setAttribute('aria-pressed', String(sound));
-      control.innerHTML = icon(sound ? 'sound' : 'mute');
+      control.innerHTML = control.closest('[data-winter-settings]')&&!control.closest('#winter-courtyard')
+        ? (sound ? '🔊 ' : '🔇 ') + words.sound : icon(sound ? 'sound' : 'mute');
     }
     updateClock();
     syncScene();
     syncAudio();
   }
 
+  function refreshTheme(gesture = false) {
+    readSeason();
+    const selected = data?.profile?.theme === 'winter';
+    if(selected!==enabled){
+      enabled=selected;
+      if(enabled)resetSong();
+      else resetPlay();
+      save();
+    }
+    reflect();
+    if(gesture)syncAudio(true);
+  }
   function mount(container, route) {
     app = container;
     page = route;
-    readSeason();
-    reflect();
+    refreshTheme();
   }
+  document.addEventListener('toggle',event=>{
+    if(event.target.matches?.('[data-winter-details]'))reflect();
+  },true);
+  document.addEventListener('close',event=>{
+    if(event.target.id==='sheet')reflect();
+  },true);
 
   function visit() {
     if (page !== 'home') {
@@ -406,32 +414,14 @@ window.NoraWinter = (() => {
 
   document.addEventListener('click', event => {
     const control = event.target.closest('button[data-winter-action]');
-    if (!control || !app?.contains(control)) return;
+    if (!control || !control.closest('#sheet[open] [data-winter-settings]') || !enabled) return;
     const action = control.dataset.winterAction;
-    if (action === 'toggle') {
-      enabled = !enabled;
-      if (enabled) resetSong();
-      else resetPlay();
-      save();
-      reflect();
-      if (enabled) {
-        sparkle(rail.querySelector('[data-winter-action="garland"]'));
-        syncAudio(true);
-        visit();
-      } else { songStarted = songFinished = true; save(); control.focus({preventScroll:true}); }
-    } else if (action === 'sound') {
+    if (action === 'sound') {
       sound = !sound;
       save();
       reflect();
       syncAudio(true);
-    } else if (action === 'visit') {
-      visit();
-    } else if (action === 'garland') {
-      palette = (palette + 1) % 3;
-      rail.dataset.palette = String(palette);
-      sparkle(control);
-      syncScene();
-    } else {
+    } else if (stage?.contains(control)) {
       if (action === 'star') {
         aurora = !aurora;
         stage.toggleAttribute('data-aurora', aurora);
@@ -479,5 +469,5 @@ window.NoraWinter = (() => {
   motion.addEventListener?.('change', syncScene);
   window.addEventListener('pagehide', () => { mediaPaused = true; reflect(); });
   window.addEventListener('pageshow', () => { mediaPaused = false; mount(app, page); });
-  return {mount, syncAudio};
+  return {mount, syncAudio, refreshTheme};
 })();

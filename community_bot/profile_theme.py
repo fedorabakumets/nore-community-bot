@@ -4,7 +4,7 @@ from community_bot.social_likes import count
 
 DEFAULT_THEME = "black"
 THEME_PREFIX = "profile_theme:"
-THEMES = frozenset({DEFAULT_THEME, "white", "blue", "yellow", "mint", "pink", "purple", "red"})
+THEMES = frozenset({DEFAULT_THEME, "white", "blue", "yellow", "mint", "pink", "purple", "red", "nft", "winter"})
 
 
 async def appearance(db, user_id: int) -> tuple[int, str]:
