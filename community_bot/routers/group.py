@@ -878,13 +878,20 @@ async def profile_action(callback: CallbackQuery, db: Database, settings: Settin
     delta = REPUTATION_UP_DELTA if action == "rep_up" else REPUTATION_DOWN_DELTA
     timezone = ZoneInfo(settings.timezone)
     local_date = datetime.now(timezone).date()
-    from community_bot.reputation import change_community_reputation
+    from community_bot.reputation import REPUTATION_BOUNDARY_NOTICES, change_community_reputation
 
     ok, text, new_value, pet_line = await change_community_reputation(
         db, settings, actor, target, delta, local_date
     )
     if not ok or new_value is None:
-        await callback.answer(text, show_alert=True)
+        if text in REPUTATION_BOUNDARY_NOTICES:
+            await callback.answer()
+            await send_error(
+                bot, callback.message.chat.id, callback.from_user.id, text,
+                message_thread_id=getattr(callback.message, "message_thread_id", None),
+            )
+        else:
+            await callback.answer(text, show_alert=True)
         return
     access = None
     if callback.message.chat.id == settings.community_chat_id:

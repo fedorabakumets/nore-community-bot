@@ -1,6 +1,7 @@
 """Bronze entry, vote weights and reputation-owned Telegram chat permissions."""
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -137,3 +138,47 @@ async def test_other_group_does_not_get_reputation_mute(gate):
     db, settings, bot = gate
     assert await sync_reputation_chat_access(db, settings, bot, -100321, 7, 49) is None
     bot.restrict_chat_member.assert_not_awaited()
+
+
+@pytest.mark.parametrize(("points", "delta"), [(100, 5), (0, -10), (-5, -10)])
+async def test_reputation_boundary_does_not_spend_action(tmp_path, points, delta):
+    from community_bot.reputation import REPUTATION_BOUNDARY_NOTICES
+
+    db = Database(tmp_path / "boundary.db")
+    await db.initialize()
+    for uid in (1, 2):
+        await db.ensure_user(uid, telegram_name=f"User {uid}")
+    await db.execute("UPDATE users SET reputation=100 WHERE user_id=1")
+    await db.execute("UPDATE users SET reputation=?,hate_shields=1 WHERE user_id=2", (points,))
+    day = date.today()
+    result = await change_community_reputation(
+        db, SimpleNamespace(restricted_reputation_threshold=50),
+        await db.get_user(1), await db.get_user(2), delta, day,
+    )
+    assert not result[0] and result[1] in REPUTATION_BOUNDARY_NOTICES
+    assert await db.reputation_actions_today(1, day) == 0
+    assert await db.reputation_actions_today_for_target(1, 2, day) == 0
+    target = await db.get_user(2)
+    assert target["reputation"] == points and target["hate_shields"] == 1
+
+
+async def test_parallel_votes_only_spend_one_action_at_lower_boundary(tmp_path):
+    db = Database(tmp_path / "parallel.db")
+    await db.initialize()
+    for uid in (1, 2, 3):
+        await db.ensure_user(uid, telegram_name=f"User {uid}")
+    await db.execute("UPDATE users SET reputation=100 WHERE user_id IN (1,3)")
+    await db.execute("UPDATE users SET reputation=3 WHERE user_id=2")
+    settings = SimpleNamespace(restricted_reputation_threshold=50)
+    target = await db.get_user(2)
+    day = date.today()
+    results = await asyncio.gather(*[
+        change_community_reputation(db, settings, await db.get_user(uid), target, -10, day)
+        for uid in (1, 3)
+    ])
+    assert sum(result[0] for result in results) == 1
+    assert (await db.get_user(2))["reputation"] == 0
+    assert sum([await db.reputation_actions_today(uid, day) for uid in (1, 3)]) == 1
+    assert (await change_community_reputation(
+        db, settings, await db.get_user(1), target, 5, day,
+    ))[2] == 5
