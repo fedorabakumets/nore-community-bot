@@ -5,13 +5,14 @@ import json
 import logging
 import zlib
 from pathlib import Path
+from typing import ClassVar
 
-from aiogram.exceptions import TelegramAPIError
+from aiogram.exceptions import ClientDecodeError, TelegramAPIError
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from community_bot.access import registered_app_allowed
 from community_bot.domain import reputation_tier, transfer_commission_percent
-from community_bot.message_widgets import AnswerWidgetQuery, EditMessageWidgetData, SendWidget, try_send
+from community_bot.message_widgets import AnswerWidgetQuery, EditMessageWidgetData, SendWidget
 
 logger = logging.getLogger(__name__)
 KINDS = {"wallet", "reputation"}
@@ -19,10 +20,19 @@ TEMPLATE = Path(__file__).with_name("widgets") / "account.html"
 
 
 class AccountWidget(SendWidget):
+    _nora_stable_first: ClassVar[bool] = True
     width: int | None = None
     height: int | None = None
     chat_data: str
     protect_content: bool = True
+
+
+class AccountEdit(EditMessageWidgetData):
+    _nora_stable_first: ClassVar[bool] = True
+
+
+class AccountAnswer(AnswerWidgetQuery):
+    _nora_stable_first: ClassVar[bool] = True
 
 
 def account_state(user, settings, kind):
@@ -66,20 +76,29 @@ async def send_account_widget(message, db, settings, kind):
     title = "Кошелёк" if kind == "wallet" else "Репутация"
     bot = message.bot
     payload = json.dumps(state, ensure_ascii=False)
-    sent = await try_send(lambda b, m: b(m), bot, AccountWidget(
-        chat_id=actor.id, html=widget_document(kind), caption=title, chat_data=payload,
-        allow_queries=True,
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
-            text="Открыть в Норе",
-            url="https://t.me/nora_community_bot?startapp=" + (
-                "nora_to_wallet" if kind == "wallet" else "nora_to_lk"
-            ),
-        )]]),
-    ))
-    if sent:
-        return True
-    # Older clients/API still have access to the regular account commands.
-    return False
+    markup = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+        text="Открыть в Норе",
+        url="https://t.me/nora_community_bot?startapp=" + (
+            "nora_to_wallet" if kind == "wallet" else "nora_to_lk"
+        ),
+    )]])
+    try:
+        sent = await bot(AccountWidget(
+            chat_id=actor.id, html=widget_document(kind), caption=title, chat_data=payload,
+            allow_queries=True, reply_markup=markup,
+        ), request_timeout=8)
+        if sent:
+            return True
+    except (TelegramAPIError, ClientDecodeError) as error:
+        logger.warning("Account widget delivery unavailable (%s); showing private card", type(error).__name__)
+    if kind == "wallet":
+        return False
+    await message.answer(
+        f"Репутация: {state['value']}\nРанг: {state['tier']}\nСкидка: {state['discount']}%\n"
+        f"До следующего ранга: {state['remaining']}",
+        reply_markup=markup, protect_content=True,
+    )
+    return True
 
 
 async def handle_account_query(bot, db, settings, query):
@@ -103,13 +122,13 @@ async def handle_account_query(bot, db, settings, query):
     result = {"ok": bool(state), "state": state}
     if state:
         try:
-            await bot(EditMessageWidgetData(chat_id=chat["id"], message_id=mid,
+            await bot(AccountEdit(chat_id=chat["id"], message_id=mid,
                                             chat_data=json.dumps(state, ensure_ascii=False)), request_timeout=5)
-        except TelegramAPIError:
+        except (TelegramAPIError, ClientDecodeError):
             logger.info("Account widget state edit unavailable; returning fresh data directly")
     try:
-        await bot(AnswerWidgetQuery(widget_query_id=query_id, data=json.dumps(result, ensure_ascii=False)),
+        await bot(AccountAnswer(widget_query_id=query_id, data=json.dumps(result, ensure_ascii=False)),
                   request_timeout=5)
-    except TelegramAPIError:
+    except (TelegramAPIError, ClientDecodeError):
         logger.info("Account widget query expired or unavailable")
     return True
