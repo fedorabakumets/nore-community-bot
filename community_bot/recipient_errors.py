@@ -27,6 +27,6 @@ async def message_error(message, text, **kwargs):
         return await message.answer(text, **kwargs)
     if not message.from_user or message.from_user.is_bot:
         return None
-    if message.is_topic_message:
+    if getattr(message, "is_topic_message", False):
         kwargs.setdefault("message_thread_id", message.message_thread_id)
     return await send_error(message.bot, message.chat.id, message.from_user.id, text, **kwargs)
