@@ -195,6 +195,7 @@ async def profile(request):
         "private": bool(target["profile_private"]),
     }
     fields = await visible_fields(db, target, uid)
+    result["gifts_visible"] = "gifts" in fields
     if not fields and not await can_view_profile(db, settings, uid, target):
         return web.json_response(result)
     result.update(
@@ -218,11 +219,13 @@ async def profile(request):
     if "reputation" in fields:
         tier = reputation_tier(target["reputation"], settings.restricted_reputation_threshold)
         result.update(reputation=target["reputation"], tier=tier.label)
-    if not target["profile_private"] or uid == target["user_id"]:
+    if "avatar" in fields:
         from community_bot.profile_theme import appearance
 
         likes, theme = await appearance(db, target["user_id"])
-        result.update(likes=likes, theme=theme)
+        result["theme"] = theme
+        if not target["profile_private"] or uid == target["user_id"]:
+            result["likes"] = likes
     return web.json_response(result)
 
 
@@ -604,7 +607,13 @@ async def profile_gifts(request):
     target = await target_for(request)
     target_id = target["user_id"]
     own = uid == target_id
-    if not own and target["profile_private"]:
+    from community_bot.profile_theme import appearance
+
+    async def theme_allowed(user, fields):
+        return "avatar" in fields and (await appearance(db, user["user_id"]))[1] == "nft"
+
+    fields = await visible_fields(db, target, uid)
+    if "gifts" not in fields and not await theme_allowed(target, fields):
         raise web.HTTPNotFound()
     async with db.connect() as conn:
         settings = await (await conn.execute(
@@ -642,6 +651,23 @@ async def profile_gifts(request):
         selected = gift_pin_keys(source_items, pins.get(source))
         for gift in source_items:
             gift["pinned"] = gift["pin_id"] in selected and not gift["hidden"]
+    # Telegram may take several seconds; check current permissions before returning.
+    fresh = await target_for(request)
+    fields = await visible_fields(db, fresh, uid)
+    if "gifts" not in fields:
+        if not await theme_allowed(fresh, fields):
+            raise web.HTTPNotFound()
+        # A visible NFT appearance does not grant access to the collection.
+        backdrop = None
+        for gift in items:
+            if gift["hidden"] or not gift["pinned"]:
+                continue
+            item = PROFILE_GIFTS.get(gift["sku"], {}) if gift["source"] == "nora" else gift.get("item", {})
+            unique = item.get("collectible") if gift["source"] == "nora" else item.get("slug") and item.get("number")
+            if unique and item.get("center") and item.get("edge"):
+                backdrop = {key: item[key] for key in ("center", "edge", "pattern") if key in item}
+                break
+        return web.json_response({"theme_only": True, "theme_backdrop": backdrop})
     return web.json_response({"items": items, "count": count[0] + telegram_count,
                               "catalog": PROFILE_GIFTS, "own": own,
                               "telegram_available": available})
@@ -732,7 +758,14 @@ async def send_profile_gift(request):
             "SELECT 1 FROM mini_friend_blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?)",
             (uid,target_id,target_id,uid)
         )).fetchone()
-        if (not recipient or (uid != target_id and (recipient["profile_private"] or block))
+        gift_access = True
+        if recipient and uid != target_id and recipient["profile_private"]:
+            state = await (await conn.execute(
+                "SELECT json_extract(value, '$.gifts') FROM bot_state WHERE key=?",
+                (f"profile_visibility:{target_id}",),
+            )).fetchone()
+            gift_access = bool(state and state[0] == 1)
+        if (not recipient or (uid != target_id and (not gift_access or block))
                 or not app_profile_ready(dict(recipient))):
             raise ValueError("Профиль недоступен")
         if sender["cookie_debt"]:

@@ -934,7 +934,12 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
                  'winter-scene.js', 'winter-courtyard.webp', 'winter-theme.mp3'):
         app.router.add_get('/'+name, lambda r, n=name: web.FileResponse(ROOT / n))
     app.router.add_get('/gift-art/{sku}.json', gift_animation)
-    app.router.add_get('/gift-art/toilet-pattern.svg', lambda _: web.FileResponse(ROOT / 'gift-art' / 'toilet-pattern.svg', headers={'Content-Type': 'image/svg+xml'}))
+    app.router.add_get(
+        '/gift-art/toilet-pattern.svg',
+        lambda _: web.FileResponse(
+            ROOT / 'gift-art' / 'toilet-pattern.svg', headers={'Content-Type': 'image/svg+xml'},
+        ),
+    )
     from community_bot.telegram_profile_gifts import gift_media
     app.router.add_get('/telegram-gift-art/{key}', gift_media)
     for name in ('three.module.js', 'three.core.js', 'lottie-light.min.js'):
