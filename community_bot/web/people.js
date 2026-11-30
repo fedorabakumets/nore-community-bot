@@ -198,7 +198,6 @@ window.NoraPeople = (() => {
 
 /* Profile gifts: mount only into real profiles, not the swipe preview. */
 (() => {
-  const giftIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v9h14v-9M12 8v13M12 8C4 8 5 1 9 4c2 1 3 4 3 4s1-3 3-4c4-3 5 4-3 4Z"/></svg>';
   const t = s => NoraI18n.t(s);
   function node(tag, cls, label) {
     const n = document.createElement(tag);
@@ -366,6 +365,6 @@ window.NoraPeople = (() => {
     queueMicrotask(()=>{scheduled=false;sync()});
   });
   for(const root of [document.querySelector('#app'),document.querySelector('#sheet')])if(root)
-    observer.observe(root,{childList:true,subtree:true,attributes:root.id==='sheet',attributeFilter:['open']});
+    observer.observe(root,{childList:true,subtree:true,...(root.id==='sheet'?{attributes:true,attributeFilter:['open']}: {})});
   sync();
 })();
