@@ -256,6 +256,16 @@ async def handle_inline(
     section = next((item for item in SECTIONS if item[0] == exact), None)
     button = launch_button(section[1] if section else "home")
     results = []
+    widgets = {"виджет кошелек": "wallet", "виджет репутация": "reputation", "репутация": "reputation"}
+    if text in widgets:
+        kind = widgets[text]
+        label = "Кошелёк" if kind == "wallet" else "Репутация"
+        await query.answer(
+            results=[], button=InlineQueryResultsButton(text=f"Открыть виджет: {label}",
+                                                        start_parameter=f"widget_{kind}"),
+            cache_time=0, is_personal=True,
+        )
+        return
     try:
         if not text:
             results = [section_result(username, item) for item in SECTIONS] + search_menu(username)
