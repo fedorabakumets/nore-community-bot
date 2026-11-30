@@ -1665,7 +1665,12 @@ window.NoraPortrait = (() => {
     const el=scrollOf(s);
     return el?Math.max(0,el.scrollHeight-el.clientHeight):0;
   };
-  const pos = s => Math.min(limit(s),Math.max(0,s===own?window.scrollY:dialog()?.scrollTop||0));
+  const rawPos=s=>s===own?window.scrollY:dialog()?.scrollTop||0;
+  const pos=s=>Math.min(limit(s),Math.max(0,rawPos(s)));
+  function writeScroll(s,value) {
+    const el=scrollOf(s);
+    if(el&&Math.abs(rawPos(s)-value)>.5) el.scrollTop=value;
+  }
   const revealDistance=200, collapseDistance=200;
   const clamp01=n=>Math.max(0,Math.min(1,n));
   const ease=n=>1-Math.pow(1-n,3);
@@ -1714,14 +1719,11 @@ window.NoraPortrait = (() => {
     if (!host||reduced.matches) return;
     host.dataset.noraEdgeDragging='true';
     const cover=g.edge==='top'&&s.expanded&&photoOf(s)?.querySelector('img');
-    const amount=rubber(distance,cover?42:g.edge==='top'?24:18);
-    if(cover) {
-      host.style.setProperty('--nora-edge-stretch',amount.toFixed(2)+'px');
-      host.style.removeProperty('--nora-edge-shift');
-    } else {
-      host.style.removeProperty('--nora-edge-stretch');
-      host.style.setProperty('--nora-edge-shift','0 '+(g.edge==='top'?amount:-amount).toFixed(2)+'px');
-    }
+    if(cover) host.style.setProperty('--nora-edge-stretch',rubber(distance,42).toFixed(2)+'px');
+    else host.style.removeProperty('--nora-edge-stretch');
+    // Never translate the scroll content itself: transformed overflow changes the
+    // scroll extent and can fight native momentum at the bottom.
+    host.style.removeProperty('--nora-edge-shift');
   }
   function drawReveal(g,progress) {
     const host=hostOf(g.state);
@@ -1819,8 +1821,9 @@ window.NoraPortrait = (() => {
     sync(); endGesture();
     if(e.touches.length!==1) return;
     const s=active(e.target), p=e.touches[0];
-    if(!s||e.target.closest('input,textarea,select,[contenteditable],.profile-track,.profile-library-open')) return;
+    if(!s||e.target.closest('input,textarea,select,[contenteditable]')) return;
     gesture={state:s,id:p.identifier,x:p.clientX,y:p.clientY,lastY:p.clientY,
+      guardOnly:!!e.target.closest('.profile-track,.profile-library-open'),
       anchor:null,edge:null,locked:false,progress:0};
   }
   function touchMove(e) {
@@ -1832,21 +1835,34 @@ window.NoraPortrait = (() => {
     if(!g.locked&&Math.abs(dx)>Math.max(12,Math.abs(dy)*1.2)) {endGesture();return;}
     if(!g.locked) {
       const y=pos(g.state),max=limit(g.state);
-      const edge=step>0&&y<=2?'top':step<0&&y<=2&&g.state.expanded&&photoOf(g.state)?.querySelector('img')?'collapse':step<0&&y>=max-2?'bottom':null;
+      const edge=step>0&&y<=2?(g.guardOnly||!photoOf(g.state)?.querySelector('img')?'guard-top':'top'):
+        step<0&&y<=2&&!g.guardOnly&&g.state.expanded&&photoOf(g.state)?.querySelector('img')?'collapse':
+        step<0&&y>=max-2?'bottom':
+        g.guardOnly&&step>0&&step>=y?'guard-top':
+        step<0&&-step>=max-y?'bottom':null;
       if(!edge) {g.edge=null;g.anchor=null;g.lastY=p.clientY;return;}
       if(g.edge!==edge) {g.edge=edge;g.anchor=g.lastY;}
-      const distance=(p.clientY-g.anchor)*(edge==='top'?1:-1);
+      const distance=(p.clientY-g.anchor)*(edge==='top'||edge==='guard-top'?1:-1);
       if(distance<3) {g.lastY=p.clientY;return;}
       if(!e.cancelable) {endGesture();return;}
       g.locked=true;
       g.startVisual=reduced.matches?Number(g.state.expanded):g.state.visual;
       if((edge==='top'||edge==='collapse')&&photoOf(g.state)?.querySelector('img')) stopReveal(g.state);
-      // Clamp any residual native WebView scroll before moving only the profile.
-      const el=scrollOf(g.state);
-      if(el) el.scrollTop=edge==='bottom'?max:0;
+      // Clamp only when the boundary is first reached; do not repeatedly force
+      // scrollTop while native scrolling is settling.
+      writeScroll(g.state,edge==='bottom'?max:0);
+      if(edge==='bottom'||edge==='guard-top') g.boundaryY=edge==='bottom'?max:0;
     }
     g.lastY=p.clientY;
     if(e.cancelable) e.preventDefault();
+    if(g.edge==='bottom'||g.edge==='guard-top') {
+      // Reversing direction resumes scroll immediately, without a rubber-band
+      // dead zone. Outward motion is consumed without layout or style writes.
+      const y=pos(g.state),max=limit(g.state);
+      const next=Math.min(max,Math.max(0,y-step));
+      if(Math.abs(next-y)>.5) writeScroll(g.state,next);
+      return;
+    }
     const distance=Math.max(0,(p.clientY-g.anchor)*(g.edge==='top'?1:-1));
     if(g.edge==='collapse') {
       const threshold=reduced.matches?46:collapseDistance;
@@ -1864,7 +1880,7 @@ window.NoraPortrait = (() => {
       }
       // Continue the same upward swipe as ordinary bounded scrolling.
       const el=scrollOf(g.state);
-      if(el) el.scrollTop=Math.min(limit(g.state),Math.max(0,distance-travel));
+      if(el) writeScroll(g.state,Math.min(limit(g.state),Math.max(0,distance-travel)));
       return;
     }
     if(g.edge==='top'&&!g.revealed&&g.startVisual<1&&photoOf(g.state)?.querySelector('img')) {
