@@ -29,12 +29,12 @@ from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.filters import StateFilter
 from aiogram.types import CallbackQuery, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
-from community_bot.recipient_errors import message_error, send_error
 from community_bot.config import Settings
 from community_bot.database import Database
 from community_bot.ephemeral import delete_user_command
 from community_bot.pet_care import care_error
 from community_bot.pet_progress import VIDEO_DAILY_LIMIT, moscow_now
+from community_bot.recipient_errors import message_error, send_error
 from community_bot.song_worker import MAX_FILE_BYTES, Song, SongError
 
 router = Router(name="song_requests")
@@ -365,7 +365,9 @@ async def send_song(bot, db: Database, choice: Choices, song: Song) -> None:
             return
         remaining = await _remaining(db, choice.user_id, choice.chat_id)
         if remaining:
-            await send_error(bot, choice.chat_id, choice.user_id, f"Следующую песню можно запросить через {remaining} сек.")
+            await send_error(
+                bot, choice.chat_id, choice.user_id, f"Следующую песню можно запросить через {remaining} сек.",
+            )
             return
         cache_key = f"song:file_id:{song.id}"
         cached = await db.get_bot_state(cache_key)
@@ -403,7 +405,9 @@ async def send_song(bot, db: Database, choice: Choices, song: Song) -> None:
             await send_error(bot, choice.chat_id, choice.user_id, str(exc))
         except Exception:
             logger.exception("Song download failed for track %s", song.id)
-            await send_error(bot, choice.chat_id, choice.user_id, "Ошибка загрузки песни. Проверь сессию или попробуй другой трек.")
+            await send_error(
+                bot, choice.chat_id, choice.user_id, "Ошибка загрузки песни. Проверь сессию или попробуй другой трек.",
+            )
         finally:
             try:
                 await status.delete()
