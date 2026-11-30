@@ -468,3 +468,18 @@ async def test_profile_gift_pins_have_independent_source_limits(env, monkeypatch
     result = json.loads((await profile_gifts(Request(env, uid=8, target="9"))).body)
     assert len([gift for gift in result["items"] if gift["pinned"]]) == 6
     assert next(gift for gift in result["items"] if gift["pin_id"] == new["pin_id"])["pinned"]
+
+
+async def test_golden_throne_theme_requires_gift_ownership(env):
+    from community_bot.social_profiles import PROFILE_GIFTS
+    db = env.db
+    assert PROFILE_GIFTS["toilet"]["collectible"] is True
+    assert not PROFILE_GIFTS["heels"].get("collectible")
+    change = Request(env, uid=9, body={"theme": "toilet"})
+    assert (await save_profile_theme(change)).status == 403
+    await db.execute("INSERT INTO profile_gifts(sender_id,recipient_id,sku,price,request_id,created_at) VALUES(8,9,'toilet',1000,'golden-theme-test','2026-11-30')")
+    assert json.loads((await save_profile_theme(change)).body) == {"theme": "toilet"}
+    assert json.loads((await profile(Request(env, uid=8, target="9"))).body)["theme"] == "toilet"
+    assert (await save_profile_theme(Request(env, uid=8, body={"theme": "toilet"}))).status == 403
+    await db.execute("DELETE FROM profile_gifts WHERE recipient_id=9 AND sku='toilet'")
+    assert json.loads((await profile(Request(env, uid=8, target="9"))).body)["theme"] == "black"

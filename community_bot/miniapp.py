@@ -268,13 +268,14 @@ async def overview(request):
     used = await db.reputation_actions_today(user['user_id'], today)
     role = await effective_role(db, settings, user['user_id'])
     from community_bot.music_library import saved_track_summary
-    from community_bot.profile_theme import appearance
+    from community_bot.profile_theme import appearance, owns_toilet_theme
     from community_bot.profile_track import get_track
     from community_bot.role_prefixes import prefix_for
 
     likes, theme = await appearance(db, user['user_id'])
     stats = {
         'likes': likes, 'theme': theme,
+        'toilet_theme_available': await owns_toilet_theme(db, user['user_id']),
         'shield_expires_at': await db.hate_shield_expiry(user['user_id']),
         'prefix': await prefix_for(db, settings, user['user_id']),
         'fill_percent': profile_fill_percent(user), 'reputation_cap': reputation_cap(user),
@@ -537,7 +538,7 @@ async def profile_privacy(request):
 
 
 async def save_profile_theme(request):
-    from community_bot.profile_theme import DEFAULT_THEME, THEMES, set_theme
+    from community_bot.profile_theme import DEFAULT_THEME, THEMES, owns_toilet_theme, set_theme
 
     payload = await request.json()
     theme = payload.get('theme') if isinstance(payload, dict) and set(payload) == {'theme'} else None
@@ -545,6 +546,8 @@ async def save_profile_theme(request):
         theme = DEFAULT_THEME  # Previously opened Mini Apps can still send this choice.
     if not isinstance(theme, str) or theme not in THEMES:
         return web.json_response({'error': 'Выбери цвет из палитры'}, status=400)
+    if theme == 'toilet' and not await owns_toilet_theme(request.app['db'], request['actor']['id']):
+        return web.json_response({'error': 'Оформление доступно владельцам золотого унитаза'}, status=403)
     await set_theme(request.app['db'], request['actor']['id'], theme)
     return web.json_response({'theme': theme})
 
@@ -932,6 +935,7 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
                  'winter-scene.js', 'winter-courtyard.webp', 'winter-theme.mp3'):
         app.router.add_get('/'+name, lambda r, n=name: web.FileResponse(ROOT / n))
     app.router.add_get('/gift-art/{sku}.json', gift_animation)
+    app.router.add_get('/gift-art/toilet-pattern.svg', lambda _: web.FileResponse(ROOT / 'gift-art' / 'toilet-pattern.svg', headers={'Content-Type': 'image/svg+xml'}))
     from community_bot.telegram_profile_gifts import gift_media
     app.router.add_get('/telegram-gift-art/{key}', gift_media)
     for name in ('three.module.js', 'three.core.js', 'lottie-light.min.js'):

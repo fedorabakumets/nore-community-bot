@@ -585,7 +585,10 @@ async def share_track(request):
 PROFILE_GIFTS = {
     "heels": {"title": "Каблуки", "emoji": "👠", "price": 500, "animation": "/gift-art/heels.json"},
     "noodles": {"title": "Доширак", "emoji": "🍜", "price": 100, "animation": "/gift-art/noodles.json"},
-    "toilet": {"title": "Золотой унитаз", "emoji": "🚽", "price": 1000, "animation": "/gift-art/toilet.json"},
+    "toilet": {"title": "Золотой унитаз", "emoji": "🚽", "price": 1000, "animation": "/gift-art/toilet.json",
+               "collectible": True, "center": "#745529", "edge": "#211a16",
+               "pattern": "/gift-art/toilet-pattern.svg", "backdrop": "Золотой трон",
+               "symbol": "Королевские регалии"},
 }
 
 

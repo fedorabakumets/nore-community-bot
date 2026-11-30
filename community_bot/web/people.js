@@ -284,6 +284,7 @@ window.NoraPeople = (() => {
     return badge;
   }
   function backdrop(el,item){
+    if(item.collectible)el.classList.add('nora-gift-collectible');
     if(item.center&&item.edge)el.style.background='radial-gradient(circle,'+item.center+','+item.edge+')';
     if(item.pattern){const pattern=node('span','nora-gift-pattern');pattern.style.backgroundImage='url("'+item.pattern+'")';el.prepend(pattern);}
   }
@@ -363,14 +364,15 @@ window.NoraPeople = (() => {
 
 
   // Only pinned, genuinely collectible gifts with real backdrop data.
+  const toiletTheme={center:'#745529',edge:'#211a16',pattern:'url("/gift-art/toilet-pattern.svg")'};
   const hexColor=value=>typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value);
   function giftTheme(result) {
     for(const gift of result.items||[]){
       if(gift.hidden||!gift.pinned)continue;
-      const item=gift.item;
-      const unique=gift.source==='telegram' ? Boolean(item?.slug&&item?.number) : gift.source==='nora'&&item?.is_nft===true;
+      const item=gift.source==='nora'?result.catalog?.[gift.sku]:gift.item;
+      const unique=gift.source==='telegram' ? Boolean(item?.slug&&item?.number) : gift.source==='nora'&&item?.collectible===true;
       if(!unique||!hexColor(item.center)||!hexColor(item.edge))continue;
-      const pattern=/^\/telegram-gift-art\/[0-9a-f]{64}$/.test(item.pattern||'')?'url("'+item.pattern+'")':'none';
+      const pattern=(/^\/telegram-gift-art\/[0-9a-f]{64}$/.test(item.pattern||'')||item.pattern==='/gift-art/toilet-pattern.svg')?'url("'+item.pattern+'")':'none';
       return {center:item.center,edge:item.edge,pattern};
     }
     return null;
@@ -419,6 +421,7 @@ window.NoraPeople = (() => {
       ownThemeId=id;ownThemeAt=0;ownThemeResult=null;
       paintGiftTheme(document.documentElement,null);
     }
+    if(data?.profile?.theme==='toilet'){paintGiftTheme(document.documentElement,toiletTheme);return;}
     if(data?.profile?.theme!=='nft'){
       paintGiftTheme(document.documentElement,null);
       return;
@@ -429,6 +432,7 @@ window.NoraPeople = (() => {
     fetchGifts(id).then(result=>ownGiftTheme(result,id)).catch(()=>{});
   }
   function syncForeignGiftTheme(profile){
+    if(profile?.dataset.profileTheme==='toilet'){paintGiftTheme($('#sheet'),toiletTheme);return;}
     if(!profile||profile.dataset.profileTheme!=='nft'){paintGiftTheme($('#sheet'),null);return;}
     const section=profile.querySelector('.nora-profile-gifts');
     const result=section&&giftResults.get(section);
@@ -446,8 +450,8 @@ window.NoraPeople = (() => {
     if(!item)return null;
     const card=node('button','nora-gift-card'+(gift.hidden?' is-hidden':''));
     card.setAttribute('aria-label',t(item.title)+(item.number?' #'+item.number:'')+' · '+(imported?'Telegram':gift.sender));
-    if(imported)backdrop(card,item);
-    else card.append(node('span','nora-gift-sender',Array.from(gift.sender||'?')[0].toUpperCase()));
+    if(imported||item.collectible)backdrop(card,item);
+    if(!imported)card.append(node('span','nora-gift-sender',Array.from(gift.sender||'?')[0].toUpperCase()));
     card.append(giftArt(item),sourceBadge(gift.source));
     if(gift.hidden)card.append(node('span','nora-gift-hidden','◉'));
     if(fromCollection&&gift.pinned)card.append(node('span','nora-gift-hidden','📌'));
@@ -550,7 +554,30 @@ window.NoraPeople = (() => {
         link.onclick=()=>{const url='https://t.me/nft/'+item.slug;if(tg?.openTelegramLink)tg.openTelegramLink(url);else window.open(url,'_blank','noopener');};
         body.append(link);
       }
-    }else body.append(art,node('p','',t('От')+' '+gift.sender));
+    }else {
+      if(item.collectible){art.classList.add('nora-gift-imported-large');backdrop(art,item);}
+      body.append(art,node('p','',t('От')+' '+gift.sender));
+      if(item.collectible){
+        body.append(node('p','nora-gift-date',t('Коллекционный подарок Норы')+' · '+t(item.backdrop)));
+        if(own){
+          const style=node('button','primary',t(data.profile?.theme==='toilet'?'Снять оформление':'Применить оформление'));
+          body.append(style);
+          style.onclick=async()=>{
+            if(d.dataset.pending)return;
+            d.dataset.pending='1';style.disabled=close.disabled=true;
+            try{
+              const result=await api('profile/theme',{theme:data.profile?.theme==='toilet'?'black':'toilet'});
+              data.profile.theme=result.theme;
+              data.profile.toilet_theme_available=true;
+              window.NoraWinter?.refreshTheme(true);
+              applyProfileTheme(data.profile);
+              d.close();toast(t('Оформление сохранено'));
+            }catch(e){toast(e.message)}
+            finally{delete d.dataset.pending;style.disabled=close.disabled=false}
+          };
+        }
+      }
+    }
     const date=new Date(gift.created_at);
     if(!Number.isNaN(date.getTime()))body.append(node('p','nora-gift-date',date.toLocaleDateString(NoraI18n.locale)));
     if(own&&!gift.hidden&&gift.pin_id){
@@ -591,11 +618,15 @@ window.NoraPeople = (() => {
     body.append(grid);
     for(const [sku,item] of Object.entries(catalog)){
       const b=node('button','nora-gift-card nora-gift-choice');
+      if(item.collectible)backdrop(b,item);
       b.append(giftArt(item),node('span','nora-gift-price',number(item.price)+' 🍪'));
       b.setAttribute('aria-label',t(item.title)+' · '+number(item.price)+' 🍪');
       grid.append(b);
       b.onclick=()=>{
-        body.replaceChildren(giftArt(item,true),node('p','',t(item.title)),node('p','nora-gift-price',number(item.price)+' 🍪'));
+        const preview=giftArt(item,true);
+        if(item.collectible){preview.classList.add('nora-gift-imported-large');backdrop(preview,item);}
+        body.replaceChildren(preview,node('p','',t(item.title)),node('p','nora-gift-price',number(item.price)+' 🍪'));
+        if(item.collectible)body.append(node('p','nora-gift-date',t('Включает эксклюзивное оформление профиля')));
         const balance=node('p','nora-gift-date',t('Твой баланс')+': '+number(data.user.cookies)+' 🍪');
         const confirm=node('button','primary',t(own?'Купить подарок':'Отправить подарок'));
         const back=node('button','secondary',t('Назад'));
@@ -609,6 +640,7 @@ window.NoraPeople = (() => {
           try{
             const r=await api(endpoint(id),{sku,request_id});
             if(data?.user)data.user.cookies=r.balance;
+            if(own&&sku==='toilet'&&data.profile)data.profile.toilet_theme_available=true;
             d.close();toast(t(own?'Подарок куплен!':'Подарок отправлен!'));load(section);
             try{tg?.HapticFeedback?.notificationOccurred('success')}catch{}
           }catch(e){toast(e.message)}
@@ -641,7 +673,8 @@ window.NoraPeople = (() => {
     const own=document.querySelector('#app[data-screen="lk"] .lk-screen');
     if(own&&data?.user)mount(own,true,data.user.user_id);
     const other=document.querySelector('#sheet[open] #person-profile');
-    if(!other||other.dataset.profileTheme!=='nft'||!other.querySelector('.nora-profile-gifts'))paintGiftTheme($('#sheet'),null);
+    if(other?.dataset.profileTheme==='toilet')paintGiftTheme($('#sheet'),toiletTheme);
+    else if(!other||other.dataset.profileTheme!=='nft'||!other.querySelector('.nora-profile-gifts'))paintGiftTheme($('#sheet'),null);
     if(other) {
       other.querySelectorAll('.person-actions button:not([aria-label])').forEach(button=>{
         button.setAttribute('aria-label',button.textContent.trim());
