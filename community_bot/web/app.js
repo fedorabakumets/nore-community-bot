@@ -1,5 +1,19 @@
 'use strict';
 const tg = window.Telegram?.WebApp;
+// Suppress browser viewport zoom, not app-owned gestures or desktop zoom.
+(function lockMobileViewportZoom() {
+  const mobile=matchMedia('(pointer:coarse)');
+  const enabled=()=>['ios','android','android_x'].includes(tg?.platform)||mobile.matches;
+  const sync=()=>document.documentElement.classList.toggle('nora-no-viewport-zoom',enabled());
+  const prevent=event=>{if(enabled()&&event.cancelable)event.preventDefault();};
+  sync();
+  mobile.addEventListener?.('change',sync);
+  for(const type of ['gesturestart','gesturechange','gestureend'])
+    document.addEventListener(type,prevent,{capture:true,passive:false});
+  document.addEventListener('touchmove',event=>{
+    if(event.touches.length>1)prevent(event);
+  },{capture:true,passive:false});
+})();
 function syncTelegramPalette() {
   const root = document.documentElement;
   const scene = document.querySelector('#sheet[open].nora-profile-music:has(#person-profile)')
@@ -1652,7 +1666,7 @@ window.NoraPortrait = (() => {
     return el?Math.max(0,el.scrollHeight-el.clientHeight):0;
   };
   const pos = s => Math.min(limit(s),Math.max(0,s===own?window.scrollY:dialog()?.scrollTop||0));
-  const revealDistance=112;
+  const revealDistance=112, collapseDistance=112;
   function rubber(distance,cap) {
     return cap*(1-Math.exp(-Math.max(0,distance)*.55/cap));
   }
@@ -1690,6 +1704,7 @@ window.NoraPortrait = (() => {
   function endGesture() {
     if(gesture) clearEdge(gesture.state);
     gesture=null;
+    queue();
   }
   function syncOne(s, host, key) {
     if (!host) return;
@@ -1757,7 +1772,7 @@ window.NoraPortrait = (() => {
     for(const s of [own,other]) {
       const photo=photoOf(s);
       if(s.key&&photo?.querySelector('img')) photo.setAttribute('aria-expanded',String(s.expanded));
-      if(s.key&&s.expanded&&performance.now()>=s.until&&pos(s)>65) setStage(s,false);
+      if(s.key&&s.expanded&&gesture?.state!==s&&pos(s)>65) setStage(s,false);
     }
   }
   function queue() { if(!frame) frame=requestAnimationFrame(check); }
@@ -1778,7 +1793,7 @@ window.NoraPortrait = (() => {
     if(!g.locked&&Math.abs(dx)>Math.max(12,Math.abs(dy)*1.2)) {endGesture();return;}
     if(!g.locked) {
       const y=pos(g.state),max=limit(g.state);
-      const edge=step>0&&y<=2?'top':step<0&&y>=max-2?'bottom':null;
+      const edge=step>0&&y<=2?'top':step<0&&y<=2&&g.state.expanded&&photoOf(g.state)?.querySelector('img')?'collapse':step<0&&y>=max-2?'bottom':null;
       if(!edge) {g.edge=null;g.anchor=null;g.lastY=p.clientY;return;}
       if(g.edge!==edge) {g.edge=edge;g.anchor=g.lastY;}
       const distance=(p.clientY-g.anchor)*(edge==='top'?1:-1);
@@ -1787,11 +1802,28 @@ window.NoraPortrait = (() => {
       g.locked=true;
       // Clamp any residual native WebView scroll before moving only the profile.
       const el=scrollOf(g.state);
-      if(el) el.scrollTop=edge==='top'?0:max;
+      if(el) el.scrollTop=edge==='bottom'?max:0;
     }
     g.lastY=p.clientY;
     if(e.cancelable) e.preventDefault();
     const distance=Math.max(0,(p.clientY-g.anchor)*(g.edge==='top'?1:-1));
+    if(g.edge==='collapse') {
+      const threshold=reduced.matches?46:collapseDistance;
+      g.progress=Math.min(1,distance/threshold);
+      if(!g.collapsed&&g.progress<1) {
+        drawReveal(g,1-g.progress);
+        return;
+      }
+      if(!g.collapsed) {
+        setStage(g.state,false);
+        clearEdge(g.state);
+        g.collapsed=true;
+      }
+      // Continue the same upward swipe as ordinary bounded scrolling.
+      const el=scrollOf(g.state);
+      if(el) el.scrollTop=Math.min(limit(g.state),Math.max(0,distance-threshold));
+      return;
+    }
     if(g.edge==='top'&&!g.state.expanded&&photoOf(g.state)?.querySelector('img')) {
       const threshold=reduced.matches?46:revealDistance;
       g.progress=Math.min(1,distance/threshold);
@@ -1815,6 +1847,7 @@ window.NoraPortrait = (() => {
       if(e.cancelable) e.preventDefault();
       suppressTapUntil=performance.now()+650;
       if(g.edge==='top'&&!g.state.expanded&&g.progress>=.55) setStage(g.state,true);
+      if(g.edge==='collapse'&&g.state.expanded&&g.progress>=.45) setStage(g.state,false);
     }
     endGesture();
   }
