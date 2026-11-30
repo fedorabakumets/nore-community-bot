@@ -343,7 +343,7 @@ body:has(.nora-game-screen) .winter-rail { visibility: hidden; }
 
 /* A temporary palette for the whole shell, including Telegram's chrome. */
 :root[data-app-theme="winter"],
-:root[data-app-theme="winter"] #sheet:has(#person-profile) {
+#sheet:has(#person-profile[data-profile-theme="winter"]) {
   color-scheme: dark;
   --nora-background: #06170f;
   --nora-surface: #10291e;

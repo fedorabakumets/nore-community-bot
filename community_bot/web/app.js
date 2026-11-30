@@ -16,19 +16,20 @@ const tg = window.Telegram?.WebApp;
 })();
 function syncTelegramPalette() {
   const root = document.documentElement;
-  const scene = document.querySelector('#sheet[open].nora-profile-music:has(#person-profile)')
-    || document.querySelector('body.nora-profile-music:has(#app[data-screen="lk"])');
+  const foreign = document.querySelector('#sheet[open]:has(#person-profile)');
+  const scene = foreign ? (foreign.classList.contains('nora-profile-music') ? foreign : null)
+    : document.querySelector('body.nora-profile-music:has(#app[data-screen="lk"])');
   const giftSheet = document.querySelector('#sheet[open][data-gift-theme]:has(#person-profile)');
   const giftRoot = root.hasAttribute('data-gift-theme')&&!root.hasAttribute('data-nora-winter');
   const giftScope = giftSheet || (giftRoot&&!document.querySelector('#sheet[open]:has(#person-profile)')?root:null);
-  const color = (giftScope?.style.getPropertyValue('--gift-edge') || getComputedStyle(scene || root).getPropertyValue(
+  const color = (giftScope?.style.getPropertyValue('--gift-edge') || getComputedStyle(scene || foreign || root).getPropertyValue(
     scene ? '--theme-music-bg' : '--nora-background'
   ).trim()) || (scene ? '#354451' : '#111013');
   root.classList.toggle('nora-music-shell', !!scene);
   if (scene) root.style.setProperty('--active-music-bg', color);
   else root.style.removeProperty('--active-music-bg');
   $('meta[name="theme-color"]')?.setAttribute('content', color);
-  const desktopHeader = !scene && !giftScope && document.body.classList.contains('nora-desktop') &&
+  const desktopHeader = !scene && !foreign && !giftScope && document.body.classList.contains('nora-desktop') &&
     !document.querySelector('#app:is([data-screen="dot"], [data-screen="poker"]), .nora-game-screen');
   const headerColor = desktopHeader ? getComputedStyle(root).getPropertyValue('--nora-surface').trim() || color : color;
   for (const [method, version] of [['setBackgroundColor','6.1'], ['setHeaderColor','6.9'], ['setBottomBarColor','7.10']]) {
@@ -58,14 +59,17 @@ const number=n=>new Intl.NumberFormat(NoraI18n.locale).format(Number(n||0));
 const profileLikeText=likes=>`${likes>=50?'💜':'❤️'} ${number(likes)}`;
 const profileThemes = Object.freeze({
   black: 'Чёрный', white: 'Белый', blue: 'Нежно-голубой', yellow: 'Жёлтый',
-  mint: 'Мятный', pink: 'Розовый', purple: 'Фиолетовый', red: 'Красный'
+  mint: 'Мятный', pink: 'Розовый', purple: 'Фиолетовый', red: 'Красный',
+  nft: 'NFT-подарок', winter: 'Новогодняя'
 });
 function profileTheme(profile) {
   return Object.hasOwn(profileThemes, profile?.theme) ? profile.theme : '';
 }
 function applyProfileTheme(profile) {
   const root = document.documentElement;
-  const theme = root.hasAttribute('data-nora-winter') ? 'winter' : profileTheme(profile) || 'black';
+  const selected = profileTheme(profile) || 'black';
+  window.NoraGiftAppearance?.refresh();
+  const theme = selected === 'winter' ? (root.hasAttribute('data-nora-winter') ? 'winter' : 'black') : selected === 'nft' ? 'black' : selected;
   if (root.dataset.appTheme === theme) return;
   root.dataset.appTheme = theme;
   syncTelegramPalette();

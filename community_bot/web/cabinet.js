@@ -96,12 +96,12 @@ window.NoraCabinet=(()=>{
   }
   function reputationSheet(){const u=data.user,p=data.profile;sheet(`${sheetHeading(NoraI18n.t("Репутация и лимиты"))}<section class="lk-reputation"><div class="lk-rep-overview"><span class="lk-medal" aria-hidden="true">${medal()}</span><div><b class="lk-tier">${esc(NoraI18n.t(p.tier))}</b><strong>${number(u.reputation)} / 100</strong><small>${NoraI18n.html("Скидка в магазине")} ${number(p.discount)}%</small></div><progress max="100" value="${Math.min(100,Math.max(0,Number(u.reputation)))}" aria-label="${NoraI18n.html("Репутация")}"></progress></div><div class="lk-limit-list">${statRow(NoraI18n.t("Действий осталось сегодня"),number(p.actions_left)+' / '+number(p.daily_actions),'daily')}${statRow(NoraI18n.t("Запросов к Норе ИИ в день"),number(p.ai_daily_requests),'ai')}${statRow(NoraI18n.t("Потолок репутации"),number(p.reputation_cap),'cap')}${statRow(NoraI18n.t("Предупреждения"),number(u.warnings),'warnings')}${statRow(NoraI18n.t("Щиты от −реп"),number(u.hate_shields),'shields')}${statRow(NoraI18n.t("Можно ставить −реп"),p.can_minus?NoraI18n.t("Да"):NoraI18n.t("Нет"),'minus')}</div><div class="lk-fill"><div><b>${NoraI18n.html("Заполнение профиля")} ${q('fill')}</b><strong>${number(p.fill_percent)}%</strong></div><div class="lk-fill-checks">${p.blocks.map(x=>`<span class="${x.filled?'filled':''}"><i>${x.filled?'✓':'○'}</i> ${esc(NoraI18n.t(x.title))}</span>`).join('')}</div>${p.fill_percent<100?("<button class=\"lk-edit\" id=\"edit-profile\">" + NoraI18n.html("Заполнить профиль") + "</button>"):''}</div><button class="text-btn lk-levels" data-lk-levels>${NoraI18n.html("Все уровни и возможности ›")}</button><p class="footer-note lk-reset">${NoraI18n.html("↻ Обновление лимитов ·")} ${esc(p.timezone==='Europe/Moscow'?NoraI18n.t("Москва"):p.timezone)}</p></section>`)}
   function themePicker() {
-    const title = NoraI18n.html("Цвет оформления");
+    const title = NoraI18n.html("Оформление");
     const selected = profileTheme(data.profile) || 'black';
     const options = Object.entries(profileThemes).map(([theme, label]) =>
       `<button type="button" data-lk-theme="${theme}" aria-pressed="${theme === selected}"${themePending?' disabled':''}><span class="lk-theme-swatch" aria-hidden="true"></span>${NoraI18n.html(label)}</button>`
     ).join('');
-    return `<section class="lk-theme-picker"><h3>${title}</h3><p class="sub">${NoraI18n.html("Один цвет для приложения и твоей карточки профиля.")}</p><div class="lk-theme-options" role="group" aria-label="${title}">${options}</div><p class="lk-theme-status" role="status" hidden></p></section>`;
+    return `<section class="lk-theme-picker"><h3>${title}</h3><p class="sub">${NoraI18n.html("Один стиль для приложения и твоего профиля. NFT-тема использует первый закреплённый коллекционный подарок; без него фон чёрный.")}</p><div class="lk-theme-options" role="group" aria-label="${title}">${options}</div><p class="lk-theme-status" role="status" hidden></p><div data-winter-settings hidden><button type="button" class="secondary" data-winter-action="sound" aria-pressed="true">${NoraI18n.html("Новогодняя музыка")}</button><details class="lk-winter-courtyard" data-winter-details hidden><summary>${NoraI18n.html("Зимний дворик")}</summary><div data-winter-slot></div></details></div></section>`;
   }
   document.addEventListener('click', async event => {
     const button = event.target.closest('button[data-lk-theme]');
@@ -120,6 +120,7 @@ window.NoraCabinet=(()=>{
     try {
       const result = await api('profile/theme', {theme: button.dataset.lkTheme});
       data.profile.theme = result.theme;
+      window.NoraWinter?.refreshTheme(true);
       applyProfileTheme(data.profile);
     } catch (error) {
       status.textContent = error.message;
@@ -130,7 +131,7 @@ window.NoraCabinet=(()=>{
       if (button.isConnected && $('#sheet').open) button.focus({preventScroll:true});
     }
   });
-  function settingsSheet(){sheet(`${sheetHeading(NoraI18n.t("Настройки профиля"))}${themePicker()}<div class="lk-settings-actions"><button class="secondary" id="edit-profile">${NoraI18n.html("Редактировать профиль")}</button><button class="secondary" data-lk-avatar>${data.has_avatar?NoraI18n.t("Заменить"):NoraI18n.t("Установить")} ${NoraI18n.html("фото")}</button><button class="secondary" data-presence-settings>${NoraI18n.html("Приватность и активность")}</button><button class="secondary" data-music-library>${NoraI18n.html("Мои треки и публичность")}</button><button class="secondary" data-lk-notices>${NoraI18n.html("Уведомления")}</button></div><p class="footer-note">${NoraI18n.html("Фото до")} ${AVATAR_MAX_MB} ${NoraI18n.html("МБ. Подойдут и оригиналы с камеры.")}<br>${NoraI18n.html("Профиль общий с ботом.")}</p>`)}
+  function settingsSheet(){sheet(`${sheetHeading(NoraI18n.t("Настройки профиля"))}${themePicker()}<div class="lk-settings-actions"><button class="secondary" id="edit-profile">${NoraI18n.html("Редактировать профиль")}</button><button class="secondary" data-lk-avatar>${data.has_avatar?NoraI18n.t("Заменить"):NoraI18n.t("Установить")} ${NoraI18n.html("фото")}</button><button class="secondary" data-presence-settings>${NoraI18n.html("Приватность и активность")}</button><button class="secondary" data-music-library>${NoraI18n.html("Мои треки и публичность")}</button><button class="secondary" data-lk-notices>${NoraI18n.html("Уведомления")}</button></div><p class="footer-note">${NoraI18n.html("Фото до")} ${AVATAR_MAX_MB} ${NoraI18n.html("МБ. Подойдут и оригиналы с камеры.")}<br>${NoraI18n.html("Профиль общий с ботом.")}</p>`);window.NoraWinter?.refreshTheme()}
   function walletScreen() {
     const w = data.wallet, u = data.user;
     return `<button class="text-btn" data-tab="lk">${NoraI18n.html("← Личный кабинет")}</button>

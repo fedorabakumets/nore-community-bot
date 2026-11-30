@@ -87,6 +87,7 @@ window.NoraPeople = (() => {
         const theme = profileTheme(p);
         if (profile.dataset.profileTheme !== theme) {
           profile.dataset.profileTheme = theme;
+          window.NoraGiftAppearance?.syncForeign(profile);
           syncTelegramPalette();
         }
         const likes=document.querySelector('[data-person-likes]');
@@ -361,28 +362,18 @@ window.NoraPeople = (() => {
   }};
 
 
-  // A collectible supplies a static palette and motif; never render Lottie as wallpaper.
-  const noraGiftThemes = {
-    heels:{center:'#a85575',edge:'#6e294a',motif:'M8 5h4l2 7 6 3v3H9l-3-7H4v7H2V7h4z'},
-    noodles:{center:'#be7943',edge:'#78502b',motif:'M5 8h14l-2 12H7z M3 5h18 M9 2l9 6 M12 2l7 5'},
-    toilet:{center:'#b79b55',edge:'#78602c',motif:'M5 3h7v8h9v3c0 3-3 5-6 5v2H8v-4c-2-1-3-3-3-6z M5 11h7'}
-  };
+  // Only pinned, genuinely collectible gifts with real backdrop data.
   const hexColor=value=>typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value);
   function giftTheme(result) {
-    const candidates=(result.items||[]).filter(gift=>!gift.hidden).map(gift=>{
-      const item=gift.source==='telegram'?gift.item:result.catalog?.[gift.sku];
-      const theme=gift.source==='telegram'?item:noraGiftThemes[gift.sku];
-      if(!theme||!hexColor(theme.center)||!hexColor(theme.edge))return null;
-      let pattern='none';
-      if(gift.source==='telegram'&&/^\/telegram-gift-art\/[0-9a-f]{64}$/.test(theme.pattern||''))
-        pattern='url("'+theme.pattern+'")';
-      else if(theme.motif){
-        const svg='<svg xmlns="http://www.w3.org/2000/svg" width="88" height="88" viewBox="0 0 88 88"><g fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path transform="translate(11 11) rotate(-18 12 12)" d="'+theme.motif+'"/><path transform="translate(55 55) rotate(-18 12 12)" d="'+theme.motif+'"/></g></svg>';
-        pattern='url("data:image/svg+xml,'+encodeURIComponent(svg)+'")';
-      }
-      return {center:theme.center,edge:theme.edge,pattern,pinned:gift.pinned};
-    }).filter(Boolean);
-    return candidates.find(gift=>gift.pinned)||candidates[0]||null;
+    for(const gift of result.items||[]){
+      if(gift.hidden||!gift.pinned)continue;
+      const item=gift.item;
+      const unique=gift.source==='telegram' ? Boolean(item?.slug&&item?.number) : gift.source==='nora'&&item?.is_nft===true;
+      if(!unique||!hexColor(item.center)||!hexColor(item.edge))continue;
+      const pattern=/^\/telegram-gift-art\/[0-9a-f]{64}$/.test(item.pattern||'')?'url("'+item.pattern+'")':'none';
+      return {center:item.center,edge:item.edge,pattern};
+    }
+    return null;
   }
   function shade(hex,limit) {
     const rgb=hex.slice(1).match(/../g).map(part=>parseInt(part,16));
@@ -415,24 +406,36 @@ window.NoraPeople = (() => {
     giftRequests.set(id,task);
     return task;
   }
-  let ownThemeId=null,ownThemeAt=0;
+  let ownThemeId=null,ownThemeAt=0,ownThemeResult=null;
   function ownGiftTheme(result,id){
     if(data?.user?.user_id!==id)return;
     ownThemeAt=Date.now();
-    const theme=giftTheme(result);
-    if(theme||result.telegram_available!==false)
-      paintGiftTheme(document.documentElement,theme);
+    if(result.telegram_available!==false||giftTheme(result))ownThemeResult=result;
+    if(data.profile?.theme==='nft')paintGiftTheme(document.documentElement,giftTheme(ownThemeResult||result));
   }
   function refreshOwnGiftTheme(){
     const id=data?.user?.user_id;
     if(id!==ownThemeId){
-      ownThemeId=id;ownThemeAt=0;
+      ownThemeId=id;ownThemeAt=0;ownThemeResult=null;
       paintGiftTheme(document.documentElement,null);
     }
+    if(data?.profile?.theme!=='nft'){
+      paintGiftTheme(document.documentElement,null);
+      return;
+    }
+    if(ownThemeResult)paintGiftTheme(document.documentElement,giftTheme(ownThemeResult));
     if(!id||document.hidden||Date.now()-ownThemeAt<120000)return;
     ownThemeAt=Date.now();
     fetchGifts(id).then(result=>ownGiftTheme(result,id)).catch(()=>{});
   }
+  function syncForeignGiftTheme(profile){
+    if(!profile||profile.dataset.profileTheme!=='nft'){paintGiftTheme($('#sheet'),null);return;}
+    const section=profile.querySelector('.nora-profile-gifts');
+    const result=section&&giftResults.get(section);
+    if(result)paintGiftTheme($('#sheet'),giftTheme(result));
+    else paintGiftTheme($('#sheet'),null);
+  }
+  window.NoraGiftAppearance={refresh:refreshOwnGiftTheme,syncForeign:syncForeignGiftTheme};
   document.addEventListener('visibilitychange',refreshOwnGiftTheme);
   setInterval(refreshOwnGiftTheme,120000);
 
@@ -487,7 +490,7 @@ window.NoraPeople = (() => {
       const result=await fetchGifts(id);
       if(!section.isConnected)return;
       if(result.own)ownGiftTheme(result,id);
-      else if(section.closest('#sheet[open] #person-profile'))paintGiftTheme($('#sheet'),giftTheme(result));
+      else if(section.closest('#sheet[open] #person-profile[data-profile-theme="nft"]'))paintGiftTheme($('#sheet'),giftTheme(result));
       section.hidden=false;
       section.querySelector('.nora-gift-count').textContent=number(result.count);
       const grid=section.querySelector('.nora-gift-grid');
@@ -638,7 +641,7 @@ window.NoraPeople = (() => {
     const own=document.querySelector('#app[data-screen="lk"] .lk-screen');
     if(own&&data?.user)mount(own,true,data.user.user_id);
     const other=document.querySelector('#sheet[open] #person-profile');
-    if(!other||!other.querySelector('.nora-profile-gifts'))paintGiftTheme($('#sheet'),null);
+    if(!other||other.dataset.profileTheme!=='nft'||!other.querySelector('.nora-profile-gifts'))paintGiftTheme($('#sheet'),null);
     if(other) {
       other.querySelectorAll('.person-actions button:not([aria-label])').forEach(button=>{
         button.setAttribute('aria-label',button.textContent.trim());
