@@ -54,6 +54,16 @@ class WidgetSession(AiohttpSession):
         name = method.__api_method__
         if name in {"sendWidget", "sendSharedWidget", "answerWidgetQuery", "editSharedWidgetData",
                     "editMessageWidgetData"}:
+            if getattr(method, "_nora_stable_first", False):
+                try:
+                    return await super().make_request(bot, method, timeout)
+                except TelegramNotFound:
+                    pass
+                except TelegramBadRequest as error:
+                    if not any(reason in str(error).casefold() for reason in (
+                        "method not found", "unknown method", "method is not available",
+                    )):
+                        raise
             return await self.widget_api.make_request(bot, method, timeout)
         # Never mix beta and stable getUpdates offsets. Independent streams can
         # replay old group commands or silently miss messages after a 502.
