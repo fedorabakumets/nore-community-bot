@@ -85,7 +85,7 @@ POSTS = (
     },
     {
         "id": "gifts-launch-20261130",
-        "revision": "1",
+        "revision": "2",
         "pin": False,
         "channel_only": True,
         "asset_announcement": "gifts-launch-20261130",

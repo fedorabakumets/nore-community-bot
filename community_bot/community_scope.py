@@ -57,6 +57,13 @@ class CommunityScopeMiddleware(BaseMiddleware):
         settings = data.get("settings")
         community_chat_id = settings.community_chat_id if settings is not None else 0
         if community_chat_id and chat.id == community_chat_id:
+            callback = getattr(event, "callback_query", None)
+            if callback is not None:
+                from community_bot.launch_gift import CALLBACK, handle_claim
+
+                if callback.data == CALLBACK and data.get("db") is not None:
+                    await handle_claim(callback, data["db"], settings, data["bot"])
+                    return
             return await handler(event, data)
 
         membership = event.my_chat_member

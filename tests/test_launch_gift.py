@@ -14,7 +14,8 @@ def test_native_rich_post_serializes_both_original_photos():
     rich, markup = updates_feed.load_announcement(launch_gift.POST_ID)
     assert rich.blocks[1].photo.media.filename == "overview.png"
     assert rich.blocks[7].blocks[0].photo.media.filename == "details.jpeg"
-    assert rich.blocks[8].buttons[0].callback_data == launch_gift.CALLBACK
+    assert rich.blocks[8].buttons[0].url == launch_gift.LINK
+    assert rich.blocks[8].buttons[0].callback_data is None
     assert len(markup.inline_keyboard) == len(markup.inline_keyboard[0]) == 1
     assert markup.inline_keyboard[0][0].text == "НОРА"
     bot = Bot("123456:fake-token-for-local-form")
@@ -37,7 +38,29 @@ async def test_claim_concurrent_is_free_and_notifies_once(tmp_path):
     assert not await launch_gift.grant(db, 7)
 
 
-async def test_only_exact_channel_post_claims_and_announces_once(tmp_path, monkeypatch):
+async def test_claim_api_once_and_chat_notification(tmp_path):
+    db = Database(tmp_path / "gift.db")
+    await db.initialize()
+    await db.ensure_user(7, telegram_name="Участник")
+    bot = AsyncMock()
+    settings = SimpleNamespace(community_chat_id=-100999)
+
+    class Request(dict):
+        app = {"db": db, "bot": bot, "settings": settings}
+
+    import json
+    request = Request(actor={"id": 7})
+    assert not json.loads((await launch_gift.status(request)).body)["claimed"]
+    first = json.loads((await launch_gift.claim(request)).body)
+    second = json.loads((await launch_gift.claim(request)).body)
+    assert first == {"claimed": True, "awarded": True}
+    assert second == {"claimed": True, "awarded": False}
+    assert json.loads((await launch_gift.status(request)).body)["claimed"]
+    bot.send_message.assert_awaited_once()
+    assert bot.send_message.await_args.kwargs["chat_id"] == settings.community_chat_id
+
+
+async def test_legacy_forward_button_redirects_without_granting(tmp_path, monkeypatch):
     db = Database(tmp_path / "gift.db")
     await db.initialize()
     monkeypatch.setattr(updates_feed, "is_production", lambda: True)
@@ -46,17 +69,16 @@ async def test_only_exact_channel_post_claims_and_announces_once(tmp_path, monke
     await db.set_bot_state(f"updates_feed:{channel.id}:{launch_gift.POST_ID}", "42")
     bot = AsyncMock()
     settings = SimpleNamespace(community_chat_id=-100999)
-    user = SimpleNamespace(id=7, username="person7", full_name="Участник", is_bot=False)
-    callback = SimpleNamespace(data=launch_gift.CALLBACK, message=SimpleNamespace(chat=channel, message_id=41), from_user=user, answer=AsyncMock())
+    group = SimpleNamespace(type="supergroup", id=settings.community_chat_id)
+    origin = SimpleNamespace(type="channel", chat=channel, message_id=42)
+    message = SimpleNamespace(chat=group, message_id=99, is_automatic_forward=True, forward_origin=origin)
+    user = SimpleNamespace(id=7, is_bot=False)
+    callback = SimpleNamespace(data=launch_gift.CALLBACK, message=message, from_user=user, answer=AsyncMock())
     event = SimpleNamespace(my_chat_member=None, callback_query=callback)
-    data = {"event_chat": channel, "settings": settings, "db": db, "bot": bot}
+    data = {"event_chat": group, "settings": settings, "db": db, "bot": bot}
     handler = AsyncMock()
-    middleware = CommunityScopeMiddleware()
-    await middleware(handler, event, data)
+    await CommunityScopeMiddleware()(handler, event, data)
+    callback.answer.assert_awaited_once_with(url=launch_gift.LINK)
     assert not await db.fetchall("SELECT id FROM profile_gifts")
-    callback.message.message_id = 42
-    await middleware(handler, event, data)
-    await middleware(handler, event, data)
-    bot.send_message.assert_awaited_once()
-    assert bot.send_message.await_args.kwargs["chat_id"] == settings.community_chat_id
+    bot.send_message.assert_not_awaited()
     handler.assert_not_awaited()
