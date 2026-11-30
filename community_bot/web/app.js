@@ -854,7 +854,30 @@ async function openApp(result, justRegistered = false) {
 async function startApp() {
   try {
     if (!auth) {
-      $('#app').innerHTML = ("<div class=\"empty\"><h1>" + NoraI18n.html("Нора") + "</h1><p>" + NoraI18n.html("Открой миниапку из меню Норы в Telegram.") + "</p></div>");
+      // Inline-mode WebViews intentionally have no signed initData.
+      // Reopen the main app by its Telegram deep link; never bypass authentication.
+      const inlineRoute = new URLSearchParams(location.search).get('nora_inline_route') || '';
+      const safeRoute = /^nora_(?:lobby|to_(?:home|wallet|lk|shop|community|games|durak|poker|barricade|dot|dice|anonymous|pet|events|notices|music|commands))$/.test(inlineRoute)
+        ? inlineRoute : 'nora_to_home';
+      const link = 'https://t.me/nora_community_bot?startapp=' + safeRoute;
+      function openNative(url) {
+        try {
+          if (tg?.openTelegramLink) { tg.openTelegramLink(url); return; }
+        } catch (_) {}
+        location.href = url;
+      }
+      window.NoraIntro?.finish(true);
+      $('#app').innerHTML = `<div class="empty"><h1>Нора</h1><p>Открываем приложение через Telegram</p>
+        <button class="primary" id="inline-reopen">Открыть Нору</button>
+        <button class="secondary" id="inline-wallet">Виджет кошелька</button>
+        <button class="secondary" id="inline-reputation">Виджет репутации</button></div>`;
+      $('#inline-reopen').onclick = () => openNative(link);
+      $('#inline-wallet').onclick = () => openNative('https://t.me/nora_community_bot?start=widget_wallet');
+      $('#inline-reputation').onclick = () => openNative('https://t.me/nora_community_bot?start=widget_reputation');
+      if (inlineRoute && tg?.openTelegramLink) {
+        // Some clients require a second tap; the visible button remains a fallback.
+        try { tg.openTelegramLink(link); } catch (_) {}
+      }
       return;
     }
     await openApp(await api('me'));
