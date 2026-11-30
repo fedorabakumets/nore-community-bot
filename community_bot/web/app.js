@@ -1631,3 +1631,49 @@ window.NoraAppTour = (() => {
   }
   return {start};
 })();
+
+
+/* Native-feeling reversible profile cover morph, shared by own and person views.
+   Use untransformed layout dimensions so the scroll gesture remains stable. */
+(() => {
+  const mobile = matchMedia('(max-width:767px)');
+  let frame = 0;
+  function morph(photo, scroll) {
+    if (!photo || !photo.querySelector('img')) return;
+    const size = Math.min(photo.offsetWidth, photo.offsetHeight);
+    if (!size) return;
+    const compact = Math.min(size, Math.max(108, Math.min(132, innerWidth * .29)));
+    const distance = Math.max(72, size - compact - 85);
+    const p = Math.max(0, Math.min(1, scroll / distance));
+    const scale = 1 - p * (1 - compact / size);
+    photo.style.setProperty('--nora-portrait-progress', p.toFixed(4));
+    photo.style.setProperty('--nora-portrait-scale', scale.toFixed(4));
+    photo.style.setProperty('--nora-portrait-radius', (p * 50).toFixed(2) + '%');
+    photo.style.setProperty('--nora-portrait-lift', (-p * 66).toFixed(2) + 'px');
+  }
+  function update() {
+    frame = 0;
+    if (!mobile.matches || document.body.classList.contains('nora-desktop')) return;
+    morph(document.querySelector('#app[data-screen="lk"] #profile-photo'), Math.max(0, window.scrollY));
+    const dialog = document.getElementById('sheet');
+    if (dialog?.open) morph(dialog.querySelector('#person-profile .person-photo'), Math.max(0, dialog.scrollTop));
+  }
+  function queue() { if (!frame) frame = requestAnimationFrame(update); }
+  function init() {
+    const app = document.getElementById('app');
+    const dialog = document.getElementById('sheet');
+    const content = document.getElementById('sheet-content');
+    const observer = new MutationObserver(queue);
+    if (app) observer.observe(app, {childList:true, subtree:true, attributes:true, attributeFilter:['data-screen']});
+    if (content) observer.observe(content, {childList:true, subtree:true});
+    if (dialog) {
+      observer.observe(dialog, {attributes:true, attributeFilter:['open']});
+      dialog.addEventListener('scroll', queue, {passive:true});
+    }
+    window.addEventListener('scroll', queue, {passive:true});
+    window.addEventListener('resize', queue, {passive:true});
+    queue();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, {once:true});
+  else init();
+})();

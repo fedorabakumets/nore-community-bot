@@ -5744,3 +5744,47 @@ body:has(#app[data-screen="poker"]) :is(#nav,#nora-mini-player,#scroll-jump){dis
 
 /* Notification center: compact switches and inline actions. */
 .notice-settings{margin:20px 0;padding:12px;border:1px solid var(--line);border-radius:16px}.notice-settings summary{cursor:pointer;font-weight:700;padding:8px}.notice-settings .notice-channels{display:grid;gap:8px;margin-top:10px}.notice-settings .notice-channel{padding:12px}.notice-settings .notice-channel label{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0}.notice-settings input[role="switch"]{appearance:none;-webkit-appearance:none;flex:0 0 42px;width:42px;height:24px;border:0;border-radius:20px;background:var(--line);position:relative;cursor:pointer;transition:background .2s}.notice-settings input[role="switch"]:checked{background:var(--red)}.notice-settings input[role="switch"]:before{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .2s}.notice-settings input[role="switch"]:checked:before{transform:translateX(18px)}.notice-actions{display:flex;gap:8px;margin-top:10px}.notice-actions button{flex:1;min-width:0;margin:0;padding:9px 5px;font:600 12px system-ui,sans-serif}
+
+
+/* Telegram-inspired scroll morph. The layout box never shrinks: doing so would
+   change scroll height mid-gesture and make the WebView jump or oscillate. */
+@media (max-width:767px) {
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-photo-wrap .profile-photo:has(img),
+  body:not(.nora-desktop) #sheet #person-profile .person-photo:has(img) {
+    transform-origin: center bottom;
+    transform: translateY(var(--nora-portrait-lift,0px)) scale(var(--nora-portrait-scale,1));
+    border-radius: var(--nora-portrait-radius,0%);
+    overflow: hidden;
+  }
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-photo-wrap .profile-photo img,
+  body:not(.nora-desktop) #sheet #person-profile .person-photo img {
+    -webkit-mask-image: linear-gradient(to bottom,#000 0%,#000 48%,rgb(0 0 0 / calc(.87 + .13 * var(--nora-portrait-progress,0))) 64%,rgb(0 0 0 / calc(.56 + .44 * var(--nora-portrait-progress,0))) 78%,rgb(0 0 0 / calc(.18 + .82 * var(--nora-portrait-progress,0))) 90%,rgb(0 0 0 / var(--nora-portrait-progress,0)) 100%);
+    mask-image: linear-gradient(to bottom,#000 0%,#000 48%,rgb(0 0 0 / calc(.87 + .13 * var(--nora-portrait-progress,0))) 64%,rgb(0 0 0 / calc(.56 + .44 * var(--nora-portrait-progress,0))) 78%,rgb(0 0 0 / calc(.18 + .82 * var(--nora-portrait-progress,0))) 90%,rgb(0 0 0 / var(--nora-portrait-progress,0)) 100%);
+  }
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-photo-wrap:has(img) + .lk-identity-copy,
+  body:not(.nora-desktop) #sheet #person-profile .person-photo:has(img) + div {margin-top:-42px;z-index:1;}
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-screen > .lk-identity {gap:13px;padding-bottom:6px;}
+  body:not(.nora-desktop) #sheet #person-profile {gap:15px;padding-inline:15px;}
+  body:not(.nora-desktop) #sheet #person-profile .profile-heading {margin-inline:-15px;gap:9px;}
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-identity-heading h2,
+  body:not(.nora-desktop) #sheet #person-profile .person-name-line h2 {font-size:clamp(26px,7.3vw,32px);font-weight:700;line-height:1.14;letter-spacing:-.025em;}
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-photo-wrap .profile-photo:not(:has(img)),
+  body:not(.nora-desktop) #sheet #person-profile .person-photo:not(:has(img)) {width:clamp(108px,29vw,138px);font-size:52px;}
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-identity > .tg-profile-actions,
+  body:not(.nora-desktop) #sheet #person-profile > .person-actions {gap:clamp(5px,2vw,12px);margin:5px 0 11px;}
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .tg-profile-action,
+  body:not(.nora-desktop) #sheet #person-profile .person-actions button {min-height:76px;gap:7px;max-width:86px;font-size:11px;line-height:1.2;}
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .tg-profile-action-icon,
+  body:not(.nora-desktop) #sheet #person-profile .person-actions button::before {width:clamp(48px,15vw,60px);height:clamp(48px,15vw,60px);border:1px solid color-mix(in srgb,var(--profile-ink) 15%,transparent);box-shadow:inset 0 1px 1px #ffffff14;}
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .tg-profile-action-icon svg {width:25px;height:25px;}
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .tg-profile-action:not(:has(small)) > .lk-desktop-label {display:block;max-width:100%;font-size:11px;line-height:1.15;overflow-wrap:anywhere;}
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .tg-profile-action small {font-size:13px;color:var(--profile-ink);}
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-profile-audio .profile-track .profile-track-toggle,
+  body:not(.nora-desktop) #sheet #person-profile > .profile-track .profile-track-toggle {min-height:30px;padding:5px 12px;border-radius:999px;border:1px solid color-mix(in srgb,var(--profile-ink) 15%,transparent);box-shadow:inset 0 1px 1px #ffffff12;}
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-screen > :is(.tg-profile-fields,.tg-profile-economy,.lk-group),
+  body:not(.nora-desktop) #sheet #person-profile .tg-profile-fields {border-radius:24px;padding-inline:16px;}
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .tg-profile-field,
+  body:not(.nora-desktop) #sheet #person-profile .tg-profile-field {padding-block:13px;font-size:16px;}
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .tg-profile-field > span,
+  body:not(.nora-desktop) #sheet #person-profile .tg-profile-field > span {font-size:13px;margin-bottom:4px;}
+}
