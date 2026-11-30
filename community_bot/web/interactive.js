@@ -198,7 +198,7 @@ window.NoraInteractive = (() => {
     const { id, game, action, locked } = room;
     const roomId = esc(id);
     const title = game === "durak" ? NoraI18n.t("Стол ") + room.title : room.title;
-    const detail = action === "invite" ? NoraI18n.t("Приглашение") : action === "resume" ? NoraI18n.t("Моё лобби") : "";
+    const detail = room.status === "finished" ? NoraI18n.t("Следующая партия · ждём готовности") : action === "spectate" ? NoraI18n.t("Идёт партия · Наблюдать") : room.status === "playing" ? NoraI18n.t("Идёт партия · Вернуться") : action === "invite" ? NoraI18n.t("Приглашение") : action === "resume" ? NoraI18n.t("Моё лобби") : "";
     const name = games[game];
     const attributes = game === "barricade" ? `data-barricade-lobby="${roomId}"`
       : action === "invite" ? `data-${game}-respond="yes" data-room-id="${roomId}"`
@@ -1002,7 +1002,10 @@ window.NoraInteractive = (() => {
         else go(game);
       }
     }
-    if (b.dataset.barricadeLobby) openBarricade({id: b.dataset.barricadeLobby});
+    if (b.dataset.barricadeLobby) {
+      const room = lobbyRooms?.find(r => r.game === "barricade" && r.id === b.dataset.barricadeLobby);
+      if (room) openBarricade({id: room.id, spectate: room.action === "spectate"});
+    }
     if (b.dataset.durakLobby) {
       const room = lobbyRooms?.find(r => r.game === "durak" && r.id === b.dataset.durakLobby);
       if (room) openDurak({ room });

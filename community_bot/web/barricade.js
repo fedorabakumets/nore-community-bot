@@ -14,7 +14,7 @@ const avatar = person => '<span class="dk-avatar" data-person-avatar="' + person
 
 let root, scene, screen, model, room, invited, friendList, selectedFriend, busy, sequence = 0;
 let watch, timer, demoTimer, activeEntry, connected, selectedWall, placing, orientation, error;
-let stamp, lastInvite, celebrated, actionNonce;
+let stamp, lastInvite, celebrated, actionNonce, watching=false;
 let stake = 5;
 
 function heading(title, back = NoraI18n.t("Баррикада")) {
@@ -201,7 +201,7 @@ function syncRoom() {
   const presence = other && room.presence?.[other.id];
   const disconnected = presence === 'offline' ? NoraI18n.t("Соперник вне игры. Ждём возвращения…") : NoraI18n.t("Соперник подключается…");
   text('.bc-connection', !connected ? NoraI18n.t("Связь прервалась. Восстанавливаем…") :
-    room.status === 'playing' && presence !== 'online' ? disconnected : '');
+    !watching && room.status === 'playing' && presence !== 'online' ? disconnected : '');
   if (screen === 'waiting') {
     text('.bc-invited', room.invited.length ? NoraI18n.t("Приглашение отправлено · ждём ответа") :
       lastInvite ? NoraI18n.t("Приглашение отклонено") : '');
@@ -228,7 +228,7 @@ function syncRoom() {
   } else {
     const {turn, stock} = room.board;
     const ownTurn = turn === room.own;
-    text('.bc-turn', ownTurn ? NoraI18n.t("Твой ход") : NoraI18n.t("Ход соперника"));
+    text('.bc-turn', watching ? NoraI18n.t("Наблюдение · ")+room.members[turn].name : ownTurn ? NoraI18n.t("Твой ход") : NoraI18n.t("Ход соперника"));
     const actionsKey = [room.rev, placing, orientation, selectedWall?.join('-'), busy, connected].join('/');
     if (actions.dataset.key !== actionsKey) {
       actions.dataset.key = actionsKey;
@@ -240,6 +240,7 @@ function syncRoom() {
 
 function updateControls(actions, ownTurn, stock) {
   const targets = root.querySelector('.bc-targets');
+  if(watching){targets.replaceChildren();actions.replaceChildren();return}
   const active = ownTurn && connected && !busy;
   const positions = active ? (placing ? room.board.wall_options.filter(w => w[2] === orientation) : room.board.moves) : [];
   const targetHtml = positions.map(([r, c], i) => {
@@ -268,6 +269,7 @@ function updateControls(actions, ownTurn, stock) {
 function renderResult() {
   const end = root.querySelector('.bc-end');
   if (end.hasChildNodes()) return;
+  if(watching){end.innerHTML='<section class="bc-panel bc-result"><h2>'+NoraI18n.html("Партия окончена")+'</h2><button class="dk-secondary" data-tab="games">'+NoraI18n.html("К столам")+'</button></section>';return}
   const win = room.status === 'finished' && room.result.loser !== room.own;
   const reason = {goal: NoraI18n.t("Достигнута противоположная сторона."), surrender: NoraI18n.t("Игрок сдался."), timeout: NoraI18n.t("Время хода истекло."),
     technical: NoraI18n.t("Партия прервана. Ставки возвращены."), expired: NoraI18n.t("Время ожидания истекло."),
@@ -357,7 +359,7 @@ function accept(view) {
     return;
   }
   const previous = room;
-  soundForSnapshot(previous, view);
+  if(!watching)soundForSnapshot(previous, view);
   room = view;
   stamp = performance.now();
   if (previous?.rev !== room.rev) {
@@ -384,7 +386,9 @@ async function stream(id, signal) {
   while (!signal.aborted) {
     if (document.hidden) return;
     try {
-      const suffix = room?.id === id ? '?after=' + room.rev : '';
+      const query=new URLSearchParams();if(watching)query.set('spectate','1');
+      if(room?.id===id)query.set('after',String(room.rev));
+      const suffix=query.toString()?'?'+query:'';
       const view = await api(endpoint + '/room/' + id + suffix, undefined, signal);
       if (signal.aborted) return;
       accept(view);
@@ -397,6 +401,7 @@ async function stream(id, signal) {
       if (signal.aborted) return;
       connected = false;
       if (err.status === 400 || err.status === 403 || err.status === 404) {
+        if(watching){showError(errorLabel(err));return}
         returnToMenu();
         showError(errorLabel(err));
         return;
@@ -424,6 +429,7 @@ function openRoom(id, keep = false) {
 
 function returnToMenu() {
   stop();
+  watching=false;
   room = null;
   invited = null;
   activeEntry = null;
@@ -487,6 +493,7 @@ async function share() {
 }
 
 function back() {
+  if(root&&watching){goToTab('games');return true}
   if (!root || screen === 'menu' || screen === 'match') return false;
   if (screen === 'friends' && room) change(room.status === 'waiting' ? 'waiting' : 'match');
   else if (screen === 'waiting' || screen === 'loading' || busy) requestGameExit(returnToMenu);
@@ -602,6 +609,7 @@ function mount(element, entry) {
   root = element;
   root.classList.add('dk-root', 'bc-root');
   screen = entry?.create ? 'create' : 'menu';
+  watching=Boolean(entry?.spectate);
   model = room = invited = friendList = selectedFriend = selectedWall = activeEntry = null;
   placing = busy = false;
   connected = true;
@@ -614,7 +622,8 @@ function mount(element, entry) {
   document.addEventListener('visibilitychange', visibility);
   timer = setInterval(clock, 250);
   render();
-  loadMenu(entry || {restore: true});
+  if(watching&&entry?.id)openRoom(entry.id);
+  else loadMenu(entry || {restore: true});
 }
 
 function unmount() {
@@ -632,4 +641,5 @@ function unmount() {
   root = null;
 }
 
-export {mount, unmount, back};
+const isSpectating=()=>Boolean(root&&watching);
+export {mount, unmount, back, isSpectating};

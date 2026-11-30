@@ -108,9 +108,13 @@ function currentGame() {
   return window.NoraGame?.isOpen?.() ? 'world' : gameViews.has(tab) ? tab : null;
 }
 
+function gameSpectator(game){
+  return game==='durak'&&(window.NoraDurak?.isSpectating?.()||durakEntry?.room?.action==='spectate')||
+    game==='barricade'&&(barricadeView?.isSpectating?.()||barricadeEntry?.spectate);
+}
 function requestGameExit(onExit) {
   const game = currentGame(), dialog = $('#game-exit');
-  if (!game) { onExit(); return; }
+  if (!game || gameSpectator(game)) { onExit(); return; }
   if (dialog.open) return;
   const exit = $('#game-exit-confirm'), stay = $('#game-exit-stay'), error = $('#game-exit-error');
   error.textContent = '';
@@ -150,7 +154,7 @@ function requestGameExit(onExit) {
 window.addEventListener('pagehide', () => {
   const game = currentGame();
   if (game === 'world') window.NoraGame.close();
-  else if (game && game !== 'dot' && game !== 'poker' && game !== 'dice' && auth) api('games/exit/' + game, {}, undefined, true).catch(() => {});
+  else if (game && !gameSpectator(game) && game !== 'dot' && game !== 'poker' && game !== 'dice' && auth) api('games/exit/' + game, {}, undefined, true).catch(() => {});
 });
 let applicationScreen = null;
 
@@ -414,7 +418,7 @@ function mountDurak() {
     css.id = 'durak-style'; css.rel = 'stylesheet'; css.href = '/durak.css?v=logo-accent';
     document.head.append(css);
   }
-  durakModule ??= import('/durak.js?v=friend-lobby-1').catch(() => {
+  durakModule ??= import('/durak.js?v=live-lobbies-1').catch(() => {
     durakModule = null;
     if (tab === 'durak' && root.isConnected) {
       const retry = document.createElement('button');
@@ -438,7 +442,7 @@ function mountBarricade() {
     css.id = id; css.rel = 'stylesheet'; css.href = href;
     document.head.append(css);
   }
-  barricadeModule ??= import('/barricade.js?v=miniapp-english').catch(() => {
+  barricadeModule ??= import('/barricade.js?v=live-lobbies-1').catch(() => {
     barricadeModule = null;
     if (!root.isConnected || tab !== 'barricade') return;
     const retry = document.createElement('button');

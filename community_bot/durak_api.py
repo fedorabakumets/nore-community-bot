@@ -80,17 +80,23 @@ async def lobbies(db, uid, *, game="durak"):
     async with db.connect() as conn:
         await conn.execute("BEGIN")
         rows = await rooms.rows(conn, SUMMARY_FIELDS + ", own.uid IS NOT NULL AS own" + SUMMARY_FROM + """
-            LEFT JOIN durak_members own ON own.room=r.id AND own.uid=? AND own.active=1
+            LEFT JOIN durak_members own ON own.room=r.id AND own.uid=?
+                AND (own.active=1 OR r.status='finished')
             LEFT JOIN durak_invites i ON i.room=r.id AND i.uid=?
-            WHERE """ + game_filter + """ AND r.status='waiting' AND r.deadline>? AND (
+            WHERE """ + game_filter + """ AND (
+                (r.status='waiting' AND r.deadline>?) OR (r.status='playing' AND r.expires>?)
+                OR (r.status='finished' AND r.updated>? AND json_extract(r.result,'$.ready_until')>?
+                    AND json_extract(r.result,'$.next_room') IS NULL)
+            ) AND (
                 own.uid IS NOT NULL OR (
-                    ((json_extract(r.config,'$.private')=0 AND COALESCE(json_extract(r.config,'$.quick'),0)=0)
-                      OR i.uid IS NOT NULL)
+                    ((json_extract(r.config,'$.private')=0 AND
+                      (r.status!='waiting' OR COALESCE(json_extract(r.config,'$.quick'),0)=0))
+                      OR (r.status='waiting' AND i.uid IS NOT NULL))
                     AND """ + NO_BLOCKED_MEMBERS + """
                 )
             )
             ORDER BY r.created DESC,r.id DESC
-        """, (uid, uid, time.time(), uid, uid))
+        """, (uid, uid, time.time(), time.time(), time.time() - rooms.READY_SECONDS, time.time(), uid, uid))
         result = []
         for row in rows:
             item = _summary(row)
@@ -101,34 +107,41 @@ async def lobbies(db, uid, *, game="durak"):
         return result
 
 
-async def snapshot(db, rid, uid, after=-1):
+async def snapshot(db, rid, uid, after=-1, *, spectate=False):
     async with db.connect() as conn:
         await conn.execute("BEGIN")
         r = await rooms._room(conn, rid, "durak")
         members = await rooms._members(conn, rid)
         own = next((m for m in members if m["uid"] == uid), None)
-        if own is None:
+        if spectate:
+            if not await rooms.spectator_allowed(conn, r, uid, time.time()):
+                raise ValueError("Наблюдение за этим столом недоступно")
+            own = None
+        elif own is None:
             raise ValueError("Ты не участвуешь в этой партии")
         g = r["game"]
         public = [{"id": m["uid"], "seat": m["seat"], "name": m["name"], "avatar": bool(m["avatar"]),
                    "reserved": m["reserved"], "payout": m["payout"]} for m in members]
         invited = []
-        if r["status"] == "waiting":
+        if own is not None and r["status"] == "waiting":
             invited = [x["uid"] for x in await rooms.rows(conn, "SELECT uid FROM durak_invites WHERE room=?", (rid,))]
         now = time.time()
-        game = rules.public_view(g, own["seat"]) if g else None
+        game = rules.public_view(g, own["seat"] if own is not None else None) if g else None
         mask = g.get("table_cosmetics", 0) if g else (await items.equipped(conn, r["host"]) or 0)
-        witch = bool((await items.equipped(conn, uid) or 0) & items.PARTS["witch"]) if g else False
-        if game and rooms.can_undo(r, own["seat"], now):
+        witch = bool((await items.equipped(conn, uid) or 0) & items.PARTS["witch"]) if g and own else False
+        if own and game and rooms.can_undo(r, own["seat"], now):
             game["moves"].append({"kind": "undo"})
             game["undo_until"] = min(g["undo"]["deadline"], r["deadline"])
         return {"id": rid, "host": r["host"], "config": r["config"], "status": r["status"], "rev": r["rev"],
-                "deadline": r["deadline"], "now": now, "own": own["seat"],
+                "deadline": r["deadline"], "now": now, "own": own["seat"] if own else None,
+                "spectator": spectate,
                 "members": public, "invited": invited,
-                "code": r["code"] if r["status"] == "waiting" else None, "result": r["result"],
+                "code": r["code"] if own and r["status"] == "waiting" else None,
+                "result": ({k: v for k, v in r["result"].items() if k not in ("next_room", "ready_until")}
+                           if spectate and r["result"] else r["result"]),
                 "game": game, "cosmetics": {"felt": bool(mask & items.PARTS["felt"]),
                                              "back": bool(mask & items.PARTS["back"]), "witch": witch},
-                "frames": [f for f in r["frames"] if f["rev"] > after] if after >= 0 else []}
+                "frames": [f for f in r["frames"] if f["rev"] > after] if after >= 0 and not spectate else []}
 
 
 class Updates:
@@ -264,7 +277,8 @@ async def table(request):
     db, updates = request.app["db"], request.app["durak_updates"]
     event = updates.event(rid)
     cursor = request.query.get("reactions")
-    view = await snapshot(db, rid, uid, after)
+    spectate = request.query.get("spectate") == "1"
+    view = await snapshot(db, rid, uid, after, spectate=spectate)
     feed = updates.reaction_view(rid, time.time())
     if "after" not in request.query or after != view["rev"] or view["status"] not in rooms.LIVE:
         return web.json_response({**view, **feed})
@@ -280,7 +294,7 @@ async def table(request):
             await asyncio.wait_for(event.wait(), timeout=20)
         except TimeoutError:
             pass
-        latest = await snapshot(db, rid, uid, after)
+        latest = await snapshot(db, rid, uid, after, spectate=spectate)
         feed = updates.reaction_view(rid, time.time())
         if latest["rev"] == after:
             return web.json_response({"rev": after, "unchanged": True, **feed})
@@ -347,6 +361,8 @@ async def action(request):
             request.app["durak_updates"].notify(body["room"])
         return web.json_response({"error": str(exc)}, status=409)
     request.app["durak_updates"].notify(rid)
+    if body.get("action") == "ready" and body["room"] != rid:
+        request.app["durak_updates"].notify(body["room"])
     if isinstance(notice, rooms.QuickLobby):
         await announce_quick_lobby(request.app["bot"], db, request.app["settings"], "durak",
                                   rid, uid, notice.stake)
