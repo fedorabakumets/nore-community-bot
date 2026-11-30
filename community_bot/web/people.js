@@ -227,7 +227,11 @@ window.NoraPeople = (() => {
     section.dataset.loading='1';
     const id=Number(section.dataset.giftTarget);
     try {
-      const result=await api(endpoint(id));
+      const response=await fetch('/api/'+endpoint(id),{headers:{Authorization:'tma '+auth}});
+      if(!section.isConnected)return;
+      if(response.status===403||response.status===404){section.hidden=true;return}
+      if(!response.ok)throw Error('Gift collection unavailable');
+      const result=await response.json();
       if(!section.isConnected)return;
       section.hidden=false;
       section.querySelector('.nora-gift-count').textContent=number(result.count);
