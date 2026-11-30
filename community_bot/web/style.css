@@ -5753,24 +5753,23 @@ body:has(#app[data-screen="poker"]) :is(#nav,#nora-mini-player,#scroll-jump){dis
   initial-value: 1;
 }
 @media (max-width:767px) {
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"],
+  body:not(.nora-desktop) #sheet:has(#person-profile) {--nora-reveal:0;}
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"][data-nora-portrait="expanded"],
+  body:not(.nora-desktop) #sheet[data-nora-portrait="expanded"]:has(#person-profile) {--nora-reveal:1;}
   body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-photo-wrap:has(img),
   body:not(.nora-desktop) #sheet #person-profile .profile-heading:has(.person-photo img) {
-    padding-top:calc(max(var(--device-top,0px),40px) + 10px);
-    transition:padding-top .46s cubic-bezier(.22,.75,.25,1);
-  }
-  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"][data-nora-portrait="expanded"] .lk-photo-wrap:has(img),
-  body:not(.nora-desktop) #sheet[data-nora-portrait="expanded"] #person-profile .profile-heading:has(.person-photo img) {
-    padding-top:0;
+    padding-top:calc((max(var(--device-top,0px),40px) + 10px) * (1 - var(--nora-reveal)));
+    transition:none;
   }
   body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-photo-wrap .profile-photo:has(img),
   body:not(.nora-desktop) #sheet #person-profile .person-photo:has(img) {
-    width:clamp(108px,27vw,128px);height:auto;aspect-ratio:1;
-    border-radius:50%;transform:none;--nora-cover-fade:1;
-    transition:width .46s cubic-bezier(.22,.75,.25,1),border-radius .46s cubic-bezier(.22,.75,.25,1),--nora-cover-fade .46s ease;
-  }
-  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"][data-nora-portrait="expanded"] .lk-photo-wrap .profile-photo:has(img),
-  body:not(.nora-desktop) #sheet[data-nora-portrait="expanded"] #person-profile .person-photo:has(img) {
-    width:100%;border-radius:0;--nora-cover-fade:0;
+    width:calc(clamp(108px,27vw,128px) + (100% - clamp(108px,27vw,128px)) * var(--nora-reveal));
+    height:auto;aspect-ratio:1;box-sizing:content-box;
+    border-radius:calc(50% * (1 - var(--nora-reveal)));transform:none;
+    --nora-cover-fade:calc(1 - var(--nora-reveal));
+    padding-bottom:calc(var(--nora-edge-stretch,0px) * var(--nora-reveal));
+    transition:padding-bottom .48s cubic-bezier(.22,.75,.25,1);
   }
   body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-photo-wrap .profile-photo img,
   body:not(.nora-desktop) #sheet #person-profile .person-photo img {
@@ -5779,12 +5778,15 @@ body:has(#app[data-screen="poker"]) :is(#nav,#nora-mini-player,#scroll-jump){dis
   }
   body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-photo-wrap:has(img) + .lk-identity-copy,
   body:not(.nora-desktop) #sheet #person-profile .person-photo:has(img) + div {
-    margin-top:0;z-index:1;transition:margin-top .46s cubic-bezier(.22,.75,.25,1);
+    margin-top:calc(-42px * var(--nora-reveal));z-index:1;transition:none;
   }
-  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"][data-nora-portrait="expanded"] .lk-photo-wrap:has(img) + .lk-identity-copy,
-  body:not(.nora-desktop) #sheet[data-nora-portrait="expanded"] #person-profile .person-photo:has(img) + div {margin-top:-42px;}
-  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-photo-wrap:has(img) #change-avatar {top:auto;bottom:0;right:calc(50% - 78px);width:34px;height:34px;transition:right .46s ease,bottom .46s ease;}
-  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"][data-nora-portrait="expanded"] .lk-photo-wrap:has(img) #change-avatar {top:calc(max(var(--safe-top,0px),var(--device-top,0px) + 48px) + 8px);right:12px;bottom:auto;width:46px;height:46px;}
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-photo-wrap:has(img) #change-avatar {
+    --portrait-edit-start:calc(max(var(--device-top,0px),40px) + 10px + clamp(108px,27vw,128px) - 34px);
+    --portrait-edit-end:calc(max(var(--safe-top,0px),var(--device-top,0px) + 48px) + 8px);
+    top:calc(var(--portrait-edit-start) * (1 - var(--nora-reveal)) + var(--portrait-edit-end) * var(--nora-reveal));
+    bottom:auto;right:calc((50% - 78px) * (1 - var(--nora-reveal)) + 12px * var(--nora-reveal));
+    width:calc(34px + 12px * var(--nora-reveal));height:calc(34px + 12px * var(--nora-reveal));transition:none;
+  }
   body:not(.nora-desktop) #sheet:has(#person-profile) {overflow-anchor:none;}
   body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-screen > .lk-identity {gap:13px;padding-bottom:6px;}
   body:not(.nora-desktop) #sheet #person-profile {gap:15px;padding-inline:15px;}
@@ -5831,37 +5833,11 @@ body:has(#app[data-screen="poker"]) :is(#nav,#nora-mini-player,#scroll-jump){dis
     translate:var(--nora-edge-shift,none);
     transition:translate .38s cubic-bezier(.16,1,.3,1);
   }
-  body:not(.nora-desktop) #app[data-screen="lk"][data-nora-portrait="expanded"] .lk-photo-wrap .profile-photo:has(img),
-  body:not(.nora-desktop) #sheet[data-nora-portrait="expanded"] #person-profile .person-photo:has(img) {
-    box-sizing:content-box;
-    padding-bottom:var(--nora-edge-stretch,0px);
-    transition:width .46s cubic-bezier(.22,.75,.25,1),border-radius .46s cubic-bezier(.22,.75,.25,1),--nora-cover-fade .46s ease,padding-bottom .38s cubic-bezier(.16,1,.3,1);
-  }
-  /* Follow the finger continuously from the round avatar to the pinned cover. */
-  body:not(.nora-desktop) #app[data-screen="lk"][data-nora-portrait-pull] .lk-photo-wrap:has(img),
-  body:not(.nora-desktop) #sheet[data-nora-portrait-pull] #person-profile .profile-heading:has(.person-photo img) {
-    padding-top:calc((max(var(--device-top,0px),40px) + 10px) * (1 - var(--nora-reveal)));
-    transition:none;
-  }
-  body:not(.nora-desktop) #app[data-screen="lk"][data-nora-portrait-pull] .lk-photo-wrap .profile-photo:has(img),
-  body:not(.nora-desktop) #sheet[data-nora-portrait-pull] #person-profile .person-photo:has(img) {
-    width:calc(clamp(108px,27vw,128px) + (100% - clamp(108px,27vw,128px)) * var(--nora-reveal));
-    border-radius:calc(50% * (1 - var(--nora-reveal)));
-    --nora-cover-fade:calc(1 - var(--nora-reveal));
-    transition:none;
-  }
-  body:not(.nora-desktop) #app[data-screen="lk"][data-nora-portrait-pull] .lk-photo-wrap:has(img) + .lk-identity-copy,
-  body:not(.nora-desktop) #sheet[data-nora-portrait-pull] #person-profile .person-photo:has(img) + div {
-    margin-top:calc(-42px * var(--nora-reveal));
-    transition:none;
-  }
   body:not(.nora-desktop) #app[data-screen="lk"] {overflow-anchor:none;}
   body:not(.nora-desktop) #app[data-nora-edge-dragging] .lk-screen,
   body:not(.nora-desktop) #sheet[data-nora-edge-dragging] #person-profile {transition:none;}
-  body:not(.nora-desktop) #app[data-nora-edge-dragging][data-nora-portrait="expanded"]:not([data-nora-portrait-pull]) .lk-photo-wrap .profile-photo:has(img),
-  body:not(.nora-desktop) #sheet[data-nora-edge-dragging][data-nora-portrait="expanded"]:not([data-nora-portrait-pull]) #person-profile .person-photo:has(img) {
-    transition:width .46s cubic-bezier(.22,.75,.25,1),border-radius .46s cubic-bezier(.22,.75,.25,1),--nora-cover-fade .46s ease;
-  }
+  body:not(.nora-desktop) #app[data-nora-edge-dragging] .lk-photo-wrap .profile-photo:has(img),
+  body:not(.nora-desktop) #sheet[data-nora-edge-dragging] #person-profile .person-photo:has(img) {transition:none;}
 }
 @media (max-width:767px) and (prefers-reduced-motion:reduce) {
   body:not(.nora-desktop) #app[data-screen="lk"] .lk-screen,
