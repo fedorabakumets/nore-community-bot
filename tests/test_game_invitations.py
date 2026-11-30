@@ -146,7 +146,7 @@ async def test_rich_invite_delivers_both_copies_and_opens_the_invited_lobby(db, 
         await game_lobby_posts.cleanup(db, bot)
         bot.edit_message_text.assert_awaited_once()
         assert bot.edit_message_text.await_args.kwargs["chat_id"] == -100123
-        bot.delete_message.assert_not_awaited()
+        bot.delete_message.assert_awaited_once_with(2, 31)
 
 
 async def test_durak_host_can_announce_open_lobby_in_community_chat(db):
@@ -292,3 +292,22 @@ async def test_quick_match_reuses_lobby_at_exact_stake_with_no_second_announceme
     assert (await db.get_user(1))["cookies"] == 0
     assert (await db.get_user(3))["cookies"] == 0
     assert (await db.get_user(2))["cookies"] == (90 if game == "durak" else 100)
+
+
+async def test_private_invitation_expires_without_removing_lobby_or_group_post(db):
+    rid, _ = await durak_rooms.command(db, 1, {
+        "action": "create", "config": {"private": True, "stake": 25}, "nonce": secrets.token_hex(16),
+    })
+    now = time.time()
+    sent = SimpleNamespace(message_id=31)
+    bot = SimpleNamespace(delete_message=AsyncMock(), edit_message_text=AsyncMock())
+    await game_lobby_posts.remember(db, "durak", rid, 2, sent, recipient=2, now=now, sent_since=now)
+    await game_lobby_posts.remember(db, "durak", rid, -100123, sent, recipient=2, now=now, sent_since=now)
+    await game_lobby_posts.cleanup(db, bot, now=now + 29)
+    bot.delete_message.assert_not_awaited()
+    await game_lobby_posts.cleanup(db, bot, now=now + 30)
+    bot.delete_message.assert_awaited_once_with(2, 31)
+    assert (await durak_api.snapshot(db, rid, 1))["status"] == "waiting"
+    bot.edit_message_text.assert_not_awaited()
+    await game_lobby_posts.cleanup(db, bot, now=now + 120)
+    assert bot.delete_message.await_args.args == (-100123, 31)
