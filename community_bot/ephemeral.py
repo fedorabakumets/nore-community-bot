@@ -182,6 +182,10 @@ class GroupHousekeepingMiddleware(BaseMiddleware):
     ) -> Any:
         if not isinstance(event, Message) or event.chat.type not in {"group", "supergroup"}:
             return await handler(event, data)
+        # Moderation and capture run before this middleware. Inline results are
+        # user content, not commands or assistant prompts, even if they say Нора.
+        if event.via_bot is not None:
+            return None
         from community_bot.pet_video import video_command
 
         if video_command(event.text):

@@ -253,6 +253,8 @@ def strip_command_address(text: str) -> str | None:
 
 
 def message_trigger(message: Message) -> tuple[str, str] | None:
+    if getattr(message, "via_bot", None) is not None:
+        return None
     source = getattr(message, "text", None) or getattr(message, "caption", None) or ""
     chat_type = getattr(getattr(message, "chat", None), "type", "")
     if chat_type in {"group", "supergroup"} and strip_command_address(source) is None:
@@ -293,7 +295,9 @@ def split_target_argument(message: Message, args: str) -> tuple[str | User | Non
 
 
 def is_group_command_to_sweep(message: Message) -> bool:
-    """Delete only real commands. Media, stickers, voice and circles are never swept as commands."""
+    """Delete only real commands, never content deliberately shared via inline bots."""
+    if getattr(message, "via_bot", None) is not None:
+        return False
     caption = (message.caption or "").strip()
     text = (message.text or "").strip()
     if message_has_media_payload(message):

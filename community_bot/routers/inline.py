@@ -29,6 +29,7 @@ from aiogram.types import (
 
 from community_bot.config import Settings
 from community_bot.database import Database
+from community_bot.inline_icons import icon_url
 from community_bot.openrouter_chat import OpenRouterChat
 
 router = Router(name="nora_inline")
@@ -102,6 +103,9 @@ def article(key: str, title: str, description: str, message: str, url: str, butt
         id=result_id(key, url),
         title=title,
         description=description,
+        thumbnail_url=icon_url(key),
+        thumbnail_width=96,
+        thumbnail_height=96,
         input_message_content=InputTextMessageContent(message_text=message, parse_mode=None),
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=button, url=url)]]),
     )

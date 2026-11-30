@@ -117,7 +117,9 @@ async def protection(request, handler):
         )
     except (KeyError, TypeError, json.JSONDecodeError):
         response = web.json_response({'error': 'Проверьте данные запроса'}, status=400)
-    if not request.path.startswith('/music-art/'):
+    if request.path.startswith('/inline-icons/v1/'):
+        response.headers['Cache-Control'] = 'public, max-age=86400, immutable'
+    elif not request.path.startswith('/music-art/'):
         response.headers['Cache-Control'] = ('public, max-age=86400, immutable'
                                          if request.path.startswith('/seasonal/media/')
                                          else 'no-store' if request.path.startswith('/api/') else 'no-cache')
@@ -643,6 +645,9 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
         app['track_disk_cache'].close()
         await app['media_images'].close()
     app.on_cleanup.append(close_media)
+    from community_bot.inline_icons import serve_icon
+
+    app.router.add_get('/inline-icons/v1/{name}.png', serve_icon)
     app.router.add_get('/', index)
     app.router.add_get('/game/nora-theme.mp3', lambda _: web.FileResponse(
         ASSETS / 'game' / 'nora-theme.mp3', headers={'Content-Type': 'audio/mpeg'}))
