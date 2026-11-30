@@ -369,7 +369,8 @@ async def live_notices(request):
            LEFT JOIN durak_rooms r ON r.id=i.room
            LEFT JOIN bot_state p ON p.key='poker_notice:' || n.id
            WHERE n.user_id=? AND n.read=0
-             AND NOT EXISTS (SELECT 1 FROM notify_prefs np WHERE np.user_id=n.user_id AND np.channel=n.channel AND np.enabled=0)
+             AND NOT EXISTS (SELECT 1 FROM notify_prefs np
+                             WHERE np.user_id=n.user_id AND np.channel=n.channel AND np.enabled=0)
 
            ORDER BY n.id ASC LIMIT 30""", (uid,),
     )
@@ -384,7 +385,8 @@ async def live_notices(request):
     widgets = await db.fetchall(
         """SELECT id,category,title,preview,target,event_key FROM widget_notifications
            WHERE recipient_id=? AND read_at IS NULL
-             AND NOT EXISTS (SELECT 1 FROM notify_prefs np WHERE np.user_id=recipient_id AND np.channel=category AND np.enabled=0)
+             AND NOT EXISTS (SELECT 1 FROM notify_prefs np
+                             WHERE np.user_id=recipient_id AND np.channel=category AND np.enabled=0)
              AND event_key NOT LIKE 'legacy-inbox:%'
            ORDER BY created_at ASC LIMIT 30""", (uid,),
     )
@@ -493,8 +495,9 @@ async def notices_update(request):
             return result(False, "Подарок уже получен или недоступен")
         return result(True, "Подарок получен: +500 🍪!")
     if body.get("action") == "read_item":
-        from community_bot.widget_notifications import NOTICE_ID
         from community_bot.widget_inbox import mark_notice_read
+        from community_bot.widget_notifications import NOTICE_ID
+
         item = body.get("id")
         uid = user["user_id"]
         if not isinstance(item, str):

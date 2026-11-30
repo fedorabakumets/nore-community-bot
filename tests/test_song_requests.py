@@ -74,10 +74,13 @@ async def test_disabled_request_does_not_search(monkeypatch):
         sender_chat=None, forward_origin=None, via_bot=None,
         chat=SimpleNamespace(id=-100, type="supergroup"),
         text="Нора песня Кино", answer=AsyncMock(),
+        bot=SimpleNamespace(send_message=AsyncMock()),
     )
     await songs.request_song(message, SimpleNamespace(community_chat_id=-100), None)
-    message.answer.assert_awaited_once()
-    assert "не подключены" in message.answer.await_args.args[0]
+    message.answer.assert_not_awaited()
+    message.bot.send_message.assert_awaited_once()
+    assert "не подключены" in message.bot.send_message.await_args.args[1]
+    assert message.bot.send_message.await_args.kwargs["ephemeral_message_parameters"].receiver_user_id == 10
 
 
 @pytest.mark.asyncio

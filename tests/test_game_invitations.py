@@ -75,10 +75,13 @@ async def test_friend_shortcut_creates_and_invites_in_one_command(db, game, hand
     rid = json.loads(response.body)["id"]
     repeated = await protection(request, handler)
     assert json.loads(repeated.body)["id"] == rid
-    bot.send_rich_message.assert_awaited_once()
-    sent = bot.send_rich_message.call_args
-    assert sent.args == (2,)
-    assert sent.kwargs["rich_message"].blocks[1].buttons[1].url.endswith(f"nora_inv_{game}_2_{rid}")
+    assert bot.send_rich_message.await_count == 2
+    sent = {call.args[0]: call.kwargs for call in bot.send_rich_message.call_args_list}
+    assert set(sent) == {2, -100123}
+    assert "ephemeral_message_parameters" not in sent[2]
+    assert sent[-100123]["ephemeral_message_parameters"].receiver_user_id == 2
+    for kwargs in sent.values():
+        assert kwargs["rich_message"].blocks[1].buttons[1].url.endswith(f"nora_inv_{game}_2_{rid}")
     row = await db.fetchone("SELECT config FROM durak_rooms WHERE id=?", (rid,))
     config = json.loads(row["config"])
     assert config["private"] is True and config["stake"] == 5
@@ -118,7 +121,10 @@ async def test_rich_invite_delivers_both_copies_and_opens_the_invited_lobby(db, 
     assert bot.send_rich_message.await_count == 2 and sent.keys() == {2, -100123}
     assert sent[2].blocks[0].text[0].text == "@player_1"
     assert sent[2].blocks[0].text[1] == f" приглашает сыграть в «{title}»!"
-    assert sent[-100123].blocks[0].text[0].text == "@player_2"
+    assert sent[-100123].blocks[0].text[0].text == "@player_1"
+    group_call = next(call for call in bot.send_rich_message.call_args_list if call.args == (-100123,))
+    assert group_call.kwargs["ephemeral_message_parameters"].receiver_user_id == 2
+    assert not await db.fetchone("SELECT 1 FROM bot_state WHERE key=?", ("game-lobby-post:-100123:31",))
     for card in sent.values():
         red, green = card.blocks[1].buttons
         assert (red.text, red.style, green.text, green.style) == ("❌", "danger", "✅", "success")
@@ -144,8 +150,7 @@ async def test_rich_invite_delivers_both_copies_and_opens_the_invited_lobby(db, 
     else:
         assert (await api.read_status(db, 2))["room"]["id"] == rid
         await game_lobby_posts.cleanup(db, bot)
-        bot.edit_message_text.assert_awaited_once()
-        assert bot.edit_message_text.await_args.kwargs["chat_id"] == -100123
+        bot.edit_message_text.assert_not_awaited()
         bot.delete_message.assert_not_awaited()
 
 
@@ -233,6 +238,7 @@ async def test_group_delivery_survives_closed_dm_and_rich_api_rejection(db):
     )
     await deliver_game_invitation(bot, db, settings, "mafia", "a" * 22, 1, 2, 5)
     assert bot.send_message.call_args.args[0] == -100123
+    assert bot.send_message.call_args.kwargs["ephemeral_message_parameters"].receiver_user_id == 2
     red, green = bot.send_message.call_args.kwargs["reply_markup"].inline_keyboard[0]
     assert red.callback_data == "game-invite:close:2:5"
     assert green.url.endswith("nora_inv_mafia_2_" + "a" * 22)
@@ -292,3 +298,26 @@ async def test_quick_match_reuses_lobby_at_exact_stake_with_no_second_announceme
     assert (await db.get_user(1))["cookies"] == 0
     assert (await db.get_user(3))["cookies"] == 0
     assert (await db.get_user(2))["cookies"] == (90 if game == "durak" else 100)
+
+
+async def test_native_ephemeral_invitation_dismiss_uses_recipient_scoped_method():
+    dismiss = "game-invite:close:2:15"
+    message = Message.model_validate({
+        "message_id": 0, "ephemeral_message_id": 81, "date": 1000,
+        "chat": {"id": -100123, "type": "supergroup", "title": "Nora"},
+        "receiver_user": {"id": 2, "is_bot": False, "first_name": "Friend"},
+        "reply_markup": {"inline_keyboard": [[{"text": "❌", "callback_data": dismiss}]]},
+    })
+    bot = SimpleNamespace(delete_ephemeral_message=AsyncMock(), delete_message=AsyncMock())
+    callback = SimpleNamespace(
+        message=message, from_user=SimpleNamespace(id=3), data=dismiss, answer=AsyncMock(), bot=bot,
+    )
+    settings = SimpleNamespace(community_chat_id=-100123)
+    await close_game_invitation(callback, settings)
+    bot.delete_ephemeral_message.assert_not_awaited()
+    callback.from_user.id = 2
+    await close_game_invitation(callback, settings)
+    bot.delete_ephemeral_message.assert_awaited_once_with(
+        chat_id=-100123, receiver_user_id=2, ephemeral_message_id=81,
+    )
+    bot.delete_message.assert_not_awaited()
