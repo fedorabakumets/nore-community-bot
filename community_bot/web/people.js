@@ -212,7 +212,15 @@ window.NoraPeople = (() => {
     for (const entry of entries) {
       const el = entry.target, state = giftPlayers.get(el);
       if (!state || !el.isConnected) continue;
-      if (!entry.isIntersecting) { state.player?.pause(); continue; }
+      if (!entry.isIntersecting) { state.player?.pause(); state.video?.pause(); continue; }
+      if (state.video) { state.video.play().catch(()=>{}); continue; }
+      if (state.item.video) {
+        const video=node('video','nora-gift-media');
+        video.muted=true;video.loop=true;video.playsInline=true;video.preload='none';
+        video.src=state.item.video;
+        el.append(video);state.video=video;video.play().catch(()=>{});
+        continue;
+      }
       if (state.player) { state.player.play(); continue; }
       if (!window.lottie || !state.item.animation) continue;
       try {
@@ -234,14 +242,24 @@ window.NoraPeople = (() => {
     queueMicrotask(() => {
       giftCleanupPending = false;
       for(const [el,state] of giftPlayers) if(!el.isConnected) {
-        giftVisibility.unobserve(el); state.player?.destroy(); giftPlayers.delete(el);
+        giftVisibility.unobserve(el); state.player?.destroy();
+        if(state.video){state.video.pause();state.video.removeAttribute('src');state.video.load();}
+        giftPlayers.delete(el);
       }
     });
   }).observe(document.body,{childList:true,subtree:true});
   function giftArt(item,large=false) {
     const el = node('span',large?'nora-gift-large':'nora-gift-art');
     // Animated gifts must never expose an emoji placeholder before or during loading.
-    if (!item.animation) el.append(node('span','nora-gift-fallback',item.emoji));
+    if(item.image){const img=node('img','nora-gift-media');img.src=item.image;img.loading='lazy';img.alt='';el.append(img);}
+    else if(item.video){
+      if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+        giftPlayers.set(el,{item,player:null});giftVisibility.observe(el);
+      }else{
+        const video=node('video','nora-gift-media');video.muted=true;video.playsInline=true;video.preload='metadata';video.src=item.video;el.append(video);
+      }
+    }
+    else if (!item.animation) el.append(node('span','nora-gift-fallback',item.emoji));
     el.setAttribute('aria-hidden','true');
     if(item.animation && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       giftPlayers.set(el,{item,player:null});
@@ -253,6 +271,20 @@ window.NoraPeople = (() => {
       player.addEventListener('DOMLoaded',()=>{el.classList.add('is-animated');player.goToAndStop(0,true);});
     }
     return el;
+  }
+  function sourceBadge(source) {
+    const badge=node('span','nora-gift-source '+(source==='telegram'?'is-telegram':'is-nora'));
+    badge.title=source==='telegram'?'Telegram':'Нора';
+    if(source==='telegram'){
+      badge.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21.8 3.9 18.5 20c-.2 1.1-.9 1.4-1.8.8l-5-3.7-2.4 2.3c-.3.3-.5.5-1 .5l.4-5.1L18 6.4c.4-.4-.1-.6-.6-.2L5.9 13.5.9 12c-1.1-.3-1.1-1.1.2-1.6l19.5-7.5c.9-.3 1.5.2 1.2 1z"/></svg>';
+    }else{
+      const img=node('img');img.src='/intro/nora-home-icon.svg';img.alt='';badge.append(img);
+    }
+    return badge;
+  }
+  function backdrop(el,item){
+    if(item.center&&item.edge)el.style.background='radial-gradient(circle,'+item.center+','+item.edge+')';
+    if(item.pattern){const pattern=node('span','nora-gift-pattern');pattern.style.backgroundImage='url("'+item.pattern+'")';el.prepend(pattern);}
   }
   function dialog(title) {
     const d = node('dialog','nora-gift-dialog');
@@ -290,13 +322,15 @@ window.NoraPeople = (() => {
         grid.append(empty);
       }
       for(const gift of result.items) {
-        const item=result.catalog[gift.sku];
+        const imported=gift.source==='telegram';
+        const item=imported?gift.item:result.catalog[gift.sku];
         if(!item)continue;
         const card=node('button','nora-gift-card'+(gift.hidden?' is-hidden':''));
-        card.setAttribute('aria-label',t(item.title)+' · '+gift.sender);
-        const initial=node('span','nora-gift-sender',Array.from(gift.sender||'?')[0].toUpperCase());
+        card.setAttribute('aria-label',t(item.title)+(item.number?' #'+item.number:'')+' · '+(imported?'Telegram':gift.sender));
+        if(imported)backdrop(card,item);
+        else card.append(node('span','nora-gift-sender',Array.from(gift.sender||'?')[0].toUpperCase()));
         const art=giftArt(item);
-        card.append(initial,art);
+        card.append(art,sourceBadge(gift.source));
         if(gift.hidden)card.append(node('span','nora-gift-hidden','◉'));
         card.onclick=()=>details(section,gift,item,result.own);
         grid.append(card);
@@ -336,10 +370,23 @@ window.NoraPeople = (() => {
   }
   function details(section,gift,item,own) {
     const {d,body,close}=dialog(t(item.title));
-    body.append(giftArt(item,true),node('p','',t('От')+' '+gift.sender));
+    const imported=gift.source==='telegram';
+    const art=giftArt(item,true);
+    if(imported){
+      art.classList.add('nora-gift-imported-large');backdrop(art,item);
+      body.append(art,node('p','nora-gift-date','Telegram'+(item.number?' · #'+item.number:'')));
+      for(const [label,value,rarity] of [['Модель',item.model,item.model_rarity],['Узор',item.symbol,item.symbol_rarity],['Фон',item.backdrop,item.backdrop_rarity]]){
+        if(value)body.append(node('p','nora-gift-date',t(label)+': '+value+(rarity>0?' · '+(rarity/10)+'%':'')));
+      }
+      if(item.slug&&/^[A-Za-z0-9_-]+$/.test(item.slug)){
+        const link=node('button','primary',t('Открыть в Telegram'));
+        link.onclick=()=>{const url='https://t.me/nft/'+item.slug;if(tg?.openTelegramLink)tg.openTelegramLink(url);else window.open(url,'_blank','noopener');};
+        body.append(link);
+      }
+    }else body.append(art,node('p','',t('От')+' '+gift.sender));
     const date=new Date(gift.created_at);
     if(!Number.isNaN(date.getTime()))body.append(node('p','nora-gift-date',date.toLocaleDateString(NoraI18n.locale)));
-    if(own) {
+    if(own&&!imported) {
       const b=node('button','primary',gift.hidden?t('Показывать в профиле'):t('Скрыть из профиля'));
       body.append(b);
       b.onclick=async()=>{
