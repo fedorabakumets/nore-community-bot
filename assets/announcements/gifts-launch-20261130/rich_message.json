@@ -1,0 +1,89 @@
+{
+  "rich_message": {
+    "blocks": [
+      {
+        "type": "heading",
+        "size": 1,
+        "text": "🎁 В Норе появились подарки"
+      },
+      {
+        "type": "photo",
+        "photo": {
+          "type": "photo",
+          "media": "attach://overview_png"
+        }
+      },
+      {
+        "type": "paragraph",
+        "text": "Теперь можно радовать друг друга подарками. Они остаются в профиле, а каждый из них — маленькая история между вами."
+      },
+      {
+        "type": "details",
+        "summary": "Как подарить подарок?",
+        "is_open": false,
+        "blocks": [
+          {
+            "type": "paragraph",
+            "text": "Открой профиль человека, нажми «+» рядом с подарками, выбери подарок и отправь его за печеньки."
+          },
+          {
+            "type": "paragraph",
+            "text": "🍜 Доширак — 100 🍪 · 👠 Каблуки — 500 🍪 · 🚽 Золотой унитаз — 1000 🍪"
+          }
+        ]
+      },
+      {
+        "type": "divider"
+      },
+      {
+        "type": "heading",
+        "size": 2,
+        "text": "Первый подарок — от Норы"
+      },
+      {
+        "type": "paragraph",
+        "text": "Каждый может бесплатно забрать свой первый доширак. Нажми кнопку ниже — он появится в профиле, а о получении сообщим в чате и приложении. Один подарок на человека."
+      },
+      {
+        "type": "details",
+        "summary": "Как выглядит подарок?",
+        "is_open": false,
+        "blocks": [
+          {
+            "type": "photo",
+            "photo": {
+              "type": "photo",
+              "media": "attach://details_jpeg"
+            }
+          },
+          {
+            "type": "paragraph",
+            "text": "Подарок можно открыть в профиле, посмотреть отправителя и дату получения, а при желании скрыть."
+          }
+        ]
+      },
+      {
+        "type": "buttons",
+        "buttons": [
+          {
+            "text": "🎁 Забрать подарок",
+            "style": "success",
+            "callback_data": "gift:claim:launch_20261130"
+          }
+        ]
+      }
+    ],
+    "skip_entity_detection": true
+  },
+  "reply_markup": {
+    "inline_keyboard": [
+      [
+        {
+          "text": "НОРА",
+          "url": "https://t.me/nora_community_bot?startapp",
+          "style": "danger"
+        }
+      ]
+    ]
+  }
+}

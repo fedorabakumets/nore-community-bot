@@ -83,7 +83,7 @@ async def test_feed_ignored_without_leaving_other_groups(monkeypatch):
 
 
 async def test_compact_music_post_publishes_once_in_channel_with_one_inline_button(monkeypatch):
-    monkeypatch.setattr(updates_feed, "POSTS", (updates_feed.POSTS[-1],))
+    monkeypatch.setattr(updates_feed, "POSTS", (next(p for p in updates_feed.POSTS if p["id"] == "music-compact-20261129"),))
     monkeypatch.setattr(updates_feed, "is_production", lambda: True)
     monkeypatch.setenv("UPDATES_CHAT_ID", "@noranoranoranoranora")
     channel = group()
@@ -125,7 +125,7 @@ async def test_compact_music_post_publishes_once_in_channel_with_one_inline_butt
 
 
 async def test_compact_music_post_skips_updates_supergroup(monkeypatch):
-    monkeypatch.setattr(updates_feed, "POSTS", (updates_feed.POSTS[-1],))
+    monkeypatch.setattr(updates_feed, "POSTS", (next(p for p in updates_feed.POSTS if p["id"] == "music-compact-20261129"),))
     monkeypatch.setattr(updates_feed, "is_production", lambda: True)
     monkeypatch.setenv("UPDATES_CHAT_ID", "@noranoranoranoranora")
     bot = AsyncMock()

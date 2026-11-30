@@ -593,7 +593,8 @@ async def profile_gifts(request):
     async with db.connect() as conn:
         rows = await (await conn.execute(
             """SELECT g.id,g.sku,g.created_at,g.hidden,
-                      CASE WHEN EXISTS (
+                      CASE WHEN g.sender_id IS NULL AND g.request_id LIKE 'nora-gifts-launch-20261130:%'
+                           THEN 'Нора' WHEN EXISTS (
                           SELECT 1 FROM mini_friend_blocks b
                           WHERE (b.blocker_id=? AND b.blocked_id=g.sender_id)
                              OR (b.blocked_id=? AND b.blocker_id=g.sender_id)

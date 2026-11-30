@@ -83,6 +83,13 @@ POSTS = (
         "channel_only": True,
         "asset_announcement": "tree-teaser-20261130",
     },
+    {
+        "id": "gifts-launch-20261130",
+        "revision": "1",
+        "pin": False,
+        "channel_only": True,
+        "asset_announcement": "gifts-launch-20261130",
+    },
 )
 
 
@@ -128,11 +135,16 @@ def load_announcement(asset_name):
 
     rich = payload["rich_message"]
     blocks = rich["blocks"]
-    for index, block in enumerate(blocks):
+    def hydrate(block):
         if block["type"] == "photo":
-            blocks[index] = photo(block)
-        elif block["type"] == "collage":
-            blocks[index] = InputRichBlockCollage(blocks=[photo(item) for item in block["blocks"]])
+            return photo(block)
+        if block["type"] == "collage":
+            return InputRichBlockCollage(blocks=[photo(item) for item in block["blocks"]])
+        if "blocks" in block:
+            return dict(block, blocks=[hydrate(item) for item in block["blocks"]])
+        return block
+
+    rich["blocks"] = [hydrate(block) for block in blocks]
     markup = payload.get("reply_markup")
     return InputRichMessage.model_validate(rich), InlineKeyboardMarkup.model_validate(markup) if markup else None
 

@@ -63,7 +63,14 @@ class CommunityScopeMiddleware(BaseMiddleware):
         from community_bot.updates_feed import is_updates_chat, run as publish_updates_feed
 
         if is_updates_chat(chat):
-            # Feed is outbound-only; do not forward its events into community logic.
+            # Feed remains outbound-only except the exact, authenticated launch gift action.
+            callback = getattr(event, "callback_query", None)
+            if callback is not None:
+                from community_bot.launch_gift import CALLBACK, handle_claim
+
+                if callback.data == CALLBACK and settings is not None and data.get("db") is not None:
+                    await handle_claim(callback, data["db"], settings, data["bot"])
+                return
             if membership is not None and membership.new_chat_member.status in {
                 ChatMemberStatus.MEMBER, ChatMemberStatus.ADMINISTRATOR,
             } and settings is not None and data.get("db") is not None:
