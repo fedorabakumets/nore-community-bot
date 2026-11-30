@@ -18,14 +18,17 @@ function syncTelegramPalette() {
   const root = document.documentElement;
   const scene = document.querySelector('#sheet[open].nora-profile-music:has(#person-profile)')
     || document.querySelector('body.nora-profile-music:has(#app[data-screen="lk"])');
-  const color = getComputedStyle(scene || root).getPropertyValue(
+  const giftSheet = document.querySelector('#sheet[open][data-gift-theme]:has(#person-profile)');
+  const giftRoot = root.hasAttribute('data-gift-theme')&&!root.hasAttribute('data-nora-winter');
+  const giftScope = giftSheet || (giftRoot&&!document.querySelector('#sheet[open]:has(#person-profile)')?root:null);
+  const color = (giftScope?.style.getPropertyValue('--gift-edge') || getComputedStyle(scene || root).getPropertyValue(
     scene ? '--theme-music-bg' : '--nora-background'
-  ).trim() || (scene ? '#354451' : '#111013');
+  ).trim()) || (scene ? '#354451' : '#111013');
   root.classList.toggle('nora-music-shell', !!scene);
   if (scene) root.style.setProperty('--active-music-bg', color);
   else root.style.removeProperty('--active-music-bg');
   $('meta[name="theme-color"]')?.setAttribute('content', color);
-  const desktopHeader = !scene && document.body.classList.contains('nora-desktop') &&
+  const desktopHeader = !scene && !giftScope && document.body.classList.contains('nora-desktop') &&
     !document.querySelector('#app:is([data-screen="dot"], [data-screen="poker"]), .nora-game-screen');
   const headerColor = desktopHeader ? getComputedStyle(root).getPropertyValue('--nora-surface').trim() || color : color;
   for (const [method, version] of [['setBackgroundColor','6.1'], ['setHeaderColor','6.9'], ['setBottomBarColor','7.10']]) {
