@@ -5848,3 +5848,39 @@ html.nora-no-viewport-zoom,
 html.nora-no-viewport-zoom body {
   touch-action:pan-x pan-y;
 }
+
+
+/* Telegram-style pinned profile track. Library rows and global player stay unchanged. */
+@media (max-width:767px) {
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-profile-audio > .profile-track,
+  body:not(.nora-desktop) #sheet #person-profile > .profile-track {
+    width:fit-content; max-width:min(100%, 340px); margin:0 auto; gap:0;
+  }
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-profile-audio > .profile-track .profile-track-toggle,
+  body:not(.nora-desktop) #sheet #person-profile > .profile-track .profile-track-toggle {
+    position:relative; isolation:isolate; overflow:hidden;
+    width:auto; min-width:0; min-height:25px; padding:3px 12px;
+    gap:6px; border-radius:999px;
+    border:1px solid color-mix(in srgb,var(--profile-ink,#fff) 13%,transparent);
+    background-color:var(--profile-button,#242428);
+    background-image:
+      linear-gradient(90deg, color-mix(in srgb,var(--red,#ff0750) 46%,transparent) 0% var(--profile-track-progress,0%), transparent var(--profile-track-progress,0%) 100%),
+      linear-gradient(180deg,#ffffff10,transparent 65%,#00000012);
+    box-shadow:inset 0 1px 1px #ffffff12;
+    font:500 12px/1.35 var(--body-font,system-ui);
+  }
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-profile-audio > .profile-track .profile-track-copy,
+  body:not(.nora-desktop) #sheet #person-profile > .profile-track .profile-track-copy {
+    flex:1 1 auto; min-width:0; white-space:nowrap; gap:4px;
+  }
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-profile-audio > .profile-track .profile-track-copy strong,
+  body:not(.nora-desktop) #sheet #person-profile > .profile-track .profile-track-copy strong {font-weight:600;flex:0 1 auto;}
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-profile-audio > .profile-track .profile-track-copy small,
+  body:not(.nora-desktop) #sheet #person-profile > .profile-track .profile-track-copy small {flex:0 1 auto;max-width:45%;font-weight:400;}
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-profile-audio > .profile-track .profile-track-timeline,
+  body:not(.nora-desktop) #sheet #person-profile > .profile-track .profile-track-timeline {display:none;}
+  body:not(.nora-desktop).nora-profile-music :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-profile-audio > .profile-track .profile-track-toggle::after,
+  body:not(.nora-desktop) #sheet.nora-profile-music #person-profile > .profile-track .profile-track-toggle::after {content:none;}
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-profile-audio > .profile-track .profile-track-save,
+  body:not(.nora-desktop) #sheet #person-profile > .profile-track .profile-track-save {width:25px;height:25px;min-height:25px;flex-basis:25px;}
+}
