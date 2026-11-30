@@ -94,7 +94,7 @@ def schedule_group_reply(result: Any, ttl: float | None = None) -> None:
     elif isinstance(result, list):
         messages.extend(item for item in result if isinstance(item, Message))
     for sent in messages:
-        if sent.chat.type in {"group", "supergroup"}:
+        if sent.message_id > 0 and sent.chat.type in {"group", "supergroup"}:
             expire_reply(sent, delay)
 
 
@@ -128,7 +128,8 @@ class EphemeralSendMiddleware(BaseRequestMiddleware):
             })
         result = await make_request(bot, method)
         _schedule(result)
-        if isinstance(result, Message) and result.chat.type in {"group", "supergroup"}:
+        if (isinstance(result, Message) and result.message_id > 0
+                and result.chat.type in {"group", "supergroup"}):
             db = getattr(bot, "community_db", None)
             if db is not None:
                 _track(asyncio.create_task(db.remember_bot_message(result.chat.id, result.message_id)))
