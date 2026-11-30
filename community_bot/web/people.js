@@ -195,3 +195,177 @@ window.NoraPeople = (() => {
   queueMicrotask(()=>{if(typeof data!=='undefined'&&data?.user)start()});
   return {start,visit,presenceLine};
 })();
+
+/* Profile gifts: mount only into real profiles, not the swipe preview. */
+(() => {
+  const giftIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v9h14v-9M12 8v13M12 8C4 8 5 1 9 4c2 1 3 4 3 4s1-3 3-4c4-3 5 4-3 4Z"/></svg>';
+  const t = s => NoraI18n.t(s);
+  function node(tag, cls, label) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (label != null) n.textContent = label;
+    if (tag === 'button') n.type = 'button';
+    return n;
+  }
+  function dialog(title) {
+    const d = node('dialog','nora-gift-dialog');
+    const header = node('div','nora-gift-dialog-header');
+    const close = node('button','nora-gift-dialog-close','×');
+    close.setAttribute('aria-label',t('Закрыть'));
+    header.append(node('h2','',title),close);
+    const body = node('div','nora-gift-dialog-body');
+    d.append(header,body);
+    document.body.append(d);
+    close.onclick = () => {if (!d.dataset.pending) d.close()};
+    d.addEventListener('cancel',e=>{if(d.dataset.pending)e.preventDefault()});
+    d.addEventListener('close',()=>d.remove(),{once:true});
+    d.showModal();
+    return {d,body,close};
+  }
+  const endpoint = id => 'people/'+id+'/gifts';
+  async function load(section) {
+    if (!section.isConnected || section.dataset.loading) return;
+    section.dataset.loading='1';
+    const id=Number(section.dataset.giftTarget);
+    try {
+      const result=await api(endpoint(id));
+      if(!section.isConnected)return;
+      section.hidden=false;
+      section.querySelector('.nora-gift-count').textContent=number(result.count);
+      const grid=section.querySelector('.nora-gift-grid');
+      grid.replaceChildren();
+      if(!result.items.length) {
+        const empty=node('div','nora-gift-empty',t('Пока нет подарков'));
+        grid.append(empty);
+      }
+      for(const gift of result.items) {
+        const item=result.catalog[gift.sku];
+        if(!item)continue;
+        const card=node('button','nora-gift-card'+(gift.hidden?' is-hidden':''));
+        card.setAttribute('aria-label',t(item.title)+' · '+gift.sender);
+        const initial=node('span','nora-gift-sender',Array.from(gift.sender||'?')[0].toUpperCase());
+        const art=node('span','nora-gift-art',item.emoji);
+        card.append(initial,art);
+        if(gift.hidden)card.append(node('span','nora-gift-hidden','◉'));
+        card.onclick=()=>details(section,gift,item,result.own);
+        grid.append(card);
+      }
+      if(result.count>result.items.length)grid.append(node('p','nora-gift-empty',t('Показаны последние 100 подарков')));
+      if(!result.own) {
+        const actions=section.parentElement.querySelector('.person-actions');
+        if(actions&&!actions.querySelector('[data-profile-gift-action]')){
+          const button=node('button','secondary');
+          button.dataset.profileGiftAction='1';
+          button.setAttribute('aria-label',t('Подарить подарок'));
+          button.title=t('Подарить подарок');
+          button.textContent=t('Подарить');
+          button.onclick=()=>choose(section,result.catalog);
+          actions.append(button);
+        }
+        const send=section.querySelector('.nora-gift-send');
+        send.hidden=false;
+        send.onclick=()=>choose(section,result.catalog);
+      }
+    } catch(e) {
+      if(!section.isConnected)return;
+      if(e.status===404||e.status===403){section.hidden=true;return}
+      section.hidden=false;
+      const grid=section.querySelector('.nora-gift-grid');
+      const retry=node('button','nora-gift-retry',t('Не удалось загрузить. Повторить'));
+      retry.onclick=()=>load(section);grid.replaceChildren(retry);
+    } finally {delete section.dataset.loading}
+  }
+  function details(section,gift,item,own) {
+    const {d,body,close}=dialog(t(item.title));
+    body.append(node('div','nora-gift-large',item.emoji),node('p','',t('От')+' '+gift.sender));
+    const date=new Date(gift.created_at);
+    if(!Number.isNaN(date.getTime()))body.append(node('p','nora-gift-date',date.toLocaleDateString(NoraI18n.locale)));
+    if(own) {
+      const b=node('button','primary',gift.hidden?t('Показывать в профиле'):t('Скрыть из профиля'));
+      body.append(b);
+      b.onclick=async()=>{
+        b.disabled=close.disabled=true;d.dataset.pending='1';
+        try{
+          await api('people/gifts/'+gift.id+'/visibility',{hidden:!gift.hidden});
+          d.close();load(section);
+        }catch(e){toast(e.message)}
+        finally{b.disabled=close.disabled=false;delete d.dataset.pending}
+      };
+    }
+  }
+  function choose(section,catalog) {
+    const id=Number(section.dataset.giftTarget);
+    const {d,body,close}=dialog(t('Подарить подарок'));
+    const grid=node('div','nora-gift-grid');
+    body.append(grid);
+    for(const [sku,item] of Object.entries(catalog)){
+      const b=node('button','nora-gift-card nora-gift-choice');
+      b.append(node('span','nora-gift-art',item.emoji),node('span','nora-gift-price',number(item.price)+' 🍪'));
+      b.setAttribute('aria-label',t(item.title)+' · '+number(item.price)+' 🍪');
+      grid.append(b);
+      b.onclick=()=>{
+        body.replaceChildren(node('div','nora-gift-large',item.emoji),node('p','',t(item.title)),node('p','nora-gift-price',number(item.price)+' 🍪'));
+        const balance=node('p','nora-gift-date',t('Твой баланс')+': '+number(data.user.cookies)+' 🍪');
+        const confirm=node('button','primary',t('Отправить подарок'));
+        const back=node('button','secondary',t('Назад'));
+        body.append(balance,confirm,back);
+        confirm.disabled=Number(data.user.cookies)<item.price;
+        back.onclick=()=>{d.close();choose(section,catalog)};
+        const request_id=crypto.randomUUID();
+        confirm.onclick=async()=>{
+          if(d.dataset.pending)return;
+          d.dataset.pending='1';confirm.disabled=back.disabled=close.disabled=true;
+          try{
+            const r=await api(endpoint(id),{sku,request_id});
+            if(data?.user)data.user.cookies=r.balance;
+            d.close();toast(t('Подарок отправлен!'));load(section);
+            try{tg?.HapticFeedback?.notificationOccurred('success')}catch{}
+          }catch(e){toast(e.message)}
+          finally{delete d.dataset.pending;confirm.disabled=back.disabled=close.disabled=false}
+        };
+      };
+    }
+  }
+  function mount(profile,own,id) {
+    if(!profile||!id||profile.querySelector('.nora-profile-gifts')||profile.querySelector('.person-locked'))return;
+    const details=profile.querySelector(own?'.lk-profile-details':'.person-details');
+    if(!details)return;
+    const section=node('section','nora-profile-gifts');
+    section.dataset.giftTarget=String(id);section.hidden=true;
+    const header=node('div','nora-gift-header');
+    const pill=node('button','nora-gift-tab');
+    pill.append(node('span','',t('Подарки')),node('span','nora-gift-count',''));
+    pill.setAttribute('aria-expanded','true');
+    const grid=node('div','nora-gift-grid');
+    grid.append(node('p','nora-gift-empty',t('Загрузка…')));
+    const send=node('button','nora-gift-send',t('Подарить подарок'));send.hidden=true;
+    header.append(pill,send);
+    section.append(header,grid);
+    pill.onclick=()=>{
+      grid.hidden=!grid.hidden;
+      pill.setAttribute('aria-expanded',String(!grid.hidden));
+    };
+    details.after(section);
+    load(section);
+  }
+  function sync() {
+    const own=document.querySelector('#app[data-screen="lk"] .lk-screen');
+    if(own&&data?.user)mount(own,true,data.user.user_id);
+    const other=document.querySelector('#sheet[open] #person-profile');
+    if(other) {
+      other.querySelectorAll('.person-actions button:not([aria-label])').forEach(button=>{
+        button.setAttribute('aria-label',button.textContent.trim());
+        button.title=button.textContent.trim();
+      });
+      mount(other,false,Number(other.dataset.personId));
+    }
+  }
+  let scheduled=false;
+  const observer=new MutationObserver(()=>{
+    if(scheduled)return;scheduled=true;
+    queueMicrotask(()=>{scheduled=false;sync()});
+  });
+  for(const root of [document.querySelector('#app'),document.querySelector('#sheet')])if(root)
+    observer.observe(root,{childList:true,subtree:true,attributes:root.id==='sheet',attributeFilter:['open']});
+  sync();
+})();
