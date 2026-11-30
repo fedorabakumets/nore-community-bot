@@ -11,6 +11,7 @@ from aiogram import F, Router
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramNotFound
 from aiogram.types import (
     CallbackQuery,
+    EphemeralMessageParameters,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     InputRichBlockButtons,
@@ -29,7 +30,7 @@ from aiohttp import web
 from community_bot.access import miniapp_allowed
 from community_bot.ephemeral import keep_in_chat
 from community_bot.game_lobby_posts import remember
-from community_bot.group_message_close import group_message_actors
+from community_bot.group_message_close import group_message_actors, without_group_close
 from community_bot.helpers import display_name, user_link
 from community_bot.private_rich import standalone_rich_message
 from community_bot.reply_rich import bot_publication
@@ -54,12 +55,16 @@ def _mention(user):
 
 
 async def _send(bot, chat_id, sender, recipient, line, url, dismiss):
-    text = [recipient, ", ", sender, line] if chat_id != recipient.user.id else [sender, line]
+    ephemeral = chat_id != recipient.user.id
+    text = [sender, line]
+    options = {"ephemeral_message_parameters": EphemeralMessageParameters(
+        receiver_user_id=recipient.user.id,
+    )} if ephemeral else {}
     buttons = [
         RichMessageButton(text="❌", style="danger", callback_data=dismiss),
         RichMessageButton(text="✅", style="success", url=url),
     ]
-    with standalone_rich_message(), bot_publication(), keep_in_chat():
+    with standalone_rich_message(), bot_publication(), keep_in_chat(), without_group_close():
         try:
             return await bot.send_rich_message(
                 chat_id,
@@ -70,6 +75,7 @@ async def _send(bot, chat_id, sender, recipient, line, url, dismiss):
                     ],
                     skip_entity_detection=True,
                 ),
+                **options,
             )
         except (TelegramBadRequest, TelegramNotFound):
             plain = "".join(part if isinstance(part, str) else user_link(part.user.id, part.text) for part in text)
@@ -78,13 +84,14 @@ async def _send(bot, chat_id, sender, recipient, line, url, dismiss):
                 reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
                     InlineKeyboardButton(**button.model_dump(exclude_none=True)) for button in buttons
                 ]]),
+                **options,
             )
 
 
 async def deliver_game_invitation(
     bot, db, settings, game, room_id, sender_id, recipient_id, inbox_id, *, private_only=False,
 ):
-    """Send each copy independently once the invitation and inbox entry are committed."""
+    """Deliver to the recipient only; the community copy is natively ephemeral."""
     if bot is None:
         return
     try:
@@ -105,14 +112,17 @@ async def deliver_game_invitation(
         try:
             with group_message_actors(sender_id, recipient_id):
                 sent = await _send(bot, chat_id, sender, recipient, line, url, dismiss)
-            await remember(db, game, room_id, chat_id, sent, recipient=recipient_id, sent_since=sent_since)
+            # Native ephemeral IDs can be reused; do not put them in the ordinary lobby cleanup queue.
+            if chat_id == recipient_id:
+                await remember(db, game, room_id, chat_id, sent, recipient=recipient_id, sent_since=sent_since)
         except _DELIVERY_ERRORS as error:
             logger.warning("Game invitation delivery failed: %s", type(error).__name__)
             return
         if chat_id == recipient_id:
             await db.notify_mark_delivered(inbox_id)
 
-    if not private_only and settings.community_chat_id:
+    # Even private friend lobbies may appear in the group, but only to their recipient.
+    if settings.community_chat_id:
         await asyncio.gather(deliver(recipient_id), deliver(settings.community_chat_id))
     else:
         await deliver(recipient_id)
@@ -135,7 +145,16 @@ async def close_game_invitation(callback: CallbackQuery, settings):
         await callback.answer("Сообщение уже недоступно.", show_alert=True)
         return
     try:
-        await message.delete()
+        if message.ephemeral_message_id is not None:
+            if not message.receiver_user or message.receiver_user.id != uid:
+                await callback.answer("Приглашение адресовано другому игроку.", show_alert=True)
+                return
+            await callback.bot.delete_ephemeral_message(
+                chat_id=message.chat.id, receiver_user_id=uid,
+                ephemeral_message_id=message.ephemeral_message_id,
+            )
+        else:
+            await message.delete()
     except TelegramAPIError:
         await callback.answer("Telegram не смог удалить сообщение.", show_alert=True)
         return
