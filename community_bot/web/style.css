@@ -5816,3 +5816,35 @@ body:has(#app[data-screen="poker"]) :is(#nav,#nora-mini-player,#scroll-jump){dis
   body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] :is(.lk-photo-wrap,.profile-photo,.lk-identity-copy,#change-avatar),
   body:not(.nora-desktop) #sheet #person-profile :is(.profile-heading,.person-photo,.profile-heading > div) {transition:none!important;}
 }
+
+/* Bound profile edges; keep the theme canvas fixed while the content springs. */
+@media (max-width:767px) {
+  html:has(body:not(.nora-desktop) #app[data-screen="lk"]),
+  html:has(body:not(.nora-desktop) #sheet[open]:has(#person-profile)),
+  body:not(.nora-desktop):has(#app[data-screen="lk"]),
+  body:not(.nora-desktop):has(#sheet[open] #person-profile),
+  body:not(.nora-desktop) #sheet[open]:has(#person-profile) {
+    overscroll-behavior:none;
+  }
+  body:not(.nora-desktop) #app[data-screen="lk"] .lk-screen,
+  body:not(.nora-desktop) #sheet[open] #person-profile {
+    translate:var(--nora-edge-shift,none);
+    transition:translate .38s cubic-bezier(.16,1,.3,1);
+  }
+  body:not(.nora-desktop) #app[data-screen="lk"][data-nora-portrait="expanded"] .lk-photo-wrap .profile-photo:has(img),
+  body:not(.nora-desktop) #sheet[data-nora-portrait="expanded"] #person-profile .person-photo:has(img) {
+    box-sizing:content-box;
+    padding-bottom:var(--nora-edge-stretch,0px);
+    transition:width .46s cubic-bezier(.22,.75,.25,1),border-radius .46s cubic-bezier(.22,.75,.25,1),--nora-cover-fade .46s ease,padding-bottom .38s cubic-bezier(.16,1,.3,1);
+  }
+  body:not(.nora-desktop) #app[data-nora-edge-dragging] .lk-screen,
+  body:not(.nora-desktop) #sheet[data-nora-edge-dragging] #person-profile {transition:none;}
+  body:not(.nora-desktop) #app[data-nora-edge-dragging][data-nora-portrait="expanded"] .lk-photo-wrap .profile-photo:has(img),
+  body:not(.nora-desktop) #sheet[data-nora-edge-dragging][data-nora-portrait="expanded"] #person-profile .person-photo:has(img) {
+    transition:width .46s cubic-bezier(.22,.75,.25,1),border-radius .46s cubic-bezier(.22,.75,.25,1),--nora-cover-fade .46s ease;
+  }
+}
+@media (max-width:767px) and (prefers-reduced-motion:reduce) {
+  body:not(.nora-desktop) #app[data-screen="lk"] .lk-screen,
+  body:not(.nora-desktop) #sheet #person-profile {transition:none;}
+}

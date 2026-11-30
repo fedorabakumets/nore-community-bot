@@ -1645,12 +1645,47 @@ window.NoraPortrait = (() => {
   const app = () => document.getElementById('app');
   const dialog = () => document.getElementById('sheet');
   const enabled = () => mobile.matches && !document.body.classList.contains('nora-desktop');
-  const pos = s => Math.max(0,s === own ? window.scrollY : dialog()?.scrollTop || 0);
+  const hostOf = s => s===own?app():dialog();
+  const scrollOf = s => s===own?document.scrollingElement:dialog();
+  const limit = s => {
+    const el=scrollOf(s);
+    return el?Math.max(0,el.scrollHeight-el.clientHeight):0;
+  };
+  const pos = s => Math.min(limit(s),Math.max(0,s===own?window.scrollY:dialog()?.scrollTop||0));
+  function rubber(distance,cap) {
+    return cap*(1-Math.exp(-Math.max(0,distance)*.55/cap));
+  }
+  function clearEdge(s) {
+    const host=hostOf(s);
+    if (!host) return;
+    delete host.dataset.noraEdgeDragging;
+    host.style.removeProperty('--nora-edge-stretch');
+    host.style.removeProperty('--nora-edge-shift');
+  }
+  function drawEdge(g,distance) {
+    const s=g.state,host=hostOf(s);
+    if (!host||reduced.matches) return;
+    host.dataset.noraEdgeDragging='true';
+    const cover=g.edge==='top'&&s.expanded&&photoOf(s)?.querySelector('img');
+    const amount=rubber(distance,cover?82:g.edge==='top'?36:32);
+    if(cover) {
+      host.style.setProperty('--nora-edge-stretch',amount.toFixed(2)+'px');
+      host.style.removeProperty('--nora-edge-shift');
+    } else {
+      host.style.removeProperty('--nora-edge-stretch');
+      host.style.setProperty('--nora-edge-shift','0 '+(g.edge==='top'?amount:-amount).toFixed(2)+'px');
+    }
+  }
+  function endGesture() {
+    if(gesture) clearEdge(gesture.state);
+    gesture=null;
+  }
   function syncOne(s, host, key) {
     if (!host) return;
     if (s.key !== key) {
       s.key=key; s.expanded=false; s.until=0;
-      if (gesture?.state === s) gesture=null;
+      if (gesture?.state === s) endGesture();
+      clearEdge(s);
     }
     if (key && enabled()) host.dataset.noraPortrait=s.expanded?'expanded':'compact';
     else delete host.dataset.noraPortrait;
@@ -1666,7 +1701,7 @@ window.NoraPortrait = (() => {
   function active(target) {
     if (!enabled() || !(target instanceof Element)) return null;
     const d=dialog();
-    if (d?.open) return other.key&&target.closest('#person-profile')?other:null;
+    if (d?.open) return other.key&&(target.closest('#person-profile')||target===d||target.id==='sheet-content')?other:null;
     if (document.querySelector('dialog[open]')) return null;
     return own.key&&target.closest('#app[data-screen="lk"] .lk-screen')?own:null;
   }
@@ -1716,34 +1751,48 @@ window.NoraPortrait = (() => {
   }
   function queue() { if(!frame) frame=requestAnimationFrame(check); }
   function touchStart(e) {
-    sync(); gesture=null;
+    sync(); endGesture();
     if(e.touches.length!==1) return;
     const s=active(e.target), p=e.touches[0];
-    if(!s||s.expanded||!photoOf(s)?.querySelector('img')||e.target.closest('input,textarea,select,[contenteditable],.profile-track,.profile-library-open')) return;
-    gesture={state:s,id:p.identifier,x:p.clientX,y:p.clientY,edge:pos(s)<=2?p.clientY:null,lastY:p.clientY,fired:false};
+    if(!s||e.target.closest('input,textarea,select,[contenteditable],.profile-track,.profile-library-open')) return;
+    gesture={state:s,id:p.identifier,x:p.clientX,y:p.clientY,lastY:p.clientY,
+      anchor:null,edge:null,locked:false,revealed:false};
   }
   function touchMove(e) {
     const g=gesture;
-    if(!g||e.touches.length!==1) {gesture=null;return;}
+    if(!g||e.touches.length!==1) {endGesture();return;}
     const p=Array.from(e.touches).find(t=>t.identifier===g.id);
-    if(!p) return;
-    if(g.fired) {if(e.cancelable)e.preventDefault();return;}
-    const dy=p.clientY-g.y, dx=p.clientX-g.x;
-    if(Math.abs(dx)>Math.max(12,Math.abs(dy)*1.2)) {gesture=null;return;}
-    const downward=p.clientY>g.lastY; g.lastY=p.clientY;
-    if(pos(g.state)>2) {g.edge=null;return;}
-    if(!downward&&g.edge===null) return;
-    if(g.edge===null||p.clientY<g.edge) g.edge=p.clientY;
-    const pull=p.clientY-g.edge;
-    if(pull>12&&e.cancelable) e.preventDefault();
-    if(pull>=46) {
-      g.fired=true; suppressTapUntil=performance.now()+650;
-      setStage(g.state,true);
+    if(!p) {endGesture();return;}
+    const dy=p.clientY-g.y,dx=p.clientX-g.x,step=p.clientY-g.lastY;
+    if(!g.locked&&Math.abs(dx)>Math.max(12,Math.abs(dy)*1.2)) {endGesture();return;}
+    if(!g.locked) {
+      const y=pos(g.state),max=limit(g.state);
+      const edge=step>0&&y<=2?'top':step<0&&y>=max-2?'bottom':null;
+      if(!edge) {g.edge=null;g.anchor=null;g.lastY=p.clientY;return;}
+      if(g.edge!==edge) {g.edge=edge;g.anchor=g.lastY;}
+      const distance=(p.clientY-g.anchor)*(edge==='top'?1:-1);
+      if(distance<3) {g.lastY=p.clientY;return;}
+      if(!e.cancelable) {endGesture();return;}
+      g.locked=true;
+      // Clamp any residual native WebView scroll before moving only the profile.
+      const el=scrollOf(g.state);
+      if(el) el.scrollTop=edge==='top'?0:max;
     }
+    g.lastY=p.clientY;
+    if(e.cancelable) e.preventDefault();
+    const distance=Math.max(0,(p.clientY-g.anchor)*(g.edge==='top'?1:-1));
+    if(g.edge==='top'&&!g.state.expanded&&!g.revealed&&distance>=46&&photoOf(g.state)?.querySelector('img')) {
+      clearEdge(g.state);
+      g.revealed=true;g.anchor=p.clientY;
+      suppressTapUntil=performance.now()+650;
+      setStage(g.state,true);
+      return;
+    }
+    drawEdge(g,distance);
   }
   function touchEnd(e) {
-    if(gesture?.fired&&e.cancelable) e.preventDefault();
-    gesture=null;
+    if(gesture?.locked&&e.cancelable) e.preventDefault();
+    endGesture();
   }
   function init() {
     const a=app(), d=dialog(), content=document.getElementById('sheet-content');
@@ -1753,14 +1802,15 @@ window.NoraPortrait = (() => {
     if(d) {
       observer.observe(d,{attributes:true,attributeFilter:['open']});
       d.addEventListener('scroll',queue,{passive:true});
-      d.addEventListener('close',()=>{other.key=null;other.expanded=false;other.until=0;delete d.dataset.noraPortrait;});
+      d.addEventListener('close',()=>{if(gesture?.state===other)endGesture();clearEdge(other);other.key=null;other.expanded=false;other.until=0;delete d.dataset.noraPortrait;});
     }
     window.addEventListener('scroll',queue,{passive:true});
     window.addEventListener('resize',queue,{passive:true});
     document.addEventListener('touchstart',touchStart,{capture:true,passive:true});
     document.addEventListener('touchmove',touchMove,{capture:true,passive:false});
     document.addEventListener('touchend',touchEnd,{capture:true,passive:false});
-    document.addEventListener('touchcancel',()=>{gesture=null;},{capture:true,passive:true});
+    document.addEventListener('touchcancel',endGesture,{capture:true,passive:true});
+    window.addEventListener('blur',endGesture);
     queue();
   }
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',init,{once:true});
