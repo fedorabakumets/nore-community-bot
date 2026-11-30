@@ -51,10 +51,10 @@ async def give(
     async with db.connect() as conn:
         await conn.execute("BEGIN IMMEDIATE")
         target = await (await conn.execute(
-            "SELECT profile_private FROM users WHERE user_id=?", (target_id,),
+            "SELECT user_id FROM users WHERE user_id=?", (target_id,),
         )).fetchone()
-        if target is None or target["profile_private"]:
-            return "Этот профиль скрыт или недоступен."
+        if target is None:
+            return "Этот профиль недоступен."
         day = _today()
         key = f"{DAY_PREFIX}{actor_id}"
         row = await (await conn.execute("SELECT value FROM bot_state WHERE key=?", (key,))).fetchone()

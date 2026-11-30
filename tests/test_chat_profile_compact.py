@@ -131,7 +131,7 @@ async def test_group_profile_keeps_rich_when_telegram_rejects_nested_buttons(tmp
 
 
 
-async def test_own_private_profile_is_not_published_to_group(monkeypatch):
+async def test_private_profile_routes_to_safe_group_card(monkeypatch):
     message = SimpleNamespace(
         chat=SimpleNamespace(type="group"), from_user=SimpleNamespace(id=1),
         reply_to_message=None, answer=AsyncMock(),
@@ -140,8 +140,8 @@ async def test_own_private_profile_is_not_published_to_group(monkeypatch):
     send = AsyncMock()
     monkeypatch.setattr(profile, "send_group_profile", send)
     await profile.show_profile(message, object(), object())
-    message.answer.assert_awaited_once_with("🔒 Этот профиль скрыт.")
-    send.assert_not_awaited()
+    message.answer.assert_not_awaited()
+    send.assert_awaited_once()
 
 
 @pytest.mark.parametrize("decline", [False, True])
@@ -265,3 +265,33 @@ async def test_reputation_button_pings_target_only_on_success(tmp_path, monkeypa
     assert "Дневной лимит исчерпан" in callback.answer.await_args.args[0]
     assert callback.answer.await_args.kwargs["show_alert"]
     assert (await db.get_user(2))["reputation"] == value
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+async def test_hidden_group_profile_has_social_actions_without_private_data(tmp_path, fallback):
+    db = Database(tmp_path / "hidden.db")
+    await db.initialize()
+    await db.ensure_user(2, telegram_name="Участник")
+    await db.execute("UPDATE users SET profile_private=1, profile_bio='SECRET', cookies=12345 WHERE user_id=2")
+    chat = Chat(id=-100123, type="supergroup")
+    message = Message(message_id=1, date=1725000000, chat=chat)
+    sent = message.model_copy(update={"message_id": 10})
+    bot = SimpleNamespace(
+        send_rich_message=AsyncMock(return_value=sent),
+        send_message=AsyncMock(return_value=sent),
+    )
+    if fallback:
+        bot.send_rich_message.side_effect = TelegramBadRequest(
+            SendRichMessage(chat_id=chat.id, rich_message={"blocks": []}), "Rich message rejected",
+        )
+    await send_group_profile(message.as_(bot), db, SimpleNamespace(), await db.get_user(2), 1)
+    if fallback:
+        payload = bot.send_message.await_args.kwargs
+        buttons = payload["reply_markup"].inline_keyboard[0]
+    else:
+        payload = bot.send_rich_message.await_args.kwargs
+        buttons = payload["rich_message"].blocks[2].buttons
+    assert {button.callback_data for button in buttons} == {
+        "gprofile:like:2", "profile_action:rep_up:2", "profile_action:rep_down:2",
+    }
+    assert "SECRET" not in str(payload) and "12345" not in str(payload)
