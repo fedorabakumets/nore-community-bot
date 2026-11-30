@@ -98,7 +98,7 @@ window.NoraCabinet=(()=>{
   function themePicker() {
     const title = NoraI18n.html("Оформление");
     const selected = profileTheme(data.profile) || 'black';
-    const options = Object.entries(profileThemes).filter(([theme]) => theme !== "toilet" || data.profile.toilet_theme_available || selected === "toilet").map(([theme, label]) =>
+    const options = Object.entries(profileThemes).map(([theme, label]) =>
       `<button type="button" data-lk-theme="${theme}" aria-pressed="${theme === selected}"${themePending?' disabled':''}><span class="lk-theme-swatch" aria-hidden="true"></span>${NoraI18n.html(label)}</button>`
     ).join('');
     return `<section class="lk-theme-picker"><h3>${title}</h3><p class="sub">${NoraI18n.html("Один стиль для приложения и твоего профиля. NFT-тема использует первый закреплённый коллекционный подарок; без него фон чёрный.")}</p><div class="lk-theme-options" role="group" aria-label="${title}">${options}</div><p class="lk-theme-status" role="status" hidden></p><div data-winter-settings hidden><button type="button" class="secondary" data-winter-action="sound" aria-pressed="true">${NoraI18n.html("Новогодняя музыка")}</button><details class="lk-winter-courtyard" data-winter-details hidden><summary>${NoraI18n.html("Зимний дворик")}</summary><div data-winter-slot></div></details></div></section>`;

@@ -364,7 +364,6 @@ window.NoraPeople = (() => {
 
 
   // Only pinned, genuinely collectible gifts with real backdrop data.
-  const toiletTheme={center:'#745529',edge:'#211a16',pattern:'url("/gift-art/toilet-pattern.svg")'};
   const hexColor=value=>typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value);
   function giftTheme(result) {
     for(const gift of result.items||[]){
@@ -373,7 +372,7 @@ window.NoraPeople = (() => {
       const unique=gift.source==='telegram' ? Boolean(item?.slug&&item?.number) : gift.source==='nora'&&item?.collectible===true;
       if(!unique||!hexColor(item.center)||!hexColor(item.edge))continue;
       const pattern=(/^\/telegram-gift-art\/[0-9a-f]{64}$/.test(item.pattern||'')||item.pattern==='/gift-art/toilet-pattern.svg')?'url("'+item.pattern+'")':'none';
-      return {center:item.center,edge:item.edge,pattern};
+      return {center:item.center,edge:item.edge,pattern,source:gift.source};
     }
     return null;
   }
@@ -412,7 +411,7 @@ window.NoraPeople = (() => {
   function ownGiftTheme(result,id){
     if(data?.user?.user_id!==id)return;
     ownThemeAt=Date.now();
-    if(result.telegram_available!==false||giftTheme(result))ownThemeResult=result;
+    if(result.telegram_available!==false||giftTheme(result)||giftTheme(ownThemeResult||{})?.source==='nora')ownThemeResult=result;
     if(data.profile?.theme==='nft')paintGiftTheme(document.documentElement,giftTheme(ownThemeResult||result));
   }
   function refreshOwnGiftTheme(){
@@ -421,7 +420,6 @@ window.NoraPeople = (() => {
       ownThemeId=id;ownThemeAt=0;ownThemeResult=null;
       paintGiftTheme(document.documentElement,null);
     }
-    if(data?.profile?.theme==='toilet'){paintGiftTheme(document.documentElement,toiletTheme);return;}
     if(data?.profile?.theme!=='nft'){
       paintGiftTheme(document.documentElement,null);
       return;
@@ -432,7 +430,6 @@ window.NoraPeople = (() => {
     fetchGifts(id).then(result=>ownGiftTheme(result,id)).catch(()=>{});
   }
   function syncForeignGiftTheme(profile){
-    if(profile?.dataset.profileTheme==='toilet'){paintGiftTheme($('#sheet'),toiletTheme);return;}
     if(!profile||profile.dataset.profileTheme!=='nft'){paintGiftTheme($('#sheet'),null);return;}
     const section=profile.querySelector('.nora-profile-gifts');
     const result=section&&giftResults.get(section);
@@ -559,23 +556,7 @@ window.NoraPeople = (() => {
       body.append(art,node('p','',t('От')+' '+gift.sender));
       if(item.collectible){
         body.append(node('p','nora-gift-date',t('Коллекционный подарок Норы')+' · '+t(item.backdrop)));
-        if(own){
-          const style=node('button','primary',t(data.profile?.theme==='toilet'?'Снять оформление':'Применить оформление'));
-          body.append(style);
-          style.onclick=async()=>{
-            if(d.dataset.pending)return;
-            d.dataset.pending='1';style.disabled=close.disabled=true;
-            try{
-              const result=await api('profile/theme',{theme:data.profile?.theme==='toilet'?'black':'toilet'});
-              data.profile.theme=result.theme;
-              data.profile.toilet_theme_available=true;
-              window.NoraWinter?.refreshTheme(true);
-              applyProfileTheme(data.profile);
-              d.close();toast(t('Оформление сохранено'));
-            }catch(e){toast(e.message)}
-            finally{delete d.dataset.pending;style.disabled=close.disabled=false}
-          };
-        }
+        if(own)body.append(node('p','nora-gift-date',t('Закрепи подарок и выбери NFT-подарок в настройках оформления.')));
       }
     }
     const date=new Date(gift.created_at);
@@ -640,7 +621,6 @@ window.NoraPeople = (() => {
           try{
             const r=await api(endpoint(id),{sku,request_id});
             if(data?.user)data.user.cookies=r.balance;
-            if(own&&sku==='toilet'&&data.profile)data.profile.toilet_theme_available=true;
             d.close();toast(t(own?'Подарок куплен!':'Подарок отправлен!'));load(section);
             try{tg?.HapticFeedback?.notificationOccurred('success')}catch{}
           }catch(e){toast(e.message)}
@@ -673,8 +653,7 @@ window.NoraPeople = (() => {
     const own=document.querySelector('#app[data-screen="lk"] .lk-screen');
     if(own&&data?.user)mount(own,true,data.user.user_id);
     const other=document.querySelector('#sheet[open] #person-profile');
-    if(other?.dataset.profileTheme==='toilet')paintGiftTheme($('#sheet'),toiletTheme);
-    else if(!other||other.dataset.profileTheme!=='nft'||!other.querySelector('.nora-profile-gifts'))paintGiftTheme($('#sheet'),null);
+    if(!other||other.dataset.profileTheme!=='nft'||!other.querySelector('.nora-profile-gifts'))paintGiftTheme($('#sheet'),null);
     if(other) {
       other.querySelectorAll('.person-actions button:not([aria-label])').forEach(button=>{
         button.setAttribute('aria-label',button.textContent.trim());

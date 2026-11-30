@@ -470,16 +470,21 @@ async def test_profile_gift_pins_have_independent_source_limits(env, monkeypatch
     assert next(gift for gift in result["items"] if gift["pin_id"] == new["pin_id"])["pinned"]
 
 
-async def test_golden_throne_theme_requires_gift_ownership(env):
-    from community_bot.social_profiles import PROFILE_GIFTS
+async def test_golden_throne_uses_unified_collectible_theme(env):
+    from community_bot.social_profiles import PROFILE_GIFTS, profile_gifts
+    from community_bot.profile_theme import THEMES
     db = env.db
+    assert "toilet" not in THEMES
     assert PROFILE_GIFTS["toilet"]["collectible"] is True
     assert not PROFILE_GIFTS["heels"].get("collectible")
-    change = Request(env, uid=9, body={"theme": "toilet"})
-    assert (await save_profile_theme(change)).status == 403
+    change = Request(env, uid=9, body={"theme": "nft"})
+    assert json.loads((await save_profile_theme(change)).body) == {"theme": "nft"}
     await db.execute("INSERT INTO profile_gifts(sender_id,recipient_id,sku,price,request_id,created_at) VALUES(8,9,'toilet',1000,'golden-theme-test','2026-11-30')")
-    assert json.loads((await save_profile_theme(change)).body) == {"theme": "toilet"}
-    assert json.loads((await profile(Request(env, uid=8, target="9"))).body)["theme"] == "toilet"
-    assert (await save_profile_theme(Request(env, uid=8, body={"theme": "toilet"}))).status == 403
-    await db.execute("DELETE FROM profile_gifts WHERE recipient_id=9 AND sku='toilet'")
-    assert json.loads((await profile(Request(env, uid=8, target="9"))).body)["theme"] == "black"
+    gifts = json.loads((await profile_gifts(Request(env, uid=8, target="9"))).body)
+    gift = next(gift for gift in gifts["items"] if gift.get("sku") == "toilet")
+    assert gift["pinned"] and gifts["catalog"]["toilet"]["pattern"] == "/gift-art/toilet-pattern.svg"
+    assert json.loads((await profile(Request(env, uid=8, target="9"))).body)["theme"] == "nft"
+    await db.set_bot_state(f"{THEME_PREFIX}9", "toilet")
+    assert json.loads((await profile(Request(env, uid=8, target="9"))).body)["theme"] == "nft"
+    assert await db.get_bot_state(f"{THEME_PREFIX}9") == "nft"
+    assert json.loads((await save_profile_theme(Request(env, uid=9, body={"theme": "toilet"}))).body) == {"theme": "nft"}

@@ -60,7 +60,7 @@ const profileLikeText=likes=>`${likes>=50?'💜':'❤️'} ${number(likes)}`;
 const profileThemes = Object.freeze({
   black: 'Чёрный', white: 'Белый', blue: 'Нежно-голубой', yellow: 'Жёлтый',
   mint: 'Мятный', pink: 'Розовый', purple: 'Фиолетовый', red: 'Красный',
-  nft: 'NFT-подарок', winter: 'Новогодняя', toilet: 'Золотой трон'
+  nft: 'NFT-подарок', winter: 'Новогодняя'
 });
 function profileTheme(profile) {
   return Object.hasOwn(profileThemes, profile?.theme) ? profile.theme : '';
@@ -69,7 +69,7 @@ function applyProfileTheme(profile) {
   const root = document.documentElement;
   const selected = profileTheme(profile) || 'black';
   window.NoraGiftAppearance?.refresh();
-  const theme = selected === 'winter' ? (root.hasAttribute('data-nora-winter') ? 'winter' : 'black') : (selected === 'nft' || selected === 'toilet') ? 'black' : selected;
+  const theme = selected === 'winter' ? (root.hasAttribute('data-nora-winter') ? 'winter' : 'black') : selected === 'nft' ? 'black' : selected;
   if (root.dataset.appTheme === theme) return;
   root.dataset.appTheme = theme;
   syncTelegramPalette();
