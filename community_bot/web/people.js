@@ -206,6 +206,53 @@ window.NoraPeople = (() => {
     if (tag === 'button') n.type = 'button';
     return n;
   }
+  // Start a local Lottie player only when its gift is in view.
+  const giftPlayers = new Map();
+  const giftVisibility = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      const el = entry.target, state = giftPlayers.get(el);
+      if (!state || !el.isConnected) continue;
+      if (!entry.isIntersecting) { state.player?.pause(); continue; }
+      if (state.player) { state.player.play(); continue; }
+      if (!window.lottie || !state.item.animation) continue;
+      try {
+        const container = node('span','nora-gift-render');
+        el.append(container);
+        state.player = window.lottie.loadAnimation({
+          container, renderer:'svg', loop:true, autoplay:true, path:state.item.animation,
+          rendererSettings:{preserveAspectRatio:'xMidYMid meet', progressiveLoad:true}
+        });
+        state.player.addEventListener('DOMLoaded', () => { if(el.isConnected) el.classList.add('is-animated'); });
+        state.player.addEventListener('data_failed', () => { el.classList.remove('is-animated'); });
+      } catch { el.classList.remove('is-animated'); }
+    }
+  });
+  let giftCleanupPending = false;
+  new MutationObserver(() => {
+    if(giftCleanupPending || !giftPlayers.size) return;
+    giftCleanupPending = true;
+    queueMicrotask(() => {
+      giftCleanupPending = false;
+      for(const [el,state] of giftPlayers) if(!el.isConnected) {
+        giftVisibility.unobserve(el); state.player?.destroy(); giftPlayers.delete(el);
+      }
+    });
+  }).observe(document.body,{childList:true,subtree:true});
+  function giftArt(item,large=false) {
+    const el = node('span',large?'nora-gift-large':'nora-gift-art');
+    el.append(node('span','nora-gift-fallback',item.emoji));
+    el.setAttribute('aria-hidden','true');
+    if(item.animation && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      giftPlayers.set(el,{item,player:null});
+      giftVisibility.observe(el);
+    } else if(item.animation && window.lottie) {
+      const container=node('span','nora-gift-render'); el.append(container);
+      const player=window.lottie.loadAnimation({container,renderer:'svg',loop:false,autoplay:false,path:item.animation});
+      giftPlayers.set(el,{item,player});
+      player.addEventListener('DOMLoaded',()=>{el.classList.add('is-animated');player.goToAndStop(0,true);});
+    }
+    return el;
+  }
   function dialog(title) {
     const d = node('dialog','nora-gift-dialog');
     const header = node('div','nora-gift-dialog-header');
@@ -247,7 +294,7 @@ window.NoraPeople = (() => {
         const card=node('button','nora-gift-card'+(gift.hidden?' is-hidden':''));
         card.setAttribute('aria-label',t(item.title)+' · '+gift.sender);
         const initial=node('span','nora-gift-sender',Array.from(gift.sender||'?')[0].toUpperCase());
-        const art=node('span','nora-gift-art',item.emoji);
+        const art=giftArt(item);
         card.append(initial,art);
         if(gift.hidden)card.append(node('span','nora-gift-hidden','◉'));
         card.onclick=()=>details(section,gift,item,result.own);
@@ -288,7 +335,7 @@ window.NoraPeople = (() => {
   }
   function details(section,gift,item,own) {
     const {d,body,close}=dialog(t(item.title));
-    body.append(node('div','nora-gift-large',item.emoji),node('p','',t('От')+' '+gift.sender));
+    body.append(giftArt(item,true),node('p','',t('От')+' '+gift.sender));
     const date=new Date(gift.created_at);
     if(!Number.isNaN(date.getTime()))body.append(node('p','nora-gift-date',date.toLocaleDateString(NoraI18n.locale)));
     if(own) {
@@ -311,11 +358,11 @@ window.NoraPeople = (() => {
     body.append(grid);
     for(const [sku,item] of Object.entries(catalog)){
       const b=node('button','nora-gift-card nora-gift-choice');
-      b.append(node('span','nora-gift-art',item.emoji),node('span','nora-gift-price',number(item.price)+' 🍪'));
+      b.append(giftArt(item),node('span','nora-gift-price',number(item.price)+' 🍪'));
       b.setAttribute('aria-label',t(item.title)+' · '+number(item.price)+' 🍪');
       grid.append(b);
       b.onclick=()=>{
-        body.replaceChildren(node('div','nora-gift-large',item.emoji),node('p','',t(item.title)),node('p','nora-gift-price',number(item.price)+' 🍪'));
+        body.replaceChildren(giftArt(item,true),node('p','',t(item.title)),node('p','nora-gift-price',number(item.price)+' 🍪'));
         const balance=node('p','nora-gift-date',t('Твой баланс')+': '+number(data.user.cookies)+' 🍪');
         const confirm=node('button','primary',t(own?'Купить подарок':'Отправить подарок'));
         const back=node('button','secondary',t('Назад'));

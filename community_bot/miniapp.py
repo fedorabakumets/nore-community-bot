@@ -28,6 +28,16 @@ AVATAR_MAX_BYTES = AVATAR_MAX_MB * 1024 * 1024
 
 
 
+async def gift_animation(request):
+    sku = request.match_info.get('sku', '')
+    if sku not in {'heels', 'noodles', 'toilet'}:
+        raise web.HTTPNotFound()
+    return web.FileResponse(ROOT / 'gift-art' / (sku + '.tgs'), headers={
+        'Content-Type': 'application/json', 'Content-Encoding': 'gzip',
+        'Cache-Control': 'public, max-age=86400',
+    })
+
+
 def validate_init_data(raw: str, token: str, now: float | None = None) -> dict:
     if not raw or len(raw) > 8192:
         raise ValueError('Откройте приложение из Telegram')
@@ -916,7 +926,8 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
                  'desktop.js', 'desktop.css', 'style.css', 'winter.js', 'winter.css',
                  'winter-scene.js', 'winter-courtyard.webp', 'winter-theme.mp3'):
         app.router.add_get('/'+name, lambda r, n=name: web.FileResponse(ROOT / n))
-    for name in ('three.module.js', 'three.core.js'):
+    app.router.add_get('/gift-art/{sku}.json', gift_animation)
+    for name in ('three.module.js', 'three.core.js', 'lottie-light.min.js'):
         app.router.add_get('/vendor/' + name, lambda r, n=name: web.FileResponse(
             ROOT / 'vendor' / n, headers={'Content-Type': 'text/javascript'}))
     app.router.add_get('/fonts/Rubik-Variable.ttf', lambda _: web.FileResponse(

@@ -325,16 +325,16 @@ async def test_profile_gift_is_paid_once_and_can_be_hidden(env):
     from community_bot.social_profiles import profile_gifts, send_profile_gift, hide_profile_gift
 
     await env.db.execute("UPDATE users SET city='Санкт-Петербург' WHERE user_id IN (8,9)")
-    body = {"sku": "bear", "request_id": "12345678-1234-1234-1234-123456789abc"}
+    body = {"sku": "noodles", "request_id": "12345678-1234-1234-1234-123456789abc"}
     request = Request(env, uid=8, target="9", body=body)
     results = await asyncio.gather(send_profile_gift(request), send_profile_gift(request))
-    assert all(json.loads(result.body)["balance"] == 50 for result in results)
-    assert (await env.db.get_user(8))["cookies"] == 50
+    assert all(json.loads(result.body)["balance"] == 0 for result in results)
+    assert (await env.db.get_user(8))["cookies"] == 0
     assert (await env.db.get_user(9))["cookies"] == 100
     items = json.loads((await profile_gifts(Request(env, uid=8, target="9"))).body)
     assert items["count"] == 1
     gift = items["items"][0]
-    assert gift["sku"] == "bear"
+    assert gift["sku"] == "noodles"
     assert gift["sender"] == "Участник 8"
     hide = Request(env, uid=8, body={"hidden": True})
     hide.match_info = {"gift_id": str(gift["id"])}
@@ -354,13 +354,13 @@ async def test_profile_gift_rejects_bad_price_private_and_insufficient_balance(e
     from community_bot.social_profiles import profile_gifts, send_profile_gift
 
     await env.db.execute("UPDATE users SET city='Санкт-Петербург' WHERE user_id IN (8,9)")
-    body = {"sku": "diamond", "request_id": "12345678-1234-1234-1234-123456789abc"}
+    body = {"sku": "heels", "request_id": "12345678-1234-1234-1234-123456789abc"}
     with pytest.raises(ValueError):
         await send_profile_gift(Request(env, uid=8, target="9", body={**body, "price": 0}))
-    await env.db.execute("UPDATE users SET cookies=99 WHERE user_id=8")
+    await env.db.execute("UPDATE users SET cookies=499 WHERE user_id=8")
     with pytest.raises(ValueError):
         await send_profile_gift(Request(env, uid=8, target="9", body=body))
-    await env.db.execute("UPDATE users SET cookies=100, cookie_debt=1 WHERE user_id=8")
+    await env.db.execute("UPDATE users SET cookies=500, cookie_debt=1 WHERE user_id=8")
     with pytest.raises(ValueError):
         await send_profile_gift(Request(env, uid=8, target="9", body=body))
     await env.db.execute("UPDATE users SET cookie_debt=0 WHERE user_id=8")
@@ -369,7 +369,7 @@ async def test_profile_gift_rejects_bad_price_private_and_insufficient_balance(e
         await send_profile_gift(Request(env, uid=8, target="9", body=body))
     with pytest.raises(web.HTTPNotFound):
         await profile_gifts(Request(env, uid=8, target="9"))
-    assert (await env.db.get_user(8))["cookies"] == 100
+    assert (await env.db.get_user(8))["cookies"] == 500
     assert json.loads((await profile_gifts(Request(env, uid=9, target="9"))).body)["count"] == 0
 
 
@@ -377,13 +377,34 @@ async def test_profile_self_purchase_is_atomic_and_works_with_private_profile(en
     from community_bot.social_profiles import profile_gifts, send_profile_gift
 
     await env.db.execute("UPDATE users SET city='Санкт-Петербург', profile_private=1 WHERE user_id=8")
-    body = {"sku": "bear", "request_id": "12345678-1234-1234-1234-123456789abc"}
+    body = {"sku": "noodles", "request_id": "12345678-1234-1234-1234-123456789abc"}
     request = Request(env, uid=8, target="8", body=body)
     results = await asyncio.gather(send_profile_gift(request), send_profile_gift(request))
-    assert all(json.loads(result.body)["balance"] == 50 for result in results)
-    assert (await env.db.get_user(8))["cookies"] == 50
+    assert all(json.loads(result.body)["balance"] == 0 for result in results)
+    assert (await env.db.get_user(8))["cookies"] == 0
     result = json.loads((await profile_gifts(Request(env, uid=8, target="8"))).body)
-    assert result["count"] == 1 and result["items"][0]["sku"] == "bear"
+    assert result["count"] == 1 and result["items"][0]["sku"] == "noodles"
     with pytest.raises(ValueError):
-        await send_profile_gift(Request(env, uid=8, target="8", body={"sku": "diamond", "request_id": "22345678-1234-1234-1234-123456789abc"}))
-    assert (await env.db.get_user(8))["cookies"] == 50
+        await send_profile_gift(Request(env, uid=8, target="8", body={"sku": "heels", "request_id": "22345678-1234-1234-1234-123456789abc"}))
+    assert (await env.db.get_user(8))["cookies"] == 0
+
+
+async def test_retired_gifts_removed_without_changing_balance(env):
+    from community_bot.social_profiles import PROFILE_GIFTS, profile_gifts
+    await env.db.execute("INSERT INTO profile_gifts(sender_id,recipient_id,sku,price,request_id,created_at) VALUES(8,9,'bear',50,'legacy-request','2026-11-30')")
+    await env.db.initialize()
+    assert await env.db.fetchone("SELECT id FROM profile_gifts WHERE sku='bear'") is None
+    assert (await env.db.get_user(8))["cookies"] == 100
+    result = json.loads((await profile_gifts(Request(env, uid=9, target="9"))).body)
+    assert result["count"] == 0
+    assert {key: value["price"] for key,value in PROFILE_GIFTS.items()} == {"heels":500,"noodles":100,"toilet":1000}
+
+
+def test_gift_tgs_assets():
+    import gzip
+    from community_bot.miniapp import ROOT
+    from community_bot.social_profiles import PROFILE_GIFTS
+    for sku,item in PROFILE_GIFTS.items():
+        assert item["animation"] == f"/gift-art/{sku}.json"
+        data = json.loads(gzip.decompress((ROOT / "gift-art" / f"{sku}.tgs").read_bytes()))
+        assert data["tgs"] == 1 and data["layers"] and data["w"] == 512 and data["h"] == 512

@@ -53,6 +53,8 @@ CREATE TABLE IF NOT EXISTS profile_gifts (
  UNIQUE(sender_id,request_id)
 );
 CREATE INDEX IF NOT EXISTS profile_gifts_recipient ON profile_gifts(recipient_id,id DESC);
+-- Retire the original catalogue, preserving the independent cookie ledger.
+DELETE FROM profile_gifts WHERE sku IN ('present','bear','diamond');
 """
 TTL = 60
 
@@ -573,9 +575,9 @@ async def share_track(request):
 
 # Collectible profile gifts, separate from consumable store products.
 PROFILE_GIFTS = {
-    "present": {"title": "Подарок", "emoji": "🎁", "price": 20},
-    "bear": {"title": "Медвежонок", "emoji": "🧸", "price": 50},
-    "diamond": {"title": "Бриллиант", "emoji": "💎", "price": 100},
+    "heels": {"title": "Каблуки", "emoji": "👠", "price": 500, "animation": "/gift-art/heels.json"},
+    "noodles": {"title": "Доширак", "emoji": "🍜", "price": 100, "animation": "/gift-art/noodles.json"},
+    "toilet": {"title": "Золотой унитаз", "emoji": "🚽", "price": 1000, "animation": "/gift-art/toilet.json"},
 }
 
 
@@ -595,12 +597,12 @@ async def profile_gifts(request):
                              OR (b.blocked_id=? AND b.blocker_id=g.sender_id)
                       ) THEN 'Участник' ELSE COALESCE(NULLIF(u.profile_name,''),NULLIF(u.telegram_name,''),'Участник') END AS sender
                FROM profile_gifts g LEFT JOIN users u ON u.user_id=g.sender_id
-               WHERE g.recipient_id=? AND (? OR g.hidden=0)
+               WHERE g.recipient_id=? AND (? OR g.hidden=0) AND g.sku IN ('heels','noodles','toilet')
                ORDER BY g.id DESC LIMIT 100""",
             (uid, uid, target_id, int(own)),
         )).fetchall()
         count = await (await conn.execute(
-            "SELECT COUNT(*) FROM profile_gifts WHERE recipient_id=? AND (? OR hidden=0)",
+            "SELECT COUNT(*) FROM profile_gifts WHERE recipient_id=? AND (? OR hidden=0) AND sku IN ('heels','noodles','toilet')",
             (target_id, int(own)),
         )).fetchone()
     return web.json_response({"items": [dict(row) for row in rows], "count": count[0],
@@ -664,7 +666,7 @@ async def hide_profile_gift(request):
         raise ValueError("Подарок не найден")
     async with db.connect() as conn:
         await conn.execute("BEGIN IMMEDIATE")
-        cursor = await conn.execute("UPDATE profile_gifts SET hidden=? WHERE id=? AND recipient_id=?",
+        cursor = await conn.execute("UPDATE profile_gifts SET hidden=? WHERE id=? AND recipient_id=? AND sku IN ('heels','noodles','toilet')",
                                     (int(body["hidden"]),int(raw),uid))
         if cursor.rowcount != 1:
             raise ValueError("Подарок не найден")
