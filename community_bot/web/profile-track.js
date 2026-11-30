@@ -1415,6 +1415,9 @@ window.NoraProfileTrack = (() => {
       const current = audio.currentTime || 0;
       seek.value = duration ? current / duration : 0;
       seek.style.setProperty('--track-progress', (Number(seek.value) * 100) + '%');
+      if (element.classList.contains('profile-track')) {
+        element.style.setProperty('--profile-track-progress', (active === state ? Math.min(100, Math.max(0, Number(seek.value) * 100)) : 0) + '%');
+      }
       const timestamp = clock(current);
       if (time.textContent !== timestamp) {
         time.textContent = timestamp;
