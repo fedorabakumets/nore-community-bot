@@ -54,16 +54,6 @@ class WidgetSession(AiohttpSession):
         name = method.__api_method__
         if name in {"sendWidget", "sendSharedWidget", "answerWidgetQuery", "editSharedWidgetData",
                     "editMessageWidgetData"}:
-            if getattr(method, "_nora_stable_first", False):
-                try:
-                    return await super().make_request(bot, method, timeout)
-                except TelegramNotFound:
-                    pass
-                except TelegramBadRequest as error:
-                    if not any(reason in str(error).casefold() for reason in (
-                        "method not found", "unknown method", "method is not available",
-                    )):
-                        raise
             return await self.widget_api.make_request(bot, method, timeout)
         # Never mix beta and stable getUpdates offsets. Independent streams can
         # replay old group commands or silently miss messages after a 502.
@@ -226,12 +216,6 @@ class WidgetUpdateMiddleware(BaseMiddleware):
         if hasattr(query, "model_dump"):
             query = query.model_dump(by_alias=True, exclude_none=True)
         if isinstance(query, dict) and data.get("db") is not None:
-            from community_bot.account_widgets import handle_account_query
-
-            if data.get("settings") is not None and await handle_account_query(
-                data["bot"], data["db"], data["settings"], query,
-            ):
-                return
             from community_bot.widget_notifications import handle_widget_query
 
             if await handle_widget_query(data["bot"], data["db"], query):
