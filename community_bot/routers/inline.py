@@ -18,6 +18,7 @@ from aiogram.types import (
     InlineKeyboardMarkup,
     InlineQuery,
     InlineQueryResultArticle,
+    InlineQueryResultCachedAudio,
     InlineQueryResultCachedSticker,
     InlineQueryResultGif,
     InlineQueryResultPhoto,
@@ -25,6 +26,10 @@ from aiogram.types import (
     InputTextMessageContent,
     WebAppInfo,
 )
+
+from community_bot.config import Settings
+from community_bot.database import Database
+from community_bot.openrouter_chat import OpenRouterChat
 
 router = Router(name="nora_inline")
 logger = logging.getLogger(__name__)
@@ -57,10 +62,12 @@ SEARCH = (
     ("музыка", "Музыка", "Поиск треков: музыка Eminem"),
     ("видео", "Видео", "Поиск ссылок: видео котики"),
     ("стикер", "Стикеры", "Стикеры из пака Норы"),
-    ("ии", "Нора ИИ", "Перейти к помощнику в личном чате"),
+    ("ии", "Нора ИИ", "Вопрос: ии Почему небо синее !"),
 )
 _CACHE: OrderedDict[tuple[str, str], tuple[float, list]] = OrderedDict()
 _SLOTS = asyncio.Semaphore(2)
+_AI_SLOTS = asyncio.Semaphore(1)
+_AI_CACHE: OrderedDict[tuple[int, str], tuple[float, str]] = OrderedDict()
 
 
 def normalized(query: str) -> str:
@@ -106,24 +113,26 @@ def section_result(username: str, item: tuple[str, str, str, str]):
 
 
 def search_menu(username: str):
-    return [
-        article(key, title, description, f"Нора · {description}",
-                section_link(username, "music" if key == "музыка" else "home"))
-        if key != "ии" else article(key, title, description, "Нора ИИ", f"https://t.me/{username}")
-        for key, title, description in SEARCH
-    ]
+    results = []
+    for key, title, description in SEARCH:
+        result = article(key, title, description, f"Нора · {description}", section_link(username, "home"))
+        result.reply_markup = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="Искать", switch_inline_query_current_chat=key + " "),
+        ]])
+        results.append(result)
+    return results
 
 
 def search_sync(kind: str, term: str) -> list:
     from ddgs import DDGS
 
-    with DDGS(timeout=4) as ddgs:
-        if kind == "видео":
-            return ddgs.videos(term, safesearch="moderate", max_results=15)
-        return ddgs.images(
-            term, safesearch="moderate", max_results=30,
-            type_image="gif" if kind == "гиф" else "photo",
-        )
+    ddgs = DDGS(timeout=4)
+    if kind == "видео":
+        return ddgs.videos(term, safesearch="moderate", max_results=15)
+    return ddgs.images(
+        term, safesearch="moderate", max_results=30,
+        type_image="gif" if kind == "гиф" else "photo",
+    )
 
 
 async def search_cached(kind: str, term: str) -> list:
@@ -182,8 +191,61 @@ def media_results(kind: str, rows: list) -> list:
     return results[:30]
 
 
+async def personal_audio(db: Database, uid: int, term: str) -> list:
+    from community_bot.music_library import get_collection
+
+    results = []
+    for track in (await get_collection(db, uid)).values():
+        file_id = track.get("file_id", "")
+        if not file_id or ":" in file_id or len(file_id) < 20:
+            continue
+        if normalized(term) not in normalized(f"{track.get('artist', '')} {track.get('title', '')}"):
+            continue
+        results.append(InlineQueryResultCachedAudio(id=result_id(file_id), audio_file_id=file_id))
+        if len(results) >= 20:
+            break
+    return results
+
+
+async def ai_result(db, settings, uid, prompt, assistant, username):
+    from community_bot.access import registered_app_allowed
+    from community_bot.openrouter_chat import archive_question
+    from community_bot.routers.nora import assistant_access_error
+
+    link = f"https://t.me/{username}"
+    if not prompt.endswith(" !"):
+        return article("ai", "Нора ИИ", "Заверши запрос пробелом и !", "Нора ИИ", link)
+    prompt = prompt[:-2].strip()[:240]
+    if not prompt or archive_question(prompt):
+        return article("ai", "Нора ИИ", "Архив чата доступен только в основном чате", "Нора ИИ", link)
+    if not assistant or not await registered_app_allowed(db, settings, uid):
+        return article("ai", "Нора ИИ", "Сначала открой Нору и зарегистрируйся", "Нора ИИ", link)
+    if error := await assistant_access_error(uid, db):
+        return article("ai", "Нора ИИ", error[:120], "Нора ИИ", link)
+    key = (uid, prompt)
+    cached = _AI_CACHE.get(key)
+    answer = cached[1] if cached and time.monotonic() - cached[0] < 300 else None
+    if answer is None:
+        if _AI_SLOTS.locked():
+            return article("ai", "Нора ИИ занята", "Повтори запрос немного позже", "Нора ИИ", link)
+        async with _AI_SLOTS:
+            answer = await assistant.answer(prompt, uid)
+            if answer:
+                _AI_CACHE[key] = (time.monotonic(), answer)
+                _AI_CACHE.move_to_end(key)
+                while len(_AI_CACHE) > 32:
+                    _AI_CACHE.popitem(last=False)
+    if not answer:
+        return article("ai", "Нора ИИ недоступна", "Попробуй позже", "Нора ИИ", link)
+    message = f"Нора ИИ\\n\\n{answer}"[:4096]
+    return article(result_id(prompt), "Ответ Норы", answer[:120], message, link)
+
+
 @router.inline_query()
-async def handle_inline(query: InlineQuery, bot: Bot) -> None:
+async def handle_inline(
+    query: InlineQuery, bot: Bot, db: Database, settings: Settings,
+    openrouter_chat: OpenRouterChat | None = None,
+) -> None:
     username = (await bot.me()).username
     text = normalized(query.query)
     exact = ALIASES.get(text, text)
@@ -195,6 +257,13 @@ async def handle_inline(query: InlineQuery, bot: Bot) -> None:
             results = [section_result(username, item) for item in SECTIONS] + search_menu(username)
         elif section:
             results = [section_result(username, section)]
+            if section[1] == "lk":
+                from community_bot.access import registered_app_allowed
+
+                if await registered_app_allowed(db, settings, query.from_user.id):
+                    url = f"https://t.me/{username}?startapp=nora_profile_{query.from_user.id}"
+                    results.append(article("share-profile", "Поделиться профилем", "Карточка моего профиля",
+                                           "Мой профиль в Норе", url))
         else:
             raw_head, _, raw_term = query.query.strip().partition(" ")
             head = ALIASES.get(normalized(raw_head), normalized(raw_head))
@@ -210,19 +279,22 @@ async def handle_inline(query: InlineQuery, bot: Bot) -> None:
                 ]
             elif head == "музыка":
                 button = launch_button("music")
+                from community_bot.access import registered_app_allowed
+
+                if await registered_app_allowed(db, settings, query.from_user.id):
+                    results = await personal_audio(db, query.from_user.id, term)
                 if term:
                     from community_bot.routers.song_requests import enabled, find_songs
 
                     if enabled():
                         songs = await find_songs(term)
-                        results = [
+                        results += [
                             article("song", f"{song.artist} — {song.title}"[:120], "Яндекс Музыка",
                                     f"{song.artist} — {song.title}", song.url, "Слушать")
                             for song in songs
                         ]
             elif head == "ии":
-                results = [article("ai", "Нора ИИ", "Запросы ИИ в личном чате",
-                                   "Нора ИИ", f"https://t.me/{username}")]
+                results = [await ai_result(db, settings, query.from_user.id, term, openrouter_chat, username)]
             else:
                 kind = head if head in {"картинки", "гиф", "мем", "видео"} else "картинки"
                 if head not in {"картинки", "гиф", "мем", "видео"}:
@@ -236,4 +308,4 @@ async def handle_inline(query: InlineQuery, bot: Bot) -> None:
     if not results:
         results = [article("empty", "Открыть Нору", "Нет результатов или уточни запрос",
                            "Нора · Mini App", section_link(username, "home"))]
-    await query.answer(results=results, button=button, cache_time=15, is_personal=True, next_offset="")
+    await query.answer(results=results, button=button, cache_time=0, is_personal=True, next_offset="")
