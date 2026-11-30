@@ -2,6 +2,7 @@ import asyncio
 import json
 from io import BytesIO
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from aiohttp import web
@@ -327,7 +328,16 @@ async def test_profile_gift_is_paid_once_and_can_be_hidden(env):
     await env.db.execute("UPDATE users SET city='Санкт-Петербург' WHERE user_id IN (8,9)")
     body = {"sku": "noodles", "request_id": "12345678-1234-1234-1234-123456789abc"}
     request = Request(env, uid=8, target="9", body=body)
+    env.settings.community_chat_id = -10012345
+    bot = AsyncMock()
+    request.app["bot"] = bot
     results = await asyncio.gather(send_profile_gift(request), send_profile_gift(request))
+    bot.send_message.assert_awaited_once()
+    assert bot.send_message.call_args.kwargs["chat_id"] == -10012345
+    assert "Доширак" in bot.send_message.call_args.kwargs["text"]
+    notices = await env.db.fetchall("SELECT * FROM notify_inbox WHERE user_id=9 AND channel='gifts'")
+    assert len(notices) == 1 and notices[0]["read"] == 0
+    assert "Участник 8" in notices[0]["text"] and "Доширак" in notices[0]["text"]
     assert all(json.loads(result.body)["balance"] == 0 for result in results)
     assert (await env.db.get_user(8))["cookies"] == 0
     assert (await env.db.get_user(9))["cookies"] == 100
@@ -384,6 +394,7 @@ async def test_profile_self_purchase_is_atomic_and_works_with_private_profile(en
     assert (await env.db.get_user(8))["cookies"] == 0
     result = json.loads((await profile_gifts(Request(env, uid=8, target="8"))).body)
     assert result["count"] == 1 and result["items"][0]["sku"] == "noodles"
+    assert not await env.db.fetchall("SELECT id FROM notify_inbox WHERE channel='gifts'")
     with pytest.raises(ValueError):
         await send_profile_gift(Request(env, uid=8, target="8", body={"sku": "heels", "request_id": "22345678-1234-1234-1234-123456789abc"}))
     assert (await env.db.get_user(8))["cookies"] == 0

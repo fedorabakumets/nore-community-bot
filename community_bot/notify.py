@@ -20,6 +20,7 @@ CHANNELS: dict[str, tuple[str, str]] = {
     "games": ("🎮 Игры", "Старт партии, ваш ход, итог. Роли мафии и бункера — всегда."),
     "events": ("🎟 События", "Анонс студии и RSVP с залогом."),
     "shop": ("🛒 Магазин", "Новая витрина и конец тиража."),
+    "gifts": ("🎁 Подарки", "Новые подарки от участников в мини-приложении."),
 }
 
 
@@ -106,7 +107,7 @@ def notices_text(
     for key, (label, hint) in CHANNELS.items():
         row = prefs.get(key) or {}
         on = "вкл" if row.get("enabled", 1) else "выкл"
-        digest = "раз в день" if row.get("digest") else "сразу"
+        digest = "в приложении" if key == "gifts" else ("раз в день" if row.get("digest") else "сразу")
         lines.append(f"{label} — <b>{on}</b> · {digest}")
         lines.append(hint)
     lines.append("")
@@ -134,7 +135,7 @@ def notices_keyboard(prefs: dict[str, dict[str, int]]) -> InlineKeyboardMarkup:
         rows.append(
             [
                 ibtn(f"{label}: {toggle}", f"n:ch:{key}", style if on else STYLE_FUN),
-                ibtn(digest_label, f"n:dg:{key}"),
+                *([] if key == "gifts" else [ibtn(digest_label, f"n:dg:{key}")]),
             ]
         )
     rows.append([ibtn("Прочитать всё", "n:read", STYLE_FUN)])

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import json
+import logging
 import math
 import re
 import time
@@ -57,6 +58,7 @@ CREATE INDEX IF NOT EXISTS profile_gifts_recipient ON profile_gifts(recipient_id
 DELETE FROM profile_gifts WHERE sku IN ('present','bear','diamond');
 """
 TTL = 60
+logger = logging.getLogger(__name__)
 
 
 async def heartbeat(db, uid, session, seq, active, now=None):
@@ -629,7 +631,7 @@ async def send_profile_gift(request):
         old = await (await conn.execute(
             "SELECT recipient_id,sku FROM profile_gifts WHERE sender_id=? AND request_id=?", (uid,key)
         )).fetchone()
-        sender = await (await conn.execute("SELECT cookies,cookie_debt FROM users WHERE user_id=?", (uid,))).fetchone()
+        sender = await (await conn.execute("SELECT cookies,cookie_debt,profile_name,telegram_name FROM users WHERE user_id=?", (uid,))).fetchone()
         if not sender:
             raise ValueError("Профиль недоступен")
         if old:
@@ -652,8 +654,44 @@ async def send_profile_gift(request):
             "INSERT INTO profile_gifts(sender_id,recipient_id,sku,price,request_id,created_at) VALUES(?,?,?,?,?,?)",
             (uid,target_id,sku,price,key,now)
         )
+        if uid != target_id:
+            sender_name = " ".join(str(sender["profile_name"] or sender["telegram_name"] or "Участник").split())[:80]
+            recipient_name = " ".join(str(recipient["profile_name"] or recipient["telegram_name"] or "Участник").split())[:80]
+            gift_title = PROFILE_GIFTS[sku]["title"]
+            # The gift and its inbox entry are committed atomically. Self-purchases are silent.
+            await conn.execute(
+                """INSERT INTO notify_inbox(user_id,channel,text,created_at,read,delivered)
+                   SELECT ?,'gifts',?,?,0,1 WHERE NOT EXISTS (
+                     SELECT 1 FROM notify_prefs WHERE user_id=? AND channel='gifts' AND enabled=0
+                   )""",
+                (target_id, f"🎁 {html.escape(sender_name)} дарит тебе подарок: «{gift_title}»!", now, target_id),
+            )
         await conn.commit()
-        return web.json_response({"ok": True, "balance": sender["cookies"] - price})
+    if uid != target_id:
+        await announce_profile_gift(request, sender_name, recipient_name, gift_title, uid, target_id)
+    return web.json_response({"ok": True, "balance": sender["cookies"] - price})
+
+
+async def announce_profile_gift(request, sender_name, recipient_name, gift_title, uid, target_id):
+    """Best-effort group announcement after a new successful gift; never on replay."""
+    from community_bot.group_message_close import without_group_close
+    from community_bot.reply_rich import bot_publication
+
+    bot = request.app.get("bot")
+    chat = getattr(request.app.get("settings"), "community_chat_id", 0)
+    if not bot or not chat:
+        return
+    try:
+        with bot_publication(), without_group_close():
+            await bot.send_message(
+                chat_id=chat,
+                text=(f'🎁 <b>{html.escape(sender_name)}</b> подарил(а) '
+                      f'<b>{html.escape(recipient_name)}</b> подарок «{html.escape(gift_title)}»!'),
+                parse_mode="HTML", request_timeout=5,
+            )
+    except Exception as error:
+        # A failed Telegram announcement must not undo the already purchased gift.
+        logger.warning("Profile gift announcement failed (%s)", type(error).__name__)
 
 
 async def hide_profile_gift(request):

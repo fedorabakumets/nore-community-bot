@@ -992,8 +992,8 @@ window.NoraLiveNotices = (() => {
   let user = null, seen = new Set(), queue = [], active = null, timer = 0, polling = false, news = null;
   let host = null, nextTimer = 0;
   const gameNames = {durak:"Дурак",barricade:"Баррикада",poker:"Покер"};
-  const titles = {games:"Игры",events:"Событие Норы",shop:"Магазин",pet:"Питомец",widget_nora:"Новости Норы",widget_events:"Событие Норы",widget_rewards:"Награда",widget_reputation:"Репутация",widget_shop:"Магазин",news:"Обновление Норы"};
-  const symbols = {games:"🎮",events:"✦",shop:"◈",pet:"🐾",widget_rewards:"✦",widget_reputation:"♡",news:"✦"};
+  const titles = {gifts:"Новый подарок",games:"Игры",events:"Событие Норы",shop:"Магазин",pet:"Питомец",widget_nora:"Новости Норы",widget_events:"Событие Норы",widget_rewards:"Награда",widget_reputation:"Репутация",widget_shop:"Магазин",news:"Обновление Норы"};
+  const symbols = {gifts:"🎁",games:"🎮",events:"✦",shop:"◈",pet:"🐾",widget_rewards:"✦",widget_reputation:"♡",news:"✦"};
   const translate = s => NoraI18n.server(s) || s;
   function persist() {
     try { localStorage.setItem("nora-live-notices:"+user, JSON.stringify({seen:[...seen].slice(-120),news})); } catch {}
@@ -1082,7 +1082,7 @@ window.NoraLiveNotices = (() => {
         goToTab(game,()=>{if(game==="durak")durakInboxRoom=item.room;if(game==="barricade")barricadeEntry={id:item.room};if(game==="poker")pokerCode=item.room;});
       } else if(item.kind==="news")goToTab("home",null,false,{after:()=>{void refresh().then(()=>document.querySelector("[data-home-news]")?.click());}});
       else {
-        const target=item.target==="reputation"?"lk":(["notices","lk","shop","events","history"].includes(item.target)?item.target:({events:"events",shop:"shop",pet:"pet",games:"games",widget_events:"events",widget_shop:"shop",widget_reputation:"lk",widget_rewards:"notices",widget_nora:"notices"}[item.kind]||"notices"));
+        const target=item.target==="reputation"?"lk":(["notices","lk","shop","events","history"].includes(item.target)?item.target:({gifts:"lk",events:"events",shop:"shop",pet:"pet",games:"games",widget_events:"events",widget_shop:"shop",widget_reputation:"lk",widget_rewards:"notices",widget_nora:"notices"}[item.kind]||"notices"));
         goToTab(profileTabLocked(target)?"notices":target,null,true);
       }
     };
@@ -1105,7 +1105,9 @@ window.NoraLiveNotices = (() => {
       if(active&&active.kind!=="news"&&!items.some(i=>i.id===active.id))dismiss();
       queue=[...items.filter(i=>i.id!==active?.id),...queue.filter(i=>i.kind==="news")];
       const pending=new Set(queue.map(i=>i.id));
+      const previousUnread=data.unread_notices;
       data.unread_notices=result.unread??items.length;
+      if(tab==="notices"&&previousUnread!==data.unread_notices)window.NoraCabinet?.refreshCurrent();
       document.querySelector(".nav-profile-wrap")?.classList.toggle("has-unread",!!data.unread_notices);
       const latest=result.news;
       if(latest){

@@ -458,6 +458,7 @@ async def notices(request):
                     "description": value[1],
                     "enabled": bool(prefs.get(key, {}).get("enabled", 1)),
                     "digest": bool(prefs.get(key, {}).get("digest")),
+                    "widget": key == "gifts",
                 }
                 for key, value in CHANNELS.items()
             ] + [
