@@ -360,6 +360,82 @@ window.NoraPeople = (() => {
     await prepare();
   }};
 
+
+  // A collectible supplies a static palette and motif; never render Lottie as wallpaper.
+  const noraGiftThemes = {
+    heels:{center:'#a85575',edge:'#6e294a',motif:'M8 5h4l2 7 6 3v3H9l-3-7H4v7H2V7h4z'},
+    noodles:{center:'#be7943',edge:'#78502b',motif:'M5 8h14l-2 12H7z M3 5h18 M9 2l9 6 M12 2l7 5'},
+    toilet:{center:'#b79b55',edge:'#78602c',motif:'M5 3h7v8h9v3c0 3-3 5-6 5v2H8v-4c-2-1-3-3-3-6z M5 11h7'}
+  };
+  const hexColor=value=>typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value);
+  function giftTheme(result) {
+    const candidates=(result.items||[]).filter(gift=>!gift.hidden).map(gift=>{
+      const item=gift.source==='telegram'?gift.item:result.catalog?.[gift.sku];
+      const theme=gift.source==='telegram'?item:noraGiftThemes[gift.sku];
+      if(!theme||!hexColor(theme.center)||!hexColor(theme.edge))return null;
+      let pattern='none';
+      if(gift.source==='telegram'&&/^\/telegram-gift-art\/[0-9a-f]{64}$/.test(theme.pattern||''))
+        pattern='url("'+theme.pattern+'")';
+      else if(theme.motif){
+        const svg='<svg xmlns="http://www.w3.org/2000/svg" width="88" height="88" viewBox="0 0 88 88"><g fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path transform="translate(11 11) rotate(-18 12 12)" d="'+theme.motif+'"/><path transform="translate(55 55) rotate(-18 12 12)" d="'+theme.motif+'"/></g></svg>';
+        pattern='url("data:image/svg+xml,'+encodeURIComponent(svg)+'")';
+      }
+      return {center:theme.center,edge:theme.edge,pattern,pinned:gift.pinned};
+    }).filter(Boolean);
+    return candidates.find(gift=>gift.pinned)||candidates[0]||null;
+  }
+  function shade(hex,limit) {
+    const rgb=hex.slice(1).match(/../g).map(part=>parseInt(part,16));
+    // Keep white body text legible even with very light collectibles.
+    const luminance=rgb.map(c=>{const x=c/255;return x<=.04045?x/12.92:((x+.055)/1.055)**2.4});
+    const y=luminance[0]*.2126+luminance[1]*.7152+luminance[2]*.0722;
+    const factor=y>limit?Math.sqrt(limit/y):1;
+    return '#'+rgb.map(c=>Math.round(c*factor).toString(16).padStart(2,'0')).join('');
+  }
+  const themeKeys=['--gift-center','--gift-edge','--gift-pattern'];
+  function paintGiftTheme(target,theme){
+    if(!target)return;
+    const signature=theme?JSON.stringify([theme.center,theme.edge,theme.pattern]):'';
+    if((target.dataset.giftTheme||'')===signature)return;
+    if(theme){
+      target.style.setProperty(themeKeys[0],shade(theme.center,.20));
+      target.style.setProperty(themeKeys[1],shade(theme.edge,.13));
+      target.style.setProperty(themeKeys[2],theme.pattern);
+      target.dataset.giftTheme=signature;
+    }else{
+      delete target.dataset.giftTheme;
+      themeKeys.forEach(key=>target.style.removeProperty(key));
+    }
+    syncTelegramPalette();
+  }
+  const giftRequests=new Map();
+  function fetchGifts(id){
+    if(giftRequests.has(id))return giftRequests.get(id);
+    const task=api(endpoint(id)).finally(()=>giftRequests.delete(id));
+    giftRequests.set(id,task);
+    return task;
+  }
+  let ownThemeId=null,ownThemeAt=0;
+  function ownGiftTheme(result,id){
+    if(data?.user?.user_id!==id)return;
+    ownThemeAt=Date.now();
+    const theme=giftTheme(result);
+    if(theme||result.telegram_available!==false)
+      paintGiftTheme(document.documentElement,theme);
+  }
+  function refreshOwnGiftTheme(){
+    const id=data?.user?.user_id;
+    if(id!==ownThemeId){
+      ownThemeId=id;ownThemeAt=0;
+      paintGiftTheme(document.documentElement,null);
+    }
+    if(!id||document.hidden||Date.now()-ownThemeAt<120000)return;
+    ownThemeAt=Date.now();
+    fetchGifts(id).then(result=>ownGiftTheme(result,id)).catch(()=>{});
+  }
+  document.addEventListener('visibilitychange',refreshOwnGiftTheme);
+  setInterval(refreshOwnGiftTheme,120000);
+
   const giftResults = new WeakMap();
   function giftCard(section,gift,result,fromCollection=false) {
     const imported=gift.source==='telegram';
@@ -408,12 +484,10 @@ window.NoraPeople = (() => {
     section.dataset.loading='1';
     const id=Number(section.dataset.giftTarget);
     try {
-      const response=await fetch('/api/'+endpoint(id),{headers:{Authorization:'tma '+auth}});
+      const result=await fetchGifts(id);
       if(!section.isConnected)return;
-      if(response.status===403||response.status===404){section.hidden=true;return}
-      if(!response.ok)throw Error('Gift collection unavailable');
-      const result=await response.json();
-      if(!section.isConnected)return;
+      if(result.own)ownGiftTheme(result,id);
+      else if(section.closest('#sheet[open] #person-profile'))paintGiftTheme($('#sheet'),giftTheme(result));
       section.hidden=false;
       section.querySelector('.nora-gift-count').textContent=number(result.count);
       const grid=section.querySelector('.nora-gift-grid');
@@ -451,7 +525,7 @@ window.NoraPeople = (() => {
       }
     } catch(e) {
       if(!section.isConnected)return;
-      if(e.status===404||e.status===403){section.hidden=true;return}
+      if(e.status===404||e.status===403){section.hidden=true;if(section.closest('#sheet[open] #person-profile'))paintGiftTheme($('#sheet'),null);return}
       section.hidden=false;
       const grid=section.querySelector('.nora-gift-grid');
       const retry=node('button','nora-gift-retry',t('Не удалось загрузить. Повторить'));
@@ -560,9 +634,11 @@ window.NoraPeople = (() => {
     load(section);
   }
   function sync() {
+    refreshOwnGiftTheme();
     const own=document.querySelector('#app[data-screen="lk"] .lk-screen');
     if(own&&data?.user)mount(own,true,data.user.user_id);
     const other=document.querySelector('#sheet[open] #person-profile');
+    if(!other||!other.querySelector('.nora-profile-gifts'))paintGiftTheme($('#sheet'),null);
     if(other) {
       other.querySelectorAll('.person-actions button:not([aria-label])').forEach(button=>{
         button.setAttribute('aria-label',button.textContent.trim());
