@@ -7,6 +7,7 @@ import zlib
 from pathlib import Path
 
 from aiogram.exceptions import TelegramAPIError
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from community_bot.access import registered_app_allowed
 from community_bot.domain import reputation_tier, transfer_commission_percent
@@ -68,6 +69,12 @@ async def send_account_widget(message, db, settings, kind):
     sent = await try_send(lambda b, m: b(m), bot, AccountWidget(
         chat_id=actor.id, html=widget_document(kind), caption=title, chat_data=payload,
         allow_queries=True,
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+            text="Открыть в Норе",
+            url="https://t.me/nora_community_bot?startapp=" + (
+                "nora_to_wallet" if kind == "wallet" else "nora_to_lk"
+            ),
+        )]]),
     ))
     if sent:
         return True
