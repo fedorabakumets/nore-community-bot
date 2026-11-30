@@ -65,7 +65,7 @@ class SetNoraInlineSettings(TelegramMethod[bool]):
     __api_method__ = "setMySettings"
 
     supports_inline_queries: bool = True
-    inline_query_placeholder: str = "Картинки, музыка, игры и функции Норы"
+    inline_query_placeholder: str = "Поиск картинок"
 
 
 async def configure_inline_mode(bot: Bot) -> None:
