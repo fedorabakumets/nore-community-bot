@@ -28,12 +28,12 @@ from aiogram.filters import Command
 from aiogram.filters.command import CommandObject
 from aiogram.fsm.context import FSMContext
 from aiogram.types import (
-    EphemeralMessageParameters,
     CallbackQuery,
     ChatJoinRequest,
     ChatMemberRestricted,
     ChatMemberUpdated,
     ChatPermissions,
+    EphemeralMessageParameters,
     FSInputFile,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
@@ -1229,7 +1229,9 @@ async def punish_by_rule(message: Message, db: Database, settings: Settings, bot
         return
     target_id = int(target["user_id"])
     if reply and (reply.sender_chat or not reply.from_user or reply.from_user.id != target_id):
-        await message_error(message, "Укажите участника, которому принадлежит сообщение, или отправьте команду отдельно.")
+        await message_error(
+            message, "Укажите участника, которому принадлежит сообщение, или отправьте команду отдельно.",
+        )
         return
     try:
         codes, private = rule_sanctions.parse_codes(args)
