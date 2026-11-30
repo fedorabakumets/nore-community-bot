@@ -28,6 +28,7 @@ from community_bot.expedition import (
 )
 from community_bot.keyboards import flow_reply_keyboard, pet_keyboard, shop_category_keyboard
 from community_bot.menu_art import menu_cover
+from community_bot.recipient_errors import message_error
 from community_bot.pet_care import care_error, needs_care
 from community_bot.pets_talk import SPECIES, aftercare_line, pet_pronouns, species_meta
 from community_bot.private_rich import standalone_rich_message, text_blocks
@@ -218,7 +219,7 @@ async def _show_pet(
 
             await replace_block(message, "pet", text, parse_mode="HTML")
             return
-        await message.answer(text)
+        await message_error(message, text)
         return
     await _maybe_announce(message, db, settings, pet)
     if replace:
@@ -276,11 +277,11 @@ async def create_pet(message: Message, state: FSMContext, db: Database, settings
         return
     name = (message.text or "").strip()
     if not 1 <= len(name) <= 24:
-        await message.answer("Имя должно содержать от 1 до 24 символов.")
+        await message_error(message, "Имя должно содержать от 1 до 24 символов.")
         return
     data = await state.get_data()
     if not data.get("purchase_intent"):
-        await message.answer("Покупка устарела. Откройте магазин заново.")
+        await message_error(message, "Покупка устарела. Откройте магазин заново.")
         return
     species = str(data["pet_species"])
     price = int(data["pet_price"])
@@ -289,7 +290,7 @@ async def create_pet(message: Message, state: FSMContext, db: Database, settings
     )
     await state.clear()
     if not ok:
-        await message.answer(error)
+        await message_error(message, error)
         return
     from community_bot.life import unlock
 
@@ -350,16 +351,16 @@ async def rename_pet(message: Message, state: FSMContext, db: Database) -> None:
         return
     name = (message.text or "").strip()
     if not 1 <= len(name) <= 24:
-        await message.answer("Имя должно содержать от 1 до 24 символов.")
+        await message_error(message, "Имя должно содержать от 1 до 24 символов.")
         return
     pet = await db.get_pet(message.from_user.id)
     if pet and (error := care_error(pet)):
         await state.clear()
-        await message.answer(error)
+        await message_error(message, error)
         return
     if not await db.rename_pet(message.from_user.id, name):
         await state.clear()
-        await message.answer("Питомец не найден.")
+        await message_error(message, "Питомец не найден.")
         return
     await state.clear()
     words = pet_pronouns(str((pet or {}).get("species") or ""))
