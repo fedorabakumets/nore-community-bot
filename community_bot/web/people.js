@@ -240,7 +240,8 @@ window.NoraPeople = (() => {
   }).observe(document.body,{childList:true,subtree:true});
   function giftArt(item,large=false) {
     const el = node('span',large?'nora-gift-large':'nora-gift-art');
-    el.append(node('span','nora-gift-fallback',item.emoji));
+    // Animated gifts must never expose an emoji placeholder before or during loading.
+    if (!item.animation) el.append(node('span','nora-gift-fallback',item.emoji));
     el.setAttribute('aria-hidden','true');
     if(item.animation && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       giftPlayers.set(el,{item,player:null});
