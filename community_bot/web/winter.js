@@ -2,7 +2,7 @@
 
 window.NoraWinter = (() => {
   const words = window.NoraI18n.language === 'en' ? {
-    ignite: 'Light the tree', visit: 'Courtyard', off: 'Turn off winter mode',
+    ignite: 'Turn on winter mode', visit: 'Courtyard', off: 'Turn off winter mode',
     garland: 'Change the garland lights', sound: 'Holiday music',
     title: 'Winter courtyard', countdown: 'Until New Year', newYear: 'Happy New Year!',
     zone: 'Moscow time', units: ['days', 'hrs', 'min', 'sec'],
@@ -11,7 +11,7 @@ window.NoraWinter = (() => {
     snowing: 'A snowstorm in a glass globe.',
     wish: 'May there always be room at your table for one more friend.',
   } : {
-    ignite: 'Зажечь ёлочку', visit: 'Дворик', off: 'Выключить новогодний режим',
+    ignite: 'Включить новогодний режим', visit: 'Дворик', off: 'Выключить новогодний режим',
     garland: 'Переключить огоньки гирлянды', sound: 'Новогодняя музыка',
     title: 'Зимний дворик', countdown: 'До Нового года', newYear: 'С Новым годом!',
     zone: 'по Москве', units: ['дн', 'ч', 'мин', 'сек'],
@@ -47,6 +47,9 @@ window.NoraWinter = (() => {
   let scene, scenePending = false, sceneFailed = false, onScreen = false;
   let aurora = false, gift = false, snowUntil = 0, snowTimer, effect;
   let audio, audioUnlocked = false, mediaPaused = false;
+  let songStarted = false, songFinished = false, playPending = false, audioFrame = 0, audioEpoch = 0, fadeStart = 0, fadeOut = false;
+  let audioContext, gain;
+  const songVolume = .28, fadeSeconds = 1.8;
   const ornamentTargets = [
     '.home-shortcut', '.home-community-grid > button', '.home-meetup .primary',
     '.community-launch-tile',
@@ -74,11 +77,13 @@ window.NoraWinter = (() => {
     try { saved = JSON.parse(localStorage.getItem(storage)); } catch {}
     enabled = Boolean(season && saved?.season === season && saved.enabled);
     sound = saved?.sound !== false;
+    resetSong();
+    songStarted = songFinished = Boolean(enabled && saved?.songStarted);
     resetPlay();
   }
 
   function save() {
-    try { localStorage.setItem(storage, JSON.stringify({season, enabled, sound})); } catch {}
+    try { localStorage.setItem(storage, JSON.stringify({season, enabled, sound, songStarted})); } catch {}
   }
 
   function makeRail() {
@@ -87,10 +92,9 @@ window.NoraWinter = (() => {
     rail.dataset.noSwipe = '';
     rail.innerHTML =
       button('garland', words.garland, '<span class="winter-keepsake" aria-hidden="true"></span>' + bulbs) +
-      button('ignite', words.ignite, icon('tree') + '<span>' + words.ignite + '</span>') +
+      button('toggle', words.ignite, '<span class="winter-switch" aria-hidden="true"><i class="winter-switch-stars">✦ ·</i><i class="winter-switch-orb"></i></span>', ' role="switch" aria-checked="false"') +
       button('visit', words.title, icon('tree') + '<span>' + words.visit + '</span>') +
-      button('sound', words.sound, icon('sound'), ' aria-pressed="true"') +
-      button('off', words.off, icon('off'));
+      button('sound', words.sound, icon('sound'), ' aria-pressed="true"');
   }
 
   function makeCourtyard() {
@@ -168,7 +172,6 @@ window.NoraWinter = (() => {
     palette = 0;
     aurora = gift = false;
     snowUntil = 0;
-    if (audio) audio.currentTime = 0;
     sceneFailed = false;
     if (stage) {
       stage.removeAttribute('data-aurora');
@@ -182,6 +185,55 @@ window.NoraWinter = (() => {
     }
   }
 
+  function setVolume(value) {
+    value = Math.max(0, Math.min(songVolume, value));
+    if (gain) gain.gain.value = value;
+    else if (audio) audio.volume = value;
+  }
+
+  function cancelFade() {
+    cancelAnimationFrame(audioFrame);
+    audioFrame = 0;
+    fadeOut = false;
+  }
+
+  function resetSong() {
+    ++audioEpoch;
+    cancelFade();
+    if (audio) { audio.pause(); audio.currentTime = 0; }
+    setVolume(0);
+    playPending = songStarted = songFinished = false;
+  }
+
+  function animateVolume() {
+    cancelFade();
+    fadeStart = performance.now();
+    const tick = now => {
+      if (!audio || audio.paused || audio.ended || fadeOut) { audioFrame = 0; return; }
+      const elapsed = Math.max(0, (now - fadeStart) / 1000);
+      const remaining = Number.isFinite(audio.duration) ? Math.max(0, audio.duration - audio.currentTime) : Infinity;
+      setVolume(songVolume * Math.min(1, elapsed / fadeSeconds, remaining / fadeSeconds));
+      audioFrame = requestAnimationFrame(tick);
+    };
+    audioFrame = requestAnimationFrame(tick);
+  }
+
+  function stopSong(smooth = false) {
+    if (!audio || audio.paused) { cancelFade(); return; }
+    if (!smooth) { cancelFade(); audio.pause(); setVolume(0); return; }
+    if (fadeOut) return;
+    cancelFade();
+    fadeOut = true;
+    const start = performance.now(), volume = gain ? gain.gain.value : audio.volume;
+    const tick = now => {
+      const remaining = Math.max(0, 1 - (now - start) / 600);
+      setVolume(volume * remaining);
+      if (remaining > 0) audioFrame = requestAnimationFrame(tick);
+      else { audio.pause(); cancelFade(); }
+    };
+    audioFrame = requestAnimationFrame(tick);
+  }
+
   function syncAudio(gesture = false) {
     const playingMedia = window.NoraProfileTrack?.holdsAudio() ||
       [...document.querySelectorAll('audio,video')].some(media => !media.paused && !media.ended && !media.muted);
@@ -189,18 +241,46 @@ window.NoraWinter = (() => {
       !mediaPaused && !document.body.classList.contains('intro-playing') &&
       !document.querySelector('.nora-game-screen') && !playingMedia;
     if (!shouldPlay) {
-      if (audio && !audio.paused) audio.pause();
+      stopSong(!document.hidden && !mediaPaused && !playingMedia && !immersive.has(page) && (!enabled || !sound));
       return;
     }
-    if (!gesture && !audioUnlocked) return;
+    if (songFinished || playPending || (!gesture && !audioUnlocked)) return;
     if (!audio) {
       audio = new Audio('/winter-theme.mp3?v=1');
-      audio.loop = true;
-      audio.volume = .28;
+      audio.loop = false;
+      audio.preload = 'metadata';
+      audio.addEventListener('ended', () => { songFinished = true; cancelFade(); setVolume(0); });
     }
-    if (!audio.paused) return;
+    if (gesture && !audioContext) {
+      try {
+        const Context = window.AudioContext || window.webkitAudioContext;
+        if (Context) {
+          audioContext = new Context();
+          const source = audioContext.createMediaElementSource(audio);
+          gain = audioContext.createGain();
+          gain.gain.value = 0;
+          source.connect(gain); gain.connect(audioContext.destination);
+          audio.volume = 1;
+        }
+      } catch { gain = null; }
+    }
+    if (gesture && audioContext?.state === 'suspended') void audioContext.resume().catch(() => {});
+    if (!audio.paused) { if (fadeOut) animateVolume(); return; }
+    if (!songStarted && audio.currentTime > 0) audio.currentTime = 0;
+    setVolume(0);
+    const epoch = audioEpoch;
+    playPending = true;
     audioUnlocked = true;
-    audio.play().catch(error => {
+    audio.play().then(() => {
+      if (epoch !== audioEpoch) return;
+      playPending = false;
+      if (!enabled || !sound || document.hidden || mediaPaused) { stopSong(); return; }
+      songStarted = true;
+      save();
+      animateVolume();
+    }).catch(error => {
+      if (epoch !== audioEpoch) return;
+      playPending = false;
       if (error.name !== 'AbortError') audioUnlocked = false;
     });
   }
@@ -257,6 +337,10 @@ window.NoraWinter = (() => {
       if (!rail) makeRail();
       if (rail.parentElement !== app) app.prepend(rail);
       rail.dataset.lit = String(active);
+      const toggle = rail.querySelector('[data-winter-action="toggle"]');
+      toggle.setAttribute('aria-checked', String(active));
+      toggle.setAttribute('aria-label', active ? words.off : words.ignite);
+      toggle.title = active ? words.off : words.ignite;
       rail.dataset.palette = String(palette);
       rail.dataset.keepsake = keepsakes[page] || '';
     } else rail?.remove();
@@ -324,16 +408,17 @@ window.NoraWinter = (() => {
     const control = event.target.closest('button[data-winter-action]');
     if (!control || !app?.contains(control)) return;
     const action = control.dataset.winterAction;
-    if (action === 'ignite' || action === 'off') {
-      enabled = action === 'ignite';
-      if (!enabled) resetPlay();
+    if (action === 'toggle') {
+      enabled = !enabled;
+      if (enabled) resetSong();
+      else resetPlay();
       save();
       reflect();
       if (enabled) {
         sparkle(rail.querySelector('[data-winter-action="garland"]'));
         syncAudio(true);
         visit();
-      } else rail.querySelector('[data-winter-action="ignite"]').focus({preventScroll:true});
+      } else { songStarted = songFinished = true; save(); control.focus({preventScroll:true}); }
     } else if (action === 'sound') {
       sound = !sound;
       save();
@@ -379,7 +464,7 @@ window.NoraWinter = (() => {
 
   // When coming back with lights saved, the WebView still needs a fresh gesture for audio.
   document.addEventListener('click', event => {
-    if (enabled && event.isTrusted && !event.target.closest('[data-winter-action="sound"],[data-winter-action="off"]') &&
+    if (enabled && event.isTrusted && !event.target.closest('[data-winter-action="sound"],[data-winter-action="toggle"]') &&
         !event.target.closest('audio,video,[data-track-toggle],[data-music-play],[data-mini-toggle]')) syncAudio(true);
   });
   for (const event of ['play', 'pause', 'ended', 'volumechange']) {
