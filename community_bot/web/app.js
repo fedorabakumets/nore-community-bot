@@ -1668,36 +1668,33 @@ window.NoraPortrait = (() => {
   const pos = s => Math.min(limit(s),Math.max(0,s===own?window.scrollY:dialog()?.scrollTop||0));
   const revealDistance=200, collapseDistance=200;
   const clamp01=n=>Math.max(0,Math.min(1,n));
-  const ease=n=>n*n*(3-2*n);
+  const ease=n=>1-Math.pow(1-n,3);
   function paintReveal(s,value) {
     s.visual=clamp01(value);
     hostOf(s)?.style.setProperty('--nora-reveal',String(s.visual));
   }
-  function cancelReveal(s) {
+  function stopReveal(s) {
     if(s.motionFrame) cancelAnimationFrame(s.motionFrame);
-    s.motionFrame=0;s.motion=null;s.visual=s.expanded?1:0;
+    s.motionFrame=0;s.motion=null;
+  }
+  function cancelReveal(s) {
+    stopReveal(s);s.visual=s.expanded?1:0;
     hostOf(s)?.style.removeProperty('--nora-reveal');
   }
-  function animateReveal(s,target,drag=false) {
+  function animateReveal(s,target) {
     target=clamp01(target);
     if(reduced.matches) {cancelReveal(s);return;}
-    if(s.motion?.target===target&&s.motion.drag===drag) return;
-    if(drag&&s.motion?.drag) {s.motion.target=target;return;}
-    if(s.motionFrame) cancelAnimationFrame(s.motionFrame);
-    if(Math.abs(target-s.visual)<.0005) {
-      paintReveal(s,target);s.motionFrame=0;s.motion=null;return;
-    }
-    const m={target,drag,from:s.visual,start:performance.now(),last:performance.now(),
-      duration:Math.max(280,760*Math.sqrt(Math.abs(target-s.visual)))};
-    s.motion=m;paintReveal(s,s.visual);
+    if(s.motion?.target===target) return;
+    stopReveal(s);
+    if(Math.abs(target-s.visual)<.0005) {paintReveal(s,target);return;}
+    const m={target,from:s.visual,start:performance.now(),
+      duration:Math.max(140,400*Math.sqrt(Math.abs(target-s.visual)))};
+    s.motion=m;
     function tick(now) {
       if(s.motion!==m) return;
-      const dt=Math.max(1,Math.min(50,now-m.last));m.last=now;
-      const value=m.drag?s.visual+(m.target-s.visual)*(1-Math.exp(-dt/85)):
-        m.from+(m.target-m.from)*ease(clamp01((now-m.start)/m.duration));
-      const done=m.drag?Math.abs(value-m.target)<.001:now-m.start>=m.duration;
-      paintReveal(s,done?m.target:value);
-      if(done) {s.motionFrame=0;s.motion=null;}
+      const t=clamp01((now-m.start)/m.duration);
+      paintReveal(s,m.from+(m.target-m.from)*ease(t));
+      if(t>=1) {s.motionFrame=0;s.motion=null;}
       else s.motionFrame=requestAnimationFrame(tick);
     }
     s.motionFrame=requestAnimationFrame(tick);
@@ -1730,7 +1727,9 @@ window.NoraPortrait = (() => {
     const host=hostOf(g.state);
     if (!host||reduced.matches) return;
     host.dataset.noraEdgeDragging='true';
-    animateReveal(g.state,ease(clamp01(progress)),true);
+    stopReveal(g.state);
+    // Touch position is the timeline: no easing, lag or competing transition while held.
+    paintReveal(g.state,progress);
     host.style.removeProperty('--nora-edge-shift');
   }
   function endGesture() {
@@ -1784,7 +1783,7 @@ window.NoraPortrait = (() => {
   }
   function setStage(s, expanded) {
     if (!s.key || s.expanded===expanded) return;
-    s.expanded=expanded; s.until=performance.now()+(reduced.matches?80:780);
+    s.expanded=expanded; s.until=performance.now()+(reduced.matches?80:420);
     animateReveal(s,expanded?1:0);
     if (expanded) {
       if (s===own) window.scrollTo({top:0,behavior:'instant'});
@@ -1840,6 +1839,8 @@ window.NoraPortrait = (() => {
       if(distance<3) {g.lastY=p.clientY;return;}
       if(!e.cancelable) {endGesture();return;}
       g.locked=true;
+      g.startVisual=reduced.matches?Number(g.state.expanded):g.state.visual;
+      if((edge==='top'||edge==='collapse')&&photoOf(g.state)?.querySelector('img')) stopReveal(g.state);
       // Clamp any residual native WebView scroll before moving only the profile.
       const el=scrollOf(g.state);
       if(el) el.scrollTop=edge==='bottom'?max:0;
@@ -1849,33 +1850,38 @@ window.NoraPortrait = (() => {
     const distance=Math.max(0,(p.clientY-g.anchor)*(g.edge==='top'?1:-1));
     if(g.edge==='collapse') {
       const threshold=reduced.matches?46:collapseDistance;
-      g.progress=Math.min(1,distance/threshold);
+      const travel=threshold*g.startVisual;
+      g.progress=1-clamp01(g.startVisual-distance/threshold);
       if(!g.collapsed&&g.progress<1) {
         drawReveal(g,1-g.progress);
         return;
       }
       if(!g.collapsed) {
+        drawReveal(g,0);
         setStage(g.state,false);
         clearEdge(g.state);
         g.collapsed=true;
       }
       // Continue the same upward swipe as ordinary bounded scrolling.
       const el=scrollOf(g.state);
-      if(el) el.scrollTop=Math.min(limit(g.state),Math.max(0,distance-threshold));
+      if(el) el.scrollTop=Math.min(limit(g.state),Math.max(0,distance-travel));
       return;
     }
-    if(g.edge==='top'&&!g.state.expanded&&photoOf(g.state)?.querySelector('img')) {
+    if(g.edge==='top'&&!g.revealed&&g.startVisual<1&&photoOf(g.state)?.querySelector('img')) {
       const threshold=reduced.matches?46:revealDistance;
-      g.progress=Math.min(1,distance/threshold);
+      const travel=threshold*(1-g.startVisual);
+      g.progress=clamp01(g.startVisual+distance/threshold);
       if(g.progress<1) {
         drawReveal(g,g.progress);
         return;
       }
       // At full size the cover stays at the top. Only the extra pull stretches it.
-      const extra=distance-threshold;
+      const extra=distance-travel;
+      drawReveal(g,1);
       setStage(g.state,true);
       clearEdge(g.state);
-      g.anchor+=threshold;
+      g.revealed=true;
+      g.anchor+=travel;
       drawEdge(g,extra);
       return;
     }
@@ -1886,8 +1892,8 @@ window.NoraPortrait = (() => {
     if(g?.locked) {
       if(e.cancelable) e.preventDefault();
       suppressTapUntil=performance.now()+650;
-      if(g.edge==='top'&&!g.state.expanded&&g.progress>=.55) setStage(g.state,true);
-      if(g.edge==='collapse'&&g.state.expanded&&g.progress>=.45) setStage(g.state,false);
+      if(g.edge==='top'&&g.startVisual<1&&!g.revealed&&photoOf(g.state)?.querySelector('img')) setStage(g.state,g.progress>=.55);
+      if(g.edge==='collapse'&&!g.collapsed) setStage(g.state,g.progress<.45);
     }
     endGesture();
   }
