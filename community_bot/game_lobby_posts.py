@@ -18,6 +18,7 @@ from aiogram.types import InputRichBlockParagraph, InputRichMessage
 from community_bot.group_message_close import RECORD, without_group_close
 
 TTL = 120
+PRIVATE_INVITE_TTL = 30
 PREFIX = "game-lobby-post:"
 ACCEPTED_PREFIX = "game-lobby-accepted:"
 ACCEPTED_TEXT = "Игра принята ✅"
@@ -53,7 +54,13 @@ _DUE = f"""
         FROM posts WHERE retry<=?
     )
     SELECT * FROM resolved AS posts WHERE CASE WHEN delete_after IS NOT NULL THEN delete_after<=?
-        ELSE accepted OR expires<=? OR CASE
+        ELSE accepted OR expires<=? OR (
+            chat>0 AND recipient=chat AND EXISTS (
+                SELECT 1 FROM bot_state AS accepted
+                WHERE accepted.key=acceptance_key||recipient
+                  AND CAST(accepted.value AS REAL) BETWEEN sent_since AND expires
+            )
+        ) OR CASE
         WHEN game IN ('barricade','durak') THEN NOT EXISTS (
             SELECT 1 FROM durak_rooms r WHERE r.id=posts.room AND r.status='waiting')
         WHEN game='mafia' THEN NOT EXISTS (
@@ -76,10 +83,11 @@ async def remember(db, game, room, chat, sent, *, now=None, announcement=False, 
     if type(message_id) is not int or message_id <= 0:
         return
     now = time.time() if now is None else now
+    ttl = PRIVATE_INVITE_TTL if chat > 0 and recipient == chat else TTL
     try:
         await db.set_bot_state(
             f"{PREFIX}{chat}:{message_id}",
-            json.dumps([game, room, chat, message_id, now + TTL, 0, announcement, recipient, sent_since, None]),
+            json.dumps([game, room, chat, message_id, now + ttl, 0, announcement, recipient, sent_since, None]),
         )
     except Exception:
         logger.exception("Could not track the Telegram lobby post for cleanup")
