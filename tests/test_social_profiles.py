@@ -488,3 +488,35 @@ async def test_golden_throne_uses_unified_collectible_theme(env):
     assert json.loads((await profile(Request(env, uid=8, target="9"))).body)["theme"] == "nft"
     assert await db.get_bot_state(f"{THEME_PREFIX}9") == "nft"
     assert json.loads((await save_profile_theme(Request(env, uid=9, body={"theme": "toilet"}))).body) == {"theme": "nft"}
+
+
+async def test_closed_profile_gift_visibility_and_nft_theme_are_independent(env):
+    from community_bot.profile_visibility import set_fields
+    from community_bot.social_profiles import profile_gifts, send_profile_gift
+
+    db = env.db
+    await db.execute("INSERT INTO profile_gifts(sender_id,recipient_id,sku,price,request_id,created_at) VALUES(8,9,'toilet',1000,'private-theme-test','2026-11-30')")
+    assert (await db.buy_item(9, "private_profile", 10))[0]
+    await save_profile_theme(Request(env, uid=9, body={"theme": "nft"}))
+    assert not json.loads((await profile(Request(env))).body)["gifts_visible"]
+    with pytest.raises(web.HTTPNotFound):
+        await profile_gifts(Request(env))
+    assert await set_fields(db, 9, {"avatar": True})
+    visitor = json.loads((await profile(Request(env))).body)
+    assert visitor["theme"] == "nft" and not visitor["gifts_visible"]
+    assert "likes" not in visitor
+    theme = json.loads((await profile_gifts(Request(env))).body)
+    assert set(theme) == {"theme_only", "theme_backdrop"}
+    assert theme["theme_backdrop"]["pattern"] == "/gift-art/toilet-pattern.svg"
+    assert await set_fields(db, 9, {"avatar": False, "gifts": True})
+    visitor = json.loads((await profile(Request(env))).body)
+    assert visitor["gifts_visible"] and not visitor["hidden"] and "theme" not in visitor
+    gifts = json.loads((await profile_gifts(Request(env))).body)
+    assert gifts["count"] == 1 and gifts["items"][0]["sku"] == "toilet"
+    result = await send_profile_gift(Request(env, body={"sku": "noodles", "request_id": "33345678-1234-1234-1234-123456789abc"}))
+    assert json.loads(result.body)["ok"]
+    assert await set_fields(db, 9, {"gifts": False})
+    with pytest.raises(web.HTTPNotFound):
+        await profile_gifts(Request(env))
+    own = json.loads((await profile_gifts(Request(env, uid=9))).body)
+    assert own["count"] == 2
