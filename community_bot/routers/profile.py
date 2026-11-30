@@ -300,9 +300,6 @@ async def show_profile(message: Message, db: Database, settings: Settings) -> No
             return
         if person:
             target = person
-        if target.get("profile_private"):
-            await message.answer("🔒 Этот профиль скрыт.")
-            return
         await send_group_profile(message, db, settings, target, message.from_user.id)
         return
     viewer = message.from_user.id

@@ -203,6 +203,38 @@ async def send_group_profile(
     show_username: bool = True,
 ) -> Message:
     bot = message.bot
+    if user.get("profile_private"):
+        uid = int(user["user_id"])
+        name = " ".join(str(user.get("profile_name") or user.get("telegram_name") or "Участник").split())[:100]
+        votes = [
+            ibtn("❤️", f"{LIKE_PREFIX}{uid}"),
+            ibtn("👍", f"profile_action:rep_up:{uid}"),
+            ibtn("👎", f"profile_action:rep_down:{uid}"),
+        ]
+        commands = [ibtn("❌", "ui:close", "danger")]
+        thread = message.message_thread_id if message.is_topic_message else None
+        rows = [votes, commands]
+        blocks = [
+            InputRichBlockSectionHeading(text=name, size=2),
+            InputRichBlockParagraph(text="🔒 Этот профиль скрыт."),
+            *[InputRichBlockButtons(align="center", buttons=[
+                RichMessageButton(**button.model_dump(exclude_none=True)) for button in row
+            ]) for row in rows],
+        ]
+        try:
+            sent = await bot.send_rich_message(
+                message.chat.id, message_thread_id=thread,
+                rich_message=InputRichMessage(blocks=blocks, skip_entity_detection=True),
+            )
+        except (TelegramBadRequest, TelegramNotFound):
+            with bot_publication():
+                sent = await bot.send_message(
+                    message.chat.id, f"<b>{escape(name)}</b>\\n🔒 Этот профиль скрыт.",
+                    message_thread_id=thread, parse_mode="HTML",
+                    reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+                )
+        await bind_ui_owner(db, sent, requester_id, "profile")
+        return sent
     body, avatar, track, name, subtitle, details, like, votes, commands = await group_profile_body(
         db, settings, user, requester_id, bot, show_username=show_username,
     )

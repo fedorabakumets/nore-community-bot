@@ -151,7 +151,7 @@ async def test_hidden_and_blocked_profiles_and_avatars_are_enforced_on_server(en
     await befriend(env, 8, 9)
     await env.db.update_profile(9, "profile_private", 1)
     p = json.loads((await profile(Request(env))).body)
-    assert p["hidden"] and set(p) == {"id", "name", "username", "friend", "hidden", "private", "prefix"}
+    assert p["hidden"] and set(p) == {"id", "name", "username", "friend", "hidden", "private", "prefix", "gifts_visible"}
     with pytest.raises(web.HTTPForbidden):
         await avatar(Request(env))
     # Existing see-private permission still works for the configured owner.
@@ -525,3 +525,12 @@ async def test_closed_profile_gift_visibility_and_nft_theme_are_independent(env)
         await profile_gifts(Request(env))
     own = json.loads((await profile_gifts(Request(env, uid=9))).body)
     assert own["count"] == 2
+
+
+async def test_closed_profile_can_receive_likes_without_exposing_count(env):
+    await env.db.update_profile(9, "profile_private", 1)
+    assert await social_likes.give(env.db, 8, 9) is None
+    assert await social_likes.count(env.db, 9) == 1
+    assert await social_likes.give(env.db, 8, 9) == social_likes.ALREADY_PROFILE_LIKED
+    assert await social_likes.give(env.db, 9, 9) is not None
+    assert "likes" not in json.loads((await profile(Request(env))).body)

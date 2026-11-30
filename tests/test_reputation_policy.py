@@ -46,7 +46,7 @@ async def test_reputation_vote_moves_target_through_bronze_boundary(tmp_path):
     for uid in (1, 2, 3):
         await db.ensure_user(uid, telegram_name=f"User {uid}")
     await db.execute("UPDATE users SET reputation=80 WHERE user_id=1")
-    await db.execute("UPDATE users SET reputation=50 WHERE user_id=2")
+    await db.execute("UPDATE users SET reputation=50, profile_private=1 WHERE user_id=2")
     await db.execute("UPDATE users SET reputation=55 WHERE user_id=3")
     settings = SimpleNamespace(restricted_reputation_threshold=50)
     actor = await db.get_user(1)
