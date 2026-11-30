@@ -817,6 +817,11 @@ async function openApp(result, justRegistered = false) {
     window.NoraIntro?.finish(true);
     return;
   }
+  if (telegramStartParam() === 'nora_gift_launch_20261130') {
+    window.NoraIntro?.finish(true);
+    void window.NoraLaunchGift?.open();
+    return;
+  }
   if (justRegistered) { void window.NoraAppTour?.start(); return; }
   if (telegramStartParam() === 'nora_home_screen') {
     window.NoraIntro?.finish(true);

@@ -302,6 +302,64 @@ window.NoraPeople = (() => {
     return {d,body,close};
   }
   const endpoint = id => 'people/'+id+'/gifts';
+  window.NoraLaunchGift = {async open() {
+    if (document.querySelector('dialog[data-launch-gift]')) return;
+    const {d,body,close} = dialog(t('Подарок от Норы'));
+    d.dataset.launchGift = '1';
+    const item = {title:'Доширак', animation:'/gift-art/noodles.json', emoji:'🍜'};
+    const art = giftArt(item,true);
+    const title = node('h3','',t(item.title));
+    title.style.margin='0';
+    const caption = node('p','nora-gift-date',t('Бесплатный подарок от Норы'));
+    const action = node('button','primary',t('Загрузка…'));
+    action.disabled=true;
+    body.append(art,title,caption,action);
+    const already = () => {
+      caption.textContent=t('Этот подарок уже в твоём профиле');
+      action.textContent=t('Закрыть');
+      action.disabled=false;
+      action.onclick=()=>d.close();
+    };
+    const prepare = async () => {
+      action.disabled=true;
+      action.textContent=t('Загрузка…');
+      try {
+        const state=await api('gifts/launch');
+        if(!d.isConnected)return;
+        if(state.claimed){already();return;}
+        caption.textContent=t('От Норы · бесплатно');
+        action.textContent=t('Получить');
+        action.disabled=false;
+        action.onclick=async()=>{
+          if(d.dataset.pending)return;
+          d.dataset.pending='1';action.disabled=close.disabled=true;
+          try {
+            const result=await api('gifts/launch',{});
+            if(!result.claimed)throw Error(t('Не удалось получить подарок'));
+            delete d.dataset.pending;
+            d.close();
+            document.querySelectorAll('.nora-profile-gifts').forEach(section=>{
+              if(Number(section.dataset.giftTarget)===data?.user?.user_id)void load(section);
+            });
+            if(result.awarded){
+              toast(t('Подарок получен!'));
+              try{tg?.HapticFeedback?.notificationOccurred('success')}catch{}
+            }else toast(t('Этот подарок уже в твоём профиле'));
+            void window.NoraLiveNotices?.poll();
+          }catch(error){caption.textContent=error.message;}
+          finally{delete d.dataset.pending;action.disabled=close.disabled=false;}
+        };
+      }catch(error){
+        if(!d.isConnected)return;
+        caption.textContent=error.message;
+        action.textContent=t('Повторить');
+        action.disabled=false;
+        action.onclick=prepare;
+      }
+    };
+    await prepare();
+  }};
+
   const giftResults = new WeakMap();
   function giftCard(section,gift,result,fromCollection=false) {
     const imported=gift.source==='telegram';

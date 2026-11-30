@@ -704,8 +704,10 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
     app.router.add_post('/api/admin/upload', admin_web.upload)
     app.router.add_get('/api/admin/media/{media_id}', admin_web.media)
     app.router.add_get('/api/me', overview)
-    from community_bot import winter_gift
+    from community_bot import winter_gift, launch_gift
 
+    app.router.add_get('/api/gifts/launch', launch_gift.status)
+    app.router.add_post('/api/gifts/launch', launch_gift.claim)
     app.router.add_post('/api/winter/interact', winter_gift.interact)
     app.router.add_get('/api/app-tour', app_tour)
     app.router.add_post('/api/app-tour', app_tour)

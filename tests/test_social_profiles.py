@@ -443,3 +443,28 @@ async def test_profile_gift_pins_are_limited_and_owned(env):
     result = json.loads((await profile_gifts(Request(env, uid=8, target="9"))).body)
     assert len([gift for gift in result["items"] if gift["pinned"]]) == 3
     assert next(gift for gift in result["items"] if gift["pin_id"] == other["pin_id"])["pinned"]
+
+
+async def test_profile_gift_pins_have_independent_source_limits(env, monkeypatch):
+    from community_bot import telegram_profile_gifts
+    from community_bot.social_profiles import pin_profile_gift, profile_gifts
+
+    imported = [dict(source="telegram", pin_id=f"{i:064x}", hidden=False,
+                     created_at=f"2026-11-30T00:00:0{i}+00:00", item={}) for i in range(1, 6)]
+    monkeypatch.setattr(telegram_profile_gifts, "public_gifts", AsyncMock(return_value=(imported, 5, True)))
+    for i in range(5):
+        await env.db.execute(
+            "INSERT INTO profile_gifts(sender_id,recipient_id,sku,price,request_id,created_at) VALUES(8,9,'noodles',100,?,?)",
+            (f"two-source-{i}", f"2026-11-30T00:00:0{i}+00:00"),
+        )
+    result = json.loads((await profile_gifts(Request(env, uid=9, target="9"))).body)
+    selected = [gift for gift in result["items"] if gift["pinned"]]
+    assert len(selected) == 6
+    assert sum(gift["source"] == "telegram" for gift in selected) == 3
+    old = next(gift for gift in selected if gift["source"] == "telegram")
+    new = next(gift for gift in result["items"] if gift["source"] == "telegram" and not gift["pinned"])
+    await pin_profile_gift(Request(env, uid=9, body={"source": "telegram", "key": old["pin_id"], "pinned": False}))
+    await pin_profile_gift(Request(env, uid=9, body={"source": "telegram", "key": new["pin_id"], "pinned": True}))
+    result = json.loads((await profile_gifts(Request(env, uid=8, target="9"))).body)
+    assert len([gift for gift in result["items"] if gift["pinned"]]) == 6
+    assert next(gift for gift in result["items"] if gift["pin_id"] == new["pin_id"])["pinned"]
