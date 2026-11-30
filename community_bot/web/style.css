@@ -5858,8 +5858,8 @@ body:has(#app[data-screen="poker"]) :is(#nav,#nora-mini-player,#scroll-jump){dis
   body:not(.nora-desktop) #app[data-screen="lk"] {overflow-anchor:none;}
   body:not(.nora-desktop) #app[data-nora-edge-dragging] .lk-screen,
   body:not(.nora-desktop) #sheet[data-nora-edge-dragging] #person-profile {transition:none;}
-  body:not(.nora-desktop) #app[data-nora-edge-dragging][data-nora-portrait="expanded"] .lk-photo-wrap .profile-photo:has(img),
-  body:not(.nora-desktop) #sheet[data-nora-edge-dragging][data-nora-portrait="expanded"] #person-profile .person-photo:has(img) {
+  body:not(.nora-desktop) #app[data-nora-edge-dragging][data-nora-portrait="expanded"]:not([data-nora-portrait-pull]) .lk-photo-wrap .profile-photo:has(img),
+  body:not(.nora-desktop) #sheet[data-nora-edge-dragging][data-nora-portrait="expanded"]:not([data-nora-portrait-pull]) #person-profile .person-photo:has(img) {
     transition:width .46s cubic-bezier(.22,.75,.25,1),border-radius .46s cubic-bezier(.22,.75,.25,1),--nora-cover-fade .46s ease;
   }
 }
