@@ -15,6 +15,7 @@ from aiohttp import web
 from community_bot.database import Database, utcnow
 from community_bot.friends_api import accepted_in_connection, inbox_in_connection
 from community_bot.game_invitations import FRIEND_ENTRY, deliver_game_invitation
+from community_bot.game_lobby_posts import record_acceptance
 from community_bot.rocket_api import stake_restriction
 
 DIST = Path(__file__).resolve().parents[1] / "poker" / "dist"
@@ -386,6 +387,8 @@ async def wallet_action(conn, engine, uid, kind, code, body, actor, *, is_admin=
         )
     if entering:
         await conn.execute("INSERT INTO poker_wallet_seats(uid,code,player_id) VALUES(?,?,?)", (uid, new_code, pid))
+        if invite and uid == invite["recipient"]:
+            await record_acceptance(conn, "poker", new_code, uid, now)
     if kind == "invite":
         snapshot = result.get("snapshot")
         if not snapshot or snapshot.get("seatsOpen", 0) < 1:
