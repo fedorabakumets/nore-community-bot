@@ -599,3 +599,70 @@ async def test_ban_reset_closes_even_previously_forfeited_reserve(db):
     assert await balance(db, 3) == 0 and await balance(db, 1) == await balance(db, 2) == 1000
     assert sum(await amounts_as_list(db, rid)) == 0
 
+
+
+
+async def test_live_public_tables_are_spectatable_without_wallet_or_cards(db):
+    from community_bot import barricade_api
+
+    rid = await run(db, 1, "create", config={})
+    await run(db, 2, "join", room=rid)
+    listed = await api.lobbies(db, 3)
+    assert listed[0]["id"] == rid and listed[0]["status"] == "playing"
+    assert not listed[0]["own"]
+    view = await api.snapshot(db, rid, 3, spectate=True)
+    assert view["own"] is None and view["spectator"]
+    assert view["game"]["hand"] == view["game"]["moves"] == view["game"]["challenge"] == []
+    assert view["game"]["counts"] == [6, 6] and not view["frames"]
+    assert await balance(db, 3) == 1000
+    with pytest.raises(ValueError):
+        await run(db, 3, "move", room=rid, rev=view["rev"], move={"kind": "pass"})
+    await db.execute("INSERT INTO mini_friend_blocks VALUES(?,?,?,?)", (1, 3, "test", "now"))
+    assert not await api.lobbies(db, 3)
+    with pytest.raises(ValueError):
+        await api.snapshot(db, rid, 3, spectate=True)
+
+    private = await run(db, 4, "create", config={"private": True})
+    code = (await api.snapshot(db, private, 4))["code"]
+    await run(db, 5, "join", room=private, code=code)
+    assert private not in [r["id"] for r in await api.lobbies(db, 6)]
+    with pytest.raises(ValueError):
+        await api.snapshot(db, private, 6, spectate=True)
+
+    first = (await rooms.command(db, 6, command("quick", config={"stake": 5}), game="barricade"))[0]
+    await rooms.command(db, 7, command("quick", config={"stake": 5}), game="barricade")
+    assert (await api.lobbies(db, 8, game="barricade"))[0]["id"] == first
+    board = await barricade_api.snapshot(db, first, 8, spectate=True)
+    assert board["own"] is None and board["board"]["moves"] == board["board"]["wall_options"] == []
+    assert await balance(db, 8) == 1000
+
+
+async def test_ready_creates_single_successor_only_on_confirmation(db):
+    rid = await run(db, 1, "create", config={"stake": 5})
+    await run(db, 2, "join", room=rid)
+    now = time.time()
+    async with db.connect() as conn:
+        await conn.execute("BEGIN IMMEDIATE")
+        table = await rooms._room(conn, rid)
+        table["game"]["result"] = {"reason": "draw", "loser": None, "forfeit": []}
+        await rooms._finish(conn, table, now)
+        await rooms._save(conn, table, now)
+        await conn.commit()
+    assert await balance(db, 1) == await balance(db, 2) == 1000
+    assert (await api.snapshot(db, rid, 1))["result"]["ready_until"] == now + rooms.READY_SECONDS
+    assert (await api.lobbies(db, 3))[0]["status"] == "finished"
+    with pytest.raises(rooms.Conflict):
+        await rooms.command(db, 3, command("ready", room=rid), now=now + 1)
+    ready = command("ready", room=rid)
+    successor = (await rooms.command(db, 1, ready, now=now + 1))[0]
+    assert successor != rid
+    assert await balance(db, 1) == 995 and await balance(db, 2) == 1000
+    assert (await rooms.command(db, 1, ready, now=now + 2))[0] == successor
+    assert await balance(db, 1) == 995
+    assert (await rooms.command(db, 2, command("ready", room=rid), now=now + 3))[0] == successor
+    assert (await api.snapshot(db, successor, 1))["status"] == "playing"
+    assert await balance(db, 1) == await balance(db, 2) == 995
+    assert sum(await amounts_as_list(db, rid)) == 0
+    assert sum(await amounts_as_list(db, successor)) == -10
+    with pytest.raises(rooms.Conflict):
+        await rooms.command(db, 1, command("ready", room=rid), now=now + rooms.READY_SECONDS + 1)

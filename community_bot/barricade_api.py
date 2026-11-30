@@ -39,18 +39,22 @@ async def menu(db, uid):
                 "recent": [_summary(row) for row in recent], "invites": invites}
 
 
-async def snapshot(db, rid, uid, *, after=-1):
+async def snapshot(db, rid, uid, *, after=-1, spectate=False):
     async with db.connect() as conn:
         await conn.execute("BEGIN")
         r = await rooms._room(conn, rid, GAME)
         members = await rooms._members(conn, rid)
         own = next((m["seat"] for m in members if m["uid"] == uid), None)
-        if own is None:
+        if spectate:
+            if not await rooms.spectator_allowed(conn, r, uid, time.time()):
+                raise ValueError("Наблюдение за этим столом недоступно")
+            own = None
+        elif own is None:
             raise ValueError("Ты не участвуешь в этой партии")
         if after == r["rev"] and r["status"] in rooms.LIVE:
-            return {"rev": after, "unchanged": True, "status": r["status"],
+            return {"rev": after, "unchanged": True, "status": r["status"], "spectator": spectate,
                     "members": [{"id": m["uid"]} for m in members]}
-        invited = await rooms.rows(conn, "SELECT uid FROM durak_invites WHERE room=?", (rid,))
+        invited = [] if spectate else await rooms.rows(conn, "SELECT uid FROM durak_invites WHERE room=?", (rid,))
     g = r["game"]
     playing = r["status"] == "playing" and g["turn"] == own
     view = {key: g[key] for key in ("pawns", "stock", "walls", "turn")} if g else None
@@ -59,7 +63,7 @@ async def snapshot(db, rid, uid, *, after=-1):
         view["wall_options"] = rules.wall_options(g, own) if playing else []
     return {
         "id": rid, "rev": r["rev"], "status": r["status"], "config": r["config"],
-        "deadline": r["deadline"], "now": time.time(), "own": own, "board": view,
+        "deadline": r["deadline"], "now": time.time(), "own": own, "board": view, "spectator": spectate,
         "result": r["result"], "invited": [row["uid"] for row in invited],
         "members": [{"id": m["uid"], "name": m["name"], "avatar": bool(m["avatar"]), "payout": m["payout"]}
                     for m in members],
@@ -90,10 +94,11 @@ async def table(request):
     seen = request.app[PRESENCE]
     after = int(request.query.get("after", -1))
     event = updates.event(rid)
-    view = await snapshot(db, rid, uid, after=after)
+    spectate = request.query.get("spectate") == "1"
+    view = await snapshot(db, rid, uid, after=after, spectate=spectate)
     slot = (uid, rid)
     now = time.monotonic()
-    if view["status"] in rooms.LIVE:
+    if view["status"] in rooms.LIVE and not spectate:
         # Each watch doubles as a heartbeat. Presence is advisory; the durable turn clock settles forfeits.
         restored = seen.get(slot, 0) <= now - OFFLINE_AFTER
         seen[slot] = now
@@ -107,7 +112,7 @@ async def table(request):
                 await asyncio.wait_for(event.wait(), timeout=HEARTBEAT)
             except TimeoutError:
                 pass
-            view = await snapshot(db, rid, uid, after=after)
+            view = await snapshot(db, rid, uid, after=after, spectate=spectate)
         finally:
             updates.watchers.pop(slot, None)
     elif view.get("unchanged"):

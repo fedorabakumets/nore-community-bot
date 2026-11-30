@@ -18,7 +18,7 @@ let host, mode='open', list, room, config={...initial}, target, friends, inviteC
 let challenge=false, batch=null, pending=false, message='', watch, refreshTimer, timer, generation=0, drag;
 let clockDeadline=0, undoDeadline=0, menuRequest=0, activeParam='', lastTap, handledPointer;
 let reactionCursor='', reactionReady=0, reactionPending=false, sortRank, hints, showReactions;
-let lobbyEntry=false, quickStake=100;
+let lobbyEntry=false, quickStake=100, watching=false, readyDeadline=0;
 let itemsPending=false;
 const landing=new Map(), receivedReactions=new Map();
 let reactionsPreloaded=false;
@@ -228,7 +228,7 @@ function seatLabel(g,seat){
 }
 function turnText(g){
   if(g.phase==='review')return NoraI18n.t("Проверка карт");
-  if(g.turn===room.own)return {attack:NoraI18n.t("Твой ход"),defend:NoraI18n.t("Отбивайся"),throw:g.taking?NoraI18n.t("Подкинь или спасуй"):NoraI18n.t("Подкинь или заверши")}[g.phase];
+  if(room.own!==null&&g.turn===room.own)return {attack:NoraI18n.t("Твой ход"),defend:NoraI18n.t("Отбивайся"),throw:g.taking?NoraI18n.t("Подкинь или спасуй"):NoraI18n.t("Подкинь или заверши")}[g.phase];
   return `${g.taking?NoraI18n.t("Забирает"):g.phase==='defend'?NoraI18n.t("Отбивается"):NoraI18n.t("Ходит")} · ${nameAt(g.turn)}`;
 }
 function movesFor(g,card){
@@ -312,6 +312,21 @@ function gameScreen(){
     <div id="dk-reaction-panel" class="dk-reaction-panel" role="region" aria-label="${NoraI18n.html("Эмоции")}" hidden></div>
     <p class="dk-error" role="status">${esc(message)}</p>`;
 }
+function spectatorScreen(){
+  const g=room.game;
+  const exit='<button type="button" class="dk-back" data-tab="games">'+NoraI18n.html("← Игры")+'</button>';
+  if(!g||room.status!=='playing')return header(NoraI18n.t("Партия завершена"),NoraI18n.t("Игры"))+
+    '<div class="dk-panel"><h2>'+NoraI18n.html("Наблюдение завершено")+'</h2><p class="dk-muted">'+
+    NoraI18n.html("Вернись к столам, чтобы присоединиться к следующей партии.")+'</p>'+exit+'</div>';
+  const pairs=g.table.map(([a,d])=>'<div class="dk-pair">'+[a,d].map((c,j)=>c===null?'':'<span class="dk-tablecard '+(j?'cover':'')+'">'+cardImg(c)+'</span>').join('')+'</div>').join('');
+  return '<header class="dk-gamehead">'+exit+'<strong>'+NoraI18n.html("Наблюдение")+'</strong><span>'+chips(room.config.stake)+'</span></header>'+
+    '<div class="dk-felt" data-players="'+room.members.length+'"><div class="dk-opponents">'+room.members.map(m=>chair(m,g)).join('')+'</div>'+
+    '<div class="dk-stock">'+(g.bottom!==null?'<img class="dk-trump" src="'+face(g.bottom)+'" alt="'+faceName(g.bottom)+'">':'')+
+    '<span class="dk-backcard" '+(g.stock?'':'data-empty')+'>'+g.stock+'</span></div>'+
+    '<div class="dk-pairs" data-slots="'+g.table.length+'">'+pairs+'</div><span class="dk-discard">'+NoraI18n.html("Отбой")+' '+g.discard+'</span></div>'+
+    '<div class="dk-turn"><strong>'+esc(turnText(g))+'</strong><time id="dk-clock"></time></div>'+
+    '<div class="dk-actions"><span class="dk-muted">'+NoraI18n.html("Карты игроков скрыты · без ставки")+'</span></div><p class="dk-error" role="status">'+esc(message)+'</p>';
+}
 function syncAttributes(node,fresh){
   for(const attr of [...node.attributes])if(!fresh.hasAttribute(attr.name))node.removeAttribute(attr.name);
   for(const {name,value} of fresh.attributes)if(node.getAttribute(name)!==value)node.setAttribute(name,value);
@@ -370,6 +385,7 @@ function paint(){
   host.dataset.mode=mode;
   host.toggleAttribute('data-night-felt',playing&&Boolean(room.cosmetics?.felt));
   host.toggleAttribute('data-night-back',playing&&Boolean(room.cosmetics?.back));
+  if(watching&&room){host.innerHTML=spectatorScreen();clockTick();return}
   if(playing){
     const html=gameScreen();
     if(host.querySelector('.dk-felt'))syncScene(html);
@@ -404,6 +420,7 @@ function paint(){
   host.innerHTML=(html||`${header(NoraI18n.t("Карточный стол"))}<p class="dk-muted">${NoraI18n.html("Загружаем стол…")}</p>`)+
     `<p class="dk-error" role="status">${esc(message)}</p>`;
   if(pending&&mode==='room')lockActions();
+  clockTick();
 }
 
 function resultScreen(){
@@ -418,9 +435,17 @@ function resultScreen(){
   return `${header(NoraI18n.t("Результат"))}<div class="dk-result"><span aria-hidden="true">${cancel?'♧':r.reason==='draw'?'♦':own.payout?'♥':'♠'}</span>
     <h2>${title}</h2><p>${esc(reason[r.reason]||'')}</p><strong>${chips(own.payout||0)}</strong><small>${cancel?NoraI18n.t("Возвращено в кошелёк"):NoraI18n.t("Зачислено в кошелёк")}</small></div>
     <div class="dk-panel">${room.members.map(m=>`<div class="dk-friend">${portrait(m)}<strong>${esc(m.name)}</strong><span>${chips(m.payout||0)}</span></div>`).join('')}</div>
-    ${actionButton('again',NoraI18n.t("Сыграть ещё"),'dk-primary dk-wide')}`;
+    ${!cancel&&!r.forfeit.includes(own.seat)&&r.ready_until?'<div class="dk-panel">'+actionButton('ready',NoraI18n.t("Готов"),'dk-primary dk-wide','data-ready-clock')+'<p class="dk-muted">'+NoraI18n.html("Следующая партия с той же ставкой. Печеньки резервируются только после подтверждения.")+'</p></div>':''}
+    ${actionButton('again',NoraI18n.t("Новый стол"),'dk-secondary dk-wide')}`;
 }
 function clockTick(){
+  const ready=host?.querySelector('[data-ready-clock]');
+  if(ready){
+    const left=Math.max(0,Math.ceil(readyDeadline-performance.now()/1000));
+    ready.textContent=left?NoraI18n.t("Готов")+" · "+left+NoraI18n.t(" с"):NoraI18n.t("Время готовности истекло");
+    ready.disabled=pending||!left;
+    if(!left)clearInterval(timer);
+  }
   const el=host?.querySelector('#dk-clock');
   if(!el)return;
   const remaining=Math.max(0,clockDeadline-performance.now()/1000);
@@ -632,12 +657,14 @@ function setReactionPanel(open,focus=false){
 }
 function accept(view,old){
   if(!view)return;
-  if(view.unchanged){syncReactions(view);return}
+  if(view.unchanged){if(!watching)syncReactions(view);return}
   if(room?.id===view.id&&view.rev<room.rev)return;
   const first=!room||room.id!==view.id,changed=first||room.rev!==view.rev;
   if(!changed){syncReactions(view);return}
+  if(watching){room=view;clockDeadline=performance.now()/1000+Math.max(0,view.deadline-view.now);paint();if(room.status!=='playing')clearInterval(timer);return}
   const previous=room?.game,was=room?.status,before=positions();
   room=view;clockDeadline=performance.now()/1000+Math.max(0,view.deadline-view.now);
+  readyDeadline=performance.now()/1000+Math.max(0,(view.result?.ready_until||0)-view.now);
   undoDeadline=performance.now()/1000+Math.max(0,(view.game?.undo_until||0)-view.now);
   if(mode==='friends'&&room.status!=='waiting')mode='room';
   if(!room.game?.hand.includes(selected))selected=null;
@@ -660,7 +687,7 @@ function accept(view,old){
   }else{
     paint();showActions(frames);motion(frames,before,positions(),previous);syncReactions(view);
   }
-  if(!['playing','waiting'].includes(room.status))clearInterval(timer);
+  if(!['playing','waiting'].includes(room.status)&&readyDeadline<=performance.now()/1000)clearInterval(timer);
 }
 
 async function syncLoop(id,gen){
@@ -669,7 +696,10 @@ async function syncLoop(id,gen){
     const previous=room?.id===id?room.rev:-1;
     const controller=new AbortController();watch=controller;
     try{
-      const view=await api('durak/room/'+id+(previous>=0?'?after='+previous+'&reactions='+reactionCursor:''),null,controller.signal);
+      const query=new URLSearchParams();if(watching)query.set('spectate','1');
+      if(previous>=0){query.set('after',String(previous));if(!watching)query.set('reactions',reactionCursor)}
+      const suffix=query.toString();
+      const view=await api('durak/room/'+id+(suffix?'?'+suffix:''),null,controller.signal);
       if(gen!==generation)return;
       accept(view,previous);failures=0;
       if(!room||!['waiting','playing'].includes(room.status))return;
@@ -677,7 +707,7 @@ async function syncLoop(id,gen){
     }catch(err){
       if(gen!==generation||controller.signal.aborted)return;
       errorText(err);
-      if([400,401,403,404].includes(err.status)){if(previous<0)store('room',null);return}
+      if([400,401,403,404].includes(err.status)){if(previous<0&&!watching)store('room',null);return}
       await new Promise(resolve=>setTimeout(resolve,Math.min(8000,750*2**failures++)));
     }
   }
@@ -685,9 +715,9 @@ async function syncLoop(id,gen){
 function openRoom(id,friendView=false){
   const same=room?.id===id;
   if(!same){room=null;reactionCursor='';reactionReady=0;receivedReactions.clear()}
-  change(friendView?'friends':'room');store('room',id);
+  change(friendView?'friends':'room');if(!watching)store('room',id);
   timer=setInterval(clockTick,350);
-  if(same&&room.status!=='waiting'&&room.status!=='playing'){clearInterval(timer);return}
+  if(same&&room.status!=='waiting'&&room.status!=='playing'){clockTick();if(watching||readyDeadline<=performance.now()/1000)clearInterval(timer);return}
   syncLoop(id,generation);
 }
 async function freshRoom(id){
@@ -791,6 +821,7 @@ function confirmLeave(){
 }
 function back(){
   if(!host)return false;
+  if(watching){goToTab('games');return true}
   if(host.querySelector('#dk-reaction-panel:not([hidden])')){setReactionPanel(false,true);return true}
   if(mode==='friends'&&room){openRoom(room.id);return true}
   if(mode==='gift'){change('items');readMenu();return true}
@@ -833,7 +864,7 @@ function click(e){
     e.preventDefault();e.stopPropagation();return;
   }
   const b=e.target.closest('button');
-  if(!b||!host.contains(b)||b.disabled)return;
+  if(!b||!host.contains(b)||b.disabled||watching)return;
   if(host.classList.contains('dk-game')&&room?.status!=='playing')return;
   if(b.dataset.option){
     const name=b.dataset.option;config[name]=['players','deck'].includes(name)?Number(b.dataset.value):b.dataset.value;
@@ -850,6 +881,7 @@ function click(e){
     case 'more':readMenu(true);break;
     case 'back':back();break;
     case 'create-form':case 'new-private':config={...initial,private:act==='new-private'};change('create');readMenu();break;
+    case 'ready':if(readyDeadline>performance.now()/1000)send('ready',{room:room.id},id=>{room=null;openRoom(id)});break;
     case 'again':config={...room.config};delete config.quick;room=null;change('create');readMenu();break;
     case 'create':send('create',{config:{...config}},id=>{room=null;openRoom(id)});break;
     case 'quick':{
@@ -1082,7 +1114,7 @@ function keydown(e){
 }
 function mount(root){
   if(!root||host===root)return;
-  host=root;mode='open';list=null;room=null;friends=null;message='';
+  host=root;mode='open';list=null;room=null;friends=null;message='';watching=false;readyDeadline=0;
   receivedReactions.clear();reactionCursor='';reactionReady=0;
   sortRank=storedPreference('sort')==='rank';
   showReactions=storedPreference('reactions')!=='false';hints=storedPreference('hints')!=='false';
@@ -1111,6 +1143,7 @@ function mount(root){
   if(entry?.room){
     const r=entry.room;
     if(r.action==='resume')openRoom(r.id);
+    else if(r.action==='spectate'){watching=true;openRoom(r.id)}
     else{
       target={id:r.id,host_name:r.title,count:r.players,config:r.config};
       inviteCode='';change('preview');readMenu();
@@ -1142,5 +1175,5 @@ function unmount(){
   document.removeEventListener('visibilitychange',visibility);
   document.body.classList.remove('dk-playing');host=null;
 }
-window.NoraDurak={mount,unmount,back,clearRoom:()=>store('room',null)};
+window.NoraDurak={mount,unmount,back,isSpectating:()=>Boolean(host&&watching),clearRoom:()=>store('room',null)};
 export {mount};

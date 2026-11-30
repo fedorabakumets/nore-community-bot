@@ -192,13 +192,15 @@ async def lobbies(request):
 
     cards = [
         dict(id=r['id'], title=r['host_name'], game='durak', players=r['count'], capacity=r['config']['players'],
-             locked=r['config']['private'], stake=r['config']['stake'], action='resume' if r['own'] else 'preview',
+             locked=r['config']['private'], stake=r['config']['stake'], status=r['status'],
+             action='resume' if r['own'] else ('spectate' if r['status'] != 'waiting' else 'preview'),
              config=r['config'])
         for r in await durak_api.lobbies(db, uid)
     ]
     barricades = [
         dict(id=r['id'], title=r['host_name'], game='barricade', players=r['count'], capacity=2,
-             locked=r['config']['private'], stake=r['config']['stake'], action='resume' if r['own'] else 'invite')
+             locked=r['config']['private'], stake=r['config']['stake'], status=r['status'],
+             action='resume' if r['own'] else ('spectate' if r['status'] == 'playing' else 'invite'))
         for r in await durak_api.lobbies(db, uid, game='barricade')
     ]
     result = [*sea_rooms.values(), *mafia_rooms.values(), *cards, *barricades]

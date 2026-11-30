@@ -347,13 +347,15 @@ def forfeit(game, seat, reason):
 
 def public_view(game, seat):
     return {
-        "hand": game["hands"][seat], "counts": [len(h) for h in game["hands"]],
+        "hand": game["hands"][seat] if seat is not None else [], "counts": [len(h) for h in game["hands"]],
         "stock": len(game["deck"]), "trump": game["trump"], "bottom": game["deck"][-1] if game["deck"] else None,
         "discard": len(game["discard"]), "last_discard": game.get("last_discard", []),
         "table": game["table"], "round": game["round"], "capacity": _cap(game),
         "attacker": game["attacker"], "defender": game["defender"], "turn": turn(game),
         "phase": game["phase"], "taking": game["taking"], "out": game["out"], "forfeit": game["forfeit"],
-        "marked": game["marked"], "events": game["events"], "moves": moves(game, seat), "result": game["result"],
+        "marked": game["marked"], "events": game["events"] if seat is not None else [],
+        "moves": moves(game, seat) if seat is not None else [], "result": game["result"],
         "challenge": [e["card"] for e in game["journal"] if e["seat"] != seat]
-        if game["config"]["honesty"] == "cheats" and _in(game, seat) and game["phase"] != "finished" else [],
+        if seat is not None and game["config"]["honesty"] == "cheats" and _in(game, seat)
+        and game["phase"] != "finished" else [],
     }

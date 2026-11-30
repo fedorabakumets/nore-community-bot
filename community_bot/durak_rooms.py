@@ -55,6 +55,8 @@ LOBBY_TTL = 3600
 GAME_TTL = 6 * 3600
 HISTORY_TTL = 90 * 86400
 QUICK_TTL = 300
+READY_SECONDS = 30
+SPECTATOR_RESULT_TTL = 300
 GAME_KIND = "CASE WHEN json_valid(r.config) THEN COALESCE(json_extract(r.config,'$.game'),'durak') ELSE 'durak' END"
 LIVE = ("waiting", "playing")
 logger = logging.getLogger(__name__)
@@ -265,7 +267,37 @@ async def _finish(conn, r, now, *, cancel=None):
                 await record(conn, m["uid"], r.get("kind", "durak"), now=datetime.fromtimestamp(now, UTC))
                 await reset_game_likes(conn, m["uid"])
     await conn.execute("DELETE FROM durak_invites WHERE room=?", (r["id"],))
+    if not cancel and r["kind"] == "durak":
+        result = {**result, "ready_until": now + READY_SECONDS}
     r.update(status="cancelled" if cancel else "finished", result=result, deadline=0)
+
+
+async def spectator_allowed(conn, r, uid, now):
+    if r["config"]["private"] or await _blocked(conn, r["id"], uid):
+        return False
+    return (r["status"] == "playing" or
+            (r["status"] in ("finished", "cancelled") and r["updated"] + SPECTATOR_RESULT_TTL > now))
+
+
+async def _ready(conn, previous, uid, now):
+    # Keep the settled round and its idempotent wallet history. The next round
+    # is created once on explicit consent, not automatically on settlement.
+    result = previous["result"] or {}
+    member = await one(conn, "SELECT seat FROM durak_members WHERE room=? AND uid=?", (previous["id"], uid))
+    if (previous["kind"] != "durak" or previous["status"] != "finished" or not member
+            or member["seat"] in result.get("forfeit", []) or now >= result.get("ready_until", 0)):
+        raise Conflict("Время готовности истекло или ты покинул партию")
+    if result.get("next_room"):
+        successor = await _room(conn, result["next_room"], "durak")
+        if await one(conn, "SELECT 1 FROM durak_members WHERE room=? AND uid=?", (successor["id"], uid)):
+            return successor, False
+        await _join(conn, successor, uid, successor["code"], now)
+    else:
+        config = {k: v for k, v in previous["config"].items() if k != "quick"}
+        successor = await _create(conn, uid, config, now, game="durak")
+        previous["result"] = {**result, "next_room": successor["id"]}
+        await _save(conn, previous, now)
+    return successor, True
 
 
 async def _update_turn(conn, r, now, previous, previous_phase):
@@ -494,12 +526,15 @@ async def command(db, uid, body, *, now=None, game="durak"):
         raise ValueError("Обнови экран и повтори действие")
     digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
     action, notice = body.get("action"), None
+    changed = True
     fields = {"create": {"config"}, "create-friend": {"friend"}, "quick": {"config"},
               "join": {"room", "code"}, "join-quick": {"room"},
               "invite": {"room", "friend"}, "leave": {"room", "rev"}, "cancel": {"room", "rev"},
               "move": {"room", "rev", "move"}}
     if game == "barricade":
         fields["decline"] = {"room"}
+    if game == "durak":
+        fields["ready"] = {"room"}
     if not isinstance(action, str) or action not in fields or body.keys() - (fields[action] | {"action", "nonce"}):
         raise ValueError("Неизвестные параметры команды")
     async with db.connect() as conn:
@@ -530,7 +565,9 @@ async def command(db, uid, body, *, now=None, game="durak"):
             if await _expire(conn, r, now):
                 await conn.commit()
                 raise Conflict("Время истекло, состояние стола обновилось")
-            if action in ("join", "join-quick"):
+            if action == "ready":
+                r, changed = await _ready(conn, r, uid, now)
+            elif action in ("join", "join-quick"):
                 await _join(conn, r, uid, body.get("code"), now, quick=action == "join-quick")
             elif action == "decline":
                 cursor = await conn.execute("DELETE FROM durak_invites WHERE room=? AND uid=?", (rid, uid))
@@ -553,7 +590,8 @@ async def command(db, uid, body, *, now=None, game="durak"):
                         raise Conflict("Партия ещё не началась или уже завершена")
                 else:
                     raise ValueError("Неизвестное действие")
-        await _save(conn, r, now)
+        if changed:
+            await _save(conn, r, now)
         await conn.execute("INSERT INTO durak_commands(uid,nonce,digest,room) VALUES(?,?,?,?)",
                            (uid, nonce, digest, r["id"]))
         await conn.commit()
