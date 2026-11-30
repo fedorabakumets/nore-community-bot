@@ -237,7 +237,7 @@ async def ai_result(db, settings, uid, prompt, assistant, username):
                     _AI_CACHE.popitem(last=False)
     if not answer:
         return article("ai", "Нора ИИ недоступна", "Попробуй позже", "Нора ИИ", link)
-    message = f"Нора ИИ\\n\\n{answer}"[:4096]
+    message = f"Нора ИИ\n\n{answer}"[:4096]
     return article(result_id(prompt), "Ответ Норы", answer[:120], message, link)
 
 
@@ -267,15 +267,16 @@ async def handle_inline(
         else:
             raw_head, _, raw_term = query.query.strip().partition(" ")
             head = ALIASES.get(normalized(raw_head), normalized(raw_head))
-            term = raw_term.strip()[:120]
+            term = raw_term.strip()[:240] if head == "ии" else raw_term.strip()[:120]
             if head == "стикер":
                 from community_bot.stickers import STICKER_PACK_NAME
 
                 pack = await bot.get_sticker_set(name=STICKER_PACK_NAME)
+                matching = [sticker for sticker in pack.stickers if not term or term == sticker.emoji]
                 results = [
                     InlineQueryResultCachedSticker(id=result_id(sticker.file_unique_id),
                                                   sticker_file_id=sticker.file_id)
-                    for sticker in pack.stickers[:50]
+                    for sticker in (matching or pack.stickers)[:50]
                 ]
             elif head == "музыка":
                 button = launch_button("music")
