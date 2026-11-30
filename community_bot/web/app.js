@@ -1,5 +1,19 @@
 'use strict';
 const tg = window.Telegram?.WebApp;
+// Suppress browser viewport zoom, not app-owned gestures or desktop zoom.
+(function lockMobileViewportZoom() {
+  const mobile=matchMedia('(pointer:coarse)');
+  const enabled=()=>['ios','android','android_x'].includes(tg?.platform)||mobile.matches;
+  const sync=()=>document.documentElement.classList.toggle('nora-no-viewport-zoom',enabled());
+  const prevent=event=>{if(enabled()&&event.cancelable)event.preventDefault();};
+  sync();
+  mobile.addEventListener?.('change',sync);
+  for(const type of ['gesturestart','gesturechange','gestureend'])
+    document.addEventListener(type,prevent,{capture:true,passive:false});
+  document.addEventListener('touchmove',event=>{
+    if(event.touches.length>1)prevent(event);
+  },{capture:true,passive:false});
+})();
 function syncTelegramPalette() {
   const root = document.documentElement;
   const scene = document.querySelector('#sheet[open].nora-profile-music:has(#person-profile)')

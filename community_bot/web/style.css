@@ -5867,3 +5867,9 @@ body:has(#app[data-screen="poker"]) :is(#nav,#nora-mini-player,#scroll-jump){dis
   body:not(.nora-desktop) #app[data-screen="lk"] .lk-screen,
   body:not(.nora-desktop) #sheet #person-profile {transition:none;}
 }
+
+/* Mobile WebView: keep one viewport scale, without blocking native scrolling. */
+html.nora-no-viewport-zoom,
+html.nora-no-viewport-zoom body {
+  touch-action:pan-x pan-y;
+}
