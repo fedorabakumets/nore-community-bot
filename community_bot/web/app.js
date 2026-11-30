@@ -1633,30 +1633,57 @@ window.NoraAppTour = (() => {
 })();
 
 
-/* Native-feeling reversible profile cover morph, shared by own and person views.
-   Use untransformed layout dimensions so the scroll gesture remains stable. */
+/* Scroll-driven portrait morph: the photo contracts towards the top safe
+   area, then follows the profile out of view. No changes to layout height. */
 (() => {
   const mobile = matchMedia('(max-width:767px)');
-  let frame = 0;
-  function morph(photo, scroll) {
-    if (!photo || !photo.querySelector('img')) return;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const states = new WeakMap();
+  let frame = 0, last = 0;
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+  function morph(photo, scroll, dt) {
+    if (!photo || !photo.querySelector('img')) return false;
     const size = Math.min(photo.offsetWidth, photo.offsetHeight);
-    if (!size) return;
-    const compact = Math.min(size, Math.max(108, Math.min(132, innerWidth * .29)));
-    const distance = Math.max(72, size - compact - 85);
-    const p = Math.max(0, Math.min(1, scroll / distance));
+    if (!size) return false;
+    const compact = Math.min(size, clamp(innerWidth * .27, 92, 112));
+    const deviceTop = Number(window.Telegram?.WebApp?.safeAreaInset?.top) || 0;
+    const dock = clamp(deviceTop + 10, 48, 78);
+    let state = states.get(photo);
+    // With a top transform origin, remove the last translation to recover
+    // the original layout top even during an interrupted or reversed gesture.
+    const initialTop = photo.getBoundingClientRect().top + scroll - (state?.lift || 0);
+    const distance = Math.max(72, initialTop + size - compact - dock - 52);
+    const target = clamp(scroll / distance, 0, 1);
+    if (!state) { state = {progress:target,lift:0,signature:''}; states.set(photo,state); }
+    const alpha = reduced.matches ? 1 : 1 - Math.exp(-dt / 36);
+    state.progress += (target - state.progress) * alpha;
+    if (Math.abs(target - state.progress) < .002 || scroll <= 0) state.progress = target;
+    const t = state.progress;
+    // Gentle acceleration and deceleration, without spring overshoot.
+    const p = t * t * (3 - 2 * t);
     const scale = 1 - p * (1 - compact / size);
-    photo.style.setProperty('--nora-portrait-progress', p.toFixed(4));
-    photo.style.setProperty('--nora-portrait-scale', scale.toFixed(4));
-    photo.style.setProperty('--nora-portrait-radius', (p * 50).toFixed(2) + '%');
-    photo.style.setProperty('--nora-portrait-lift', (-p * 66).toFixed(2) + 'px');
+    state.lift = p * (distance + dock - initialTop);
+    const signature = [p.toFixed(4),scale.toFixed(4),(p * 50).toFixed(2),state.lift.toFixed(3)];
+    const key = signature.join('/');
+    if (state.signature !== key) {
+      photo.style.setProperty('--nora-portrait-progress', signature[0]);
+      photo.style.setProperty('--nora-portrait-scale', signature[1]);
+      photo.style.setProperty('--nora-portrait-radius', signature[2] + '%');
+      photo.style.setProperty('--nora-portrait-lift', signature[3] + 'px');
+      state.signature = key;
+    }
+    return Math.abs(target - t) >= .002;
   }
-  function update() {
+  function update(now) {
     frame = 0;
-    if (!mobile.matches || document.body.classList.contains('nora-desktop')) return;
-    morph(document.querySelector('#app[data-screen="lk"] #profile-photo'), Math.max(0, window.scrollY));
+    const dt = last ? clamp(now - last, 8, 64) : 16;
+    last = now;
+    if (!mobile.matches || document.body.classList.contains('nora-desktop') || document.hidden) { last=0; return; }
+    let moving = morph(document.querySelector('#app[data-screen="lk"] #profile-photo'), Math.max(0, window.scrollY), dt);
     const dialog = document.getElementById('sheet');
-    if (dialog?.open) morph(dialog.querySelector('#person-profile .person-photo'), Math.max(0, dialog.scrollTop));
+    if (dialog?.open) moving = morph(dialog.querySelector('#person-profile .person-photo'), Math.max(0, dialog.scrollTop), dt) || moving;
+    if (moving) queue();
+    else last = 0;
   }
   function queue() { if (!frame) frame = requestAnimationFrame(update); }
   function init() {
@@ -1672,6 +1699,8 @@ window.NoraAppTour = (() => {
     }
     window.addEventListener('scroll', queue, {passive:true});
     window.addEventListener('resize', queue, {passive:true});
+    window.visualViewport?.addEventListener('resize', queue, {passive:true});
+    document.addEventListener('visibilitychange', queue);
     queue();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, {once:true});

@@ -5751,8 +5751,8 @@ body:has(#app[data-screen="poker"]) :is(#nav,#nora-mini-player,#scroll-jump){dis
 @media (max-width:767px) {
   body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-photo-wrap .profile-photo:has(img),
   body:not(.nora-desktop) #sheet #person-profile .person-photo:has(img) {
-    transform-origin: center bottom;
-    transform: translateY(var(--nora-portrait-lift,0px)) scale(var(--nora-portrait-scale,1));
+    transform-origin: center top;
+    transform: translate3d(0,var(--nora-portrait-lift,0px),0) scale(var(--nora-portrait-scale,1));
     border-radius: var(--nora-portrait-radius,0%);
     overflow: hidden;
   }
