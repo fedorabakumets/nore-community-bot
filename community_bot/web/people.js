@@ -302,7 +302,6 @@ window.NoraPeople = (() => {
     return {d,body,close};
   }
   const endpoint = id => 'people/'+id+'/gifts';
-
   window.NoraLaunchGift = {async open() {
     if (document.querySelector('dialog[data-launch-gift]')) return;
     const {d,body,close} = dialog(t('Подарок от Норы'));
@@ -360,7 +359,51 @@ window.NoraPeople = (() => {
     };
     await prepare();
   }};
-  async function load(section) {
+
+  const giftResults = new WeakMap();
+  function giftCard(section,gift,result,fromCollection=false) {
+    const imported=gift.source==='telegram';
+    const item=imported?gift.item:result.catalog[gift.sku];
+    if(!item)return null;
+    const card=node('button','nora-gift-card'+(gift.hidden?' is-hidden':''));
+    card.setAttribute('aria-label',t(item.title)+(item.number?' #'+item.number:'')+' · '+(imported?'Telegram':gift.sender));
+    if(imported)backdrop(card,item);
+    else card.append(node('span','nora-gift-sender',Array.from(gift.sender||'?')[0].toUpperCase()));
+    card.append(giftArt(item),sourceBadge(gift.source));
+    if(gift.hidden)card.append(node('span','nora-gift-hidden','◉'));
+    if(fromCollection&&gift.pinned)card.append(node('span','nora-gift-hidden','📌'));
+    card.onclick=()=>{
+      if(fromCollection)card.closest('dialog')?.close();
+      details(section,gift,item,result.own,fromCollection);
+    };
+    return card;
+  }
+  function collection(section) {
+    const result=giftResults.get(section);
+    if(!result)return;
+    const {body}=dialog(t('Подарки')+' · '+number(result.count));
+    if(result.own)body.append(node('p','nora-gift-date',t('В профиле можно закрепить 3 подарка Telegram и 3 подарка Норы.')));
+    for(const source of ['telegram','nora']){
+      const items=result.items.filter(gift=>gift.source===source);
+      if(!items.length)continue;
+      body.append(node('h3','',source==='telegram'?'Telegram':'Нора'));
+      const grid=node('div','nora-gift-grid');
+      body.append(grid);
+      let offset=0;
+      const more=node('button','secondary',t('Показать ещё'));
+      const append=()=>{
+        for(const gift of items.slice(offset,offset+12)){
+          const card=giftCard(section,gift,result,true);
+          if(card)grid.append(card);
+        }
+        offset+=12;more.hidden=offset>=items.length;
+      };
+      append();more.onclick=append;body.append(more);
+    }
+    if(!result.items.length)body.append(node('p','nora-gift-empty',t('Пока нет подарков')));
+    if(result.count>result.items.length)body.append(node('p','nora-gift-date',t('Показаны доступные подарки')));
+  }
+  async function load(section,reopen=false) {
     if (!section.isConnected || section.dataset.loading) return;
     section.dataset.loading='1';
     const id=Number(section.dataset.giftTarget);
@@ -375,25 +418,14 @@ window.NoraPeople = (() => {
       section.querySelector('.nora-gift-count').textContent=number(result.count);
       const grid=section.querySelector('.nora-gift-grid');
       grid.replaceChildren();
-      if(!result.items.length) {
-        const empty=node('div','nora-gift-empty',t('Пока нет подарков'));
-        grid.append(empty);
+      giftResults.set(section,result);
+      const pinned=['telegram','nora'].flatMap(source=>result.items.filter(gift=>gift.source===source&&gift.pinned&&!gift.hidden).slice(0,3));
+      for(const gift of pinned){
+        const card=giftCard(section,gift,result);
+        if(card)grid.append(card);
       }
-      for(const gift of result.items) {
-        const imported=gift.source==='telegram';
-        const item=imported?gift.item:result.catalog[gift.sku];
-        if(!item)continue;
-        const card=node('button','nora-gift-card'+(gift.hidden?' is-hidden':''));
-        card.setAttribute('aria-label',t(item.title)+(item.number?' #'+item.number:'')+' · '+(imported?'Telegram':gift.sender));
-        if(imported)backdrop(card,item);
-        else card.append(node('span','nora-gift-sender',Array.from(gift.sender||'?')[0].toUpperCase()));
-        const art=giftArt(item);
-        card.append(art,sourceBadge(gift.source));
-        if(gift.hidden)card.append(node('span','nora-gift-hidden','◉'));
-        card.onclick=()=>details(section,gift,item,result.own);
-        grid.append(card);
-      }
-      if(result.count>result.items.length)grid.append(node('p','nora-gift-empty',t('Показаны последние 100 подарков')));
+      if(!pinned.length)grid.append(node('div','nora-gift-empty',t(result.count?'Нет закреплённых подарков':'Пока нет подарков')));
+      if(reopen)collection(section);
       if(result.own) {
         const send=section.querySelector('.nora-gift-send');
         send.hidden=false;
@@ -426,7 +458,7 @@ window.NoraPeople = (() => {
       retry.onclick=()=>load(section);grid.replaceChildren(retry);
     } finally {delete section.dataset.loading}
   }
-  function details(section,gift,item,own) {
+  function details(section,gift,item,own,fromCollection=false) {
     const {d,body,close}=dialog(t(item.title));
     const imported=gift.source==='telegram';
     const art=giftArt(item,true);
@@ -444,6 +476,19 @@ window.NoraPeople = (() => {
     }else body.append(art,node('p','',t('От')+' '+gift.sender));
     const date=new Date(gift.created_at);
     if(!Number.isNaN(date.getTime()))body.append(node('p','nora-gift-date',date.toLocaleDateString(NoraI18n.locale)));
+    if(own&&!gift.hidden&&gift.pin_id){
+      const pin=node('button','secondary',t(gift.pinned?'Открепить от профиля':'Закрепить в профиле'));
+      body.append(pin);
+      pin.onclick=async()=>{
+        if(d.dataset.pending)return;
+        d.dataset.pending='1';pin.disabled=close.disabled=true;
+        try{
+          await api('people/gifts/pins',{source:gift.source,key:gift.pin_id,pinned:!gift.pinned});
+          d.close();load(section,fromCollection);
+        }catch(e){toast(e.message)}
+        finally{delete d.dataset.pending;pin.disabled=close.disabled=false}
+      };
+    }
     if(own&&!imported) {
       const b=node('button','primary',gift.hidden?t('Показывать в профиле'):t('Скрыть из профиля'));
       body.append(b);
@@ -451,10 +496,15 @@ window.NoraPeople = (() => {
         b.disabled=close.disabled=true;d.dataset.pending='1';
         try{
           await api('people/gifts/'+gift.id+'/visibility',{hidden:!gift.hidden});
-          d.close();load(section);
+          d.close();load(section,fromCollection);
         }catch(e){toast(e.message)}
         finally{b.disabled=close.disabled=false;delete d.dataset.pending}
       };
+    }
+    if(fromCollection){
+      const back=node('button','secondary',t('Назад'));
+      body.append(back);
+      back.onclick=()=>{if(!d.dataset.pending){d.close();collection(section)}};
     }
   }
   function choose(section,catalog,own=false) {
@@ -499,16 +549,13 @@ window.NoraPeople = (() => {
     const header=node('div','nora-gift-header');
     const pill=node('button','nora-gift-tab');
     pill.append(node('span','',t('Подарки')),node('span','nora-gift-count',''));
-    pill.setAttribute('aria-expanded','true');
+    pill.setAttribute('aria-haspopup','dialog');
     const grid=node('div','nora-gift-grid');
     grid.append(node('p','nora-gift-empty',t('Загрузка…')));
     const send=node('button','nora-gift-send',t('Подарить подарок'));send.hidden=true;
     header.append(pill,send);
     section.append(header,grid);
-    pill.onclick=()=>{
-      grid.hidden=!grid.hidden;
-      pill.setAttribute('aria-expanded',String(!grid.hidden));
-    };
+    pill.onclick=()=>collection(section);
     details.after(section);
     load(section);
   }
