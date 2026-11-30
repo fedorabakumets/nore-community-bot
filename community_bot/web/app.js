@@ -659,7 +659,7 @@ $('#sheet').addEventListener('close',()=>{
 });
 $('#dismiss').onclick=()=>{if(!window.NoraProfileTrack?.back?.())$('#sheet').close()};$('#sheet').addEventListener('click',e=>{if(e.target===$('#sheet')){const r=e.target.getBoundingClientRect();if(e.clientY<r.top||e.clientY>r.bottom||e.clientX<r.left||e.clientX>r.right){if(!window.NoraProfileTrack?.back?.())e.target.close()}}});
 function telegramStartParam() {
-  return tg?.initDataUnsafe?.start_param || new URLSearchParams(location.search).get('tgWebAppStartParam') || '';
+  return tg?.initDataUnsafe?.start_param || new URLSearchParams(location.search).get('tgWebAppStartParam') || new URLSearchParams(location.search).get('nora_inline_route') || '';
 }
 
 function botReplyRoute() {
@@ -679,7 +679,8 @@ function botReplyRoute() {
   if (/^nora_(?:d_[A-Za-z0-9_-]{22}|i_[a-f0-9]{16})$/.test(param)) return {view: 'durak'};
   const event = /^nora_event_([A-Za-z0-9_-]{1,64})$/.exec(param);
   if (event) return {view: 'events', eventId: event[1]};
-  const screen = /^nora_to_(commands|cookies|shop|pet|notices|games|mafia|rocket|events|community|durak|barricade|dot|poker)$/.exec(param);
+  if (param === 'nora_to_anonymous') return {view: 'community', openAnonymous: true};
+  const screen = /^nora_to_(home|wallet|lk|dice|commands|cookies|shop|pet|notices|games|mafia|rocket|events|community|durak|barricade|dot|poker)$/.exec(param);
   if (screen?.[1] === 'cookies') return {view: 'shop', category: '__cookies'};
   if (screen) return {view: screen[1]};
   const shop = /^nora_(cat|item)_([a-zA-Z0-9_-]{1,64})$/.exec(param);
@@ -834,6 +835,10 @@ async function openApp(result, justRegistered = false) {
   if (linked?.incognitoToken && !blockedLink) {
     window.NoraIntro?.finish(true);
     window.NoraIncognito?.open(linked.incognitoToken);
+  }
+  if (linked?.openAnonymous && !blockedLink) {
+    window.NoraIntro?.finish(true);
+    window.NoraIncognito?.open();
   }
   if (linked?.showMusic) {
     window.NoraIntro?.finish(true);

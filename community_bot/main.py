@@ -515,6 +515,9 @@ def create_dispatcher() -> Dispatcher:
     dispatcher.include_router(private_router)
     dispatcher.include_router(member_stats_router)
     dispatcher.include_router(group_router)
+    from community_bot.routers.inline import router as inline_router
+
+    dispatcher.include_router(inline_router)
     dispatcher.include_router(assistant_router)
     return dispatcher
 
