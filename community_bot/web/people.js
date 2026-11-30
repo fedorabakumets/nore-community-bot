@@ -254,7 +254,15 @@ window.NoraPeople = (() => {
         grid.append(card);
       }
       if(result.count>result.items.length)grid.append(node('p','nora-gift-empty',t('Показаны последние 100 подарков')));
-      if(!result.own) {
+      if(result.own) {
+        const send=section.querySelector('.nora-gift-send');
+        send.hidden=false;
+        send.textContent='+';
+        send.classList.add('nora-gift-self');
+        send.setAttribute('aria-label',t('Купить подарок себе'));
+        send.title=t('Купить подарок себе');
+        send.onclick=()=>choose(section,result.catalog,true);
+      } else {
         const actions=section.parentElement.querySelector('.person-actions');
         if(actions&&!actions.querySelector('[data-profile-gift-action]')){
           const button=node('button','secondary');
@@ -296,9 +304,9 @@ window.NoraPeople = (() => {
       };
     }
   }
-  function choose(section,catalog) {
+  function choose(section,catalog,own=false) {
     const id=Number(section.dataset.giftTarget);
-    const {d,body,close}=dialog(t('Подарить подарок'));
+    const {d,body,close}=dialog(t(own?'Купить подарок себе':'Подарить подарок'));
     const grid=node('div','nora-gift-grid');
     body.append(grid);
     for(const [sku,item] of Object.entries(catalog)){
@@ -309,11 +317,11 @@ window.NoraPeople = (() => {
       b.onclick=()=>{
         body.replaceChildren(node('div','nora-gift-large',item.emoji),node('p','',t(item.title)),node('p','nora-gift-price',number(item.price)+' 🍪'));
         const balance=node('p','nora-gift-date',t('Твой баланс')+': '+number(data.user.cookies)+' 🍪');
-        const confirm=node('button','primary',t('Отправить подарок'));
+        const confirm=node('button','primary',t(own?'Купить подарок':'Отправить подарок'));
         const back=node('button','secondary',t('Назад'));
         body.append(balance,confirm,back);
         confirm.disabled=Number(data.user.cookies)<item.price;
-        back.onclick=()=>{d.close();choose(section,catalog)};
+        back.onclick=()=>{d.close();choose(section,catalog,own)};
         const request_id=crypto.randomUUID();
         confirm.onclick=async()=>{
           if(d.dataset.pending)return;
@@ -321,7 +329,7 @@ window.NoraPeople = (() => {
           try{
             const r=await api(endpoint(id),{sku,request_id});
             if(data?.user)data.user.cookies=r.balance;
-            d.close();toast(t('Подарок отправлен!'));load(section);
+            d.close();toast(t(own?'Подарок куплен!':'Подарок отправлен!'));load(section);
             try{tg?.HapticFeedback?.notificationOccurred('success')}catch{}
           }catch(e){toast(e.message)}
           finally{delete d.dataset.pending;confirm.disabled=back.disabled=close.disabled=false}

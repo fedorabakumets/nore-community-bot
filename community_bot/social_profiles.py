@@ -614,8 +614,6 @@ async def send_profile_gift(request):
     db, uid = request.app["db"], request["actor"]["id"]
     target = await target_for(request)
     target_id = target["user_id"]
-    if uid == target_id:
-        raise ValueError("Нельзя подарить подарок себе")
     body = await request.json()
     if not isinstance(body, dict) or set(body) != {"sku", "request_id"}:
         raise ValueError("Некорректный подарок")
@@ -641,7 +639,7 @@ async def send_profile_gift(request):
             "SELECT 1 FROM mini_friend_blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?)",
             (uid,target_id,target_id,uid)
         )).fetchone()
-        if not recipient or recipient["profile_private"] or block or not app_profile_ready(dict(recipient)):
+        if not recipient or (uid != target_id and (recipient["profile_private"] or block)) or not app_profile_ready(dict(recipient)):
             raise ValueError("Профиль недоступен")
         if sender["cookie_debt"]:
             raise ValueError("Сначала погаси долг")

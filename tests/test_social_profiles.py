@@ -350,13 +350,11 @@ async def test_profile_gift_is_paid_once_and_can_be_hidden(env):
     assert json.loads((await profile_gifts(Request(env, uid=8, target="9"))).body)["count"] == 1
 
 
-async def test_profile_gift_rejects_bad_price_self_private_and_insufficient_balance(env):
+async def test_profile_gift_rejects_bad_price_private_and_insufficient_balance(env):
     from community_bot.social_profiles import profile_gifts, send_profile_gift
 
     await env.db.execute("UPDATE users SET city='Санкт-Петербург' WHERE user_id IN (8,9)")
     body = {"sku": "diamond", "request_id": "12345678-1234-1234-1234-123456789abc"}
-    with pytest.raises(ValueError):
-        await send_profile_gift(Request(env, uid=8, target="8", body=body))
     with pytest.raises(ValueError):
         await send_profile_gift(Request(env, uid=8, target="9", body={**body, "price": 0}))
     await env.db.execute("UPDATE users SET cookies=99 WHERE user_id=8")
@@ -373,3 +371,19 @@ async def test_profile_gift_rejects_bad_price_self_private_and_insufficient_bala
         await profile_gifts(Request(env, uid=8, target="9"))
     assert (await env.db.get_user(8))["cookies"] == 100
     assert json.loads((await profile_gifts(Request(env, uid=9, target="9"))).body)["count"] == 0
+
+
+async def test_profile_self_purchase_is_atomic_and_works_with_private_profile(env):
+    from community_bot.social_profiles import profile_gifts, send_profile_gift
+
+    await env.db.execute("UPDATE users SET city='Санкт-Петербург', profile_private=1 WHERE user_id=8")
+    body = {"sku": "bear", "request_id": "12345678-1234-1234-1234-123456789abc"}
+    request = Request(env, uid=8, target="8", body=body)
+    results = await asyncio.gather(send_profile_gift(request), send_profile_gift(request))
+    assert all(json.loads(result.body)["balance"] == 50 for result in results)
+    assert (await env.db.get_user(8))["cookies"] == 50
+    result = json.loads((await profile_gifts(Request(env, uid=8, target="8"))).body)
+    assert result["count"] == 1 and result["items"][0]["sku"] == "bear"
+    with pytest.raises(ValueError):
+        await send_profile_gift(Request(env, uid=8, target="8", body={"sku": "diamond", "request_id": "22345678-1234-1234-1234-123456789abc"}))
+    assert (await env.db.get_user(8))["cookies"] == 50
