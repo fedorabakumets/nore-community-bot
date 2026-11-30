@@ -174,7 +174,9 @@ class PetVideoQueue:
     async def enqueue(self, message, raw_url):
         url = canonical_url(raw_url)
         if not url:
-            await message_error(message, "Пришли ссылку на TikTok, Instagram Reels, YouTube Shorts или трек Яндекс Музыки.")
+            await message_error(
+                message, "Пришли ссылку на TikTok, Instagram Reels, YouTube Shorts или трек Яндекс Музыки.",
+            )
             return
         user_id = message.from_user.id
         kind = "музыки" if url.startswith("https://music.yandex.ru/") else "видео"
