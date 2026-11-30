@@ -45,8 +45,8 @@ CREATE TABLE IF NOT EXISTS mini_presence_settings (
 
 CREATE TABLE IF NOT EXISTS profile_gifts (
  id INTEGER PRIMARY KEY AUTOINCREMENT,
- sender_id INTEGER NOT NULL REFERENCES users(user_id),
- recipient_id INTEGER NOT NULL REFERENCES users(user_id),
+ sender_id INTEGER REFERENCES users(user_id) ON DELETE SET NULL,
+ recipient_id INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
  sku TEXT NOT NULL, price INTEGER NOT NULL CHECK(price > 0),
  request_id TEXT NOT NULL, created_at TEXT NOT NULL,
  hidden INTEGER NOT NULL DEFAULT 0 CHECK(hidden IN (0,1)),
@@ -594,7 +594,7 @@ async def profile_gifts(request):
                           WHERE (b.blocker_id=? AND b.blocked_id=g.sender_id)
                              OR (b.blocked_id=? AND b.blocker_id=g.sender_id)
                       ) THEN 'Участник' ELSE COALESCE(NULLIF(u.profile_name,''),NULLIF(u.telegram_name,''),'Участник') END AS sender
-               FROM profile_gifts g JOIN users u ON u.user_id=g.sender_id
+               FROM profile_gifts g LEFT JOIN users u ON u.user_id=g.sender_id
                WHERE g.recipient_id=? AND (? OR g.hidden=0)
                ORDER BY g.id DESC LIMIT 100""",
             (uid, uid, target_id, int(own)),
