@@ -229,7 +229,7 @@ async def send_group_profile(
         except (TelegramBadRequest, TelegramNotFound):
             with bot_publication():
                 sent = await bot.send_message(
-                    message.chat.id, f"<b>{escape(name)}</b>\\n🔒 Этот профиль скрыт.",
+                    message.chat.id, f"<b>{escape(name)}</b>\n🔒 Этот профиль скрыт.",
                     message_thread_id=thread, parse_mode="HTML",
                     reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
                 )
