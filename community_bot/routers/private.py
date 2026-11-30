@@ -281,6 +281,21 @@ async def start(message: Message, state: FSMContext, db: Database, settings: Set
             return
     await register_telegram_user(db, message.from_user)
     await state.clear()
+    if message.chat.type == "private" and payload in {"widget_wallet", "widget_reputation"}:
+        from community_bot.account_widgets import send_account_widget
+        from community_bot.access import registered_app_allowed
+
+        kind = payload.removeprefix("widget_")
+        if await registered_app_allowed(db, settings, message.from_user.id):
+            if await send_account_widget(message, db, settings, kind):
+                return
+            if kind == "wallet":
+                from community_bot.routers.wallet import send_wallet
+
+                await send_wallet(message, db, settings)
+            else:
+                await answer_block(message, "reputation", REPUTATION_HELP_TEXT, parse_mode="HTML")
+            return
     if message.chat.type == "private" and payload == "idea":
         await open_ticket(message, state, db, settings, message.bot)
         return
@@ -315,7 +330,11 @@ async def private_store(message: Message) -> None:
 
 
 @router.message(command_or_alias("reputation"))
-async def private_reputation(message: Message) -> None:
+async def private_reputation(message: Message, db: Database, settings: Settings) -> None:
+    from community_bot.account_widgets import send_account_widget
+
+    if await send_account_widget(message, db, settings, "reputation"):
+        return
     await answer_block(message, "reputation", REPUTATION_HELP_TEXT, parse_mode="HTML")
 
 

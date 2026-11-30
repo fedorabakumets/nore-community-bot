@@ -256,18 +256,22 @@ async def handle_inline(
     section = next((item for item in SECTIONS if item[0] == exact), None)
     button = launch_button(section[1] if section else "home")
     results = []
+    widgets = {"виджет кошелек": "wallet", "виджет репутация": "reputation",
+               "кошелек": "wallet", "баланс": "wallet", "репутация": "reputation"}
+    if text in widgets:
+        kind = widgets[text]
+        label = "Кошелёк" if kind == "wallet" else "Репутация"
+        await query.answer(
+            results=[], button=InlineQueryResultsButton(text=f"Открыть виджет: {label}",
+                                                        start_parameter=f"widget_{kind}"),
+            cache_time=0, is_personal=True,
+        )
+        return
     try:
-        if not text:
-            results = [section_result(username, item) for item in SECTIONS] + search_menu(username)
-        elif section:
-            results = [section_result(username, section)]
-            if section[1] == "lk":
-                from community_bot.access import registered_app_allowed
-
-                if await registered_app_allowed(db, settings, query.from_user.id):
-                    url = f"https://t.me/{username}?startapp=nora_profile_{query.from_user.id}"
-                    results.append(article("share-profile", "Поделиться профилем", "Карточка моего профиля",
-                                           "Мой профиль в Норе", url))
+        if not text or section:
+            # Navigation is handled exclusively by the native top button.
+            # Selecting an ordinary inline row would send an unwanted message.
+            results = []
         else:
             raw_head, _, raw_term = query.query.strip().partition(" ")
             head = ALIASES.get(normalized(raw_head), normalized(raw_head))
@@ -310,7 +314,4 @@ async def handle_inline(
                     results = media_results(kind, await search_cached(kind, term))
     except Exception as error:
         logger.warning("Inline search failed: %s", type(error).__name__)
-    if not results:
-        results = [article("empty", "Открыть Нору", "Нет результатов или уточни запрос",
-                           "Нора · Mini App", section_link(username, "home"))]
     await query.answer(results=results, button=button, cache_time=0, is_personal=True, next_offset="")

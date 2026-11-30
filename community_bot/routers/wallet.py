@@ -101,6 +101,10 @@ async def send_wallet(
 
 @router.message(command_or_alias("balance"))
 async def balance_command(message: Message, db: Database, settings: Settings) -> None:
+    from community_bot.account_widgets import send_account_widget
+
+    if await send_account_widget(message, db, settings, "wallet"):
+        return
     await send_wallet(message, db, settings)
 
 
