@@ -42,6 +42,17 @@ CREATE INDEX IF NOT EXISTS mini_presence_seen ON mini_presence(user_id,seen_at);
 CREATE TABLE IF NOT EXISTS mini_presence_settings (
  user_id INTEGER PRIMARY KEY REFERENCES users(user_id), hidden INTEGER NOT NULL CHECK(hidden IN (0,1))
 );
+
+CREATE TABLE IF NOT EXISTS profile_gifts (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ sender_id INTEGER NOT NULL REFERENCES users(user_id),
+ recipient_id INTEGER NOT NULL REFERENCES users(user_id),
+ sku TEXT NOT NULL, price INTEGER NOT NULL CHECK(price > 0),
+ request_id TEXT NOT NULL, created_at TEXT NOT NULL,
+ hidden INTEGER NOT NULL DEFAULT 0 CHECK(hidden IN (0,1)),
+ UNIQUE(sender_id,request_id)
+);
+CREATE INDEX IF NOT EXISTS profile_gifts_recipient ON profile_gifts(recipient_id,id DESC);
 """
 TTL = 60
 
@@ -558,3 +569,106 @@ async def share_track(request):
         if lease:
             lease.close()
     return web.json_response({"sent": True, "message": "Трек отправлен в чат", "retry_after": COOLDOWN})
+
+
+# Collectible profile gifts, separate from consumable store products.
+PROFILE_GIFTS = {
+    "present": {"title": "Подарок", "emoji": "🎁", "price": 20},
+    "bear": {"title": "Медвежонок", "emoji": "🧸", "price": 50},
+    "diamond": {"title": "Бриллиант", "emoji": "💎", "price": 100},
+}
+
+
+async def profile_gifts(request):
+    db, uid = request.app["db"], request["actor"]["id"]
+    target = await target_for(request)
+    target_id = target["user_id"]
+    own = uid == target_id
+    if not own and target["profile_private"]:
+        raise web.HTTPNotFound()
+    async with db.connect() as conn:
+        rows = await (await conn.execute(
+            """SELECT g.id,g.sku,g.created_at,g.hidden,
+                      CASE WHEN EXISTS (
+                          SELECT 1 FROM mini_friend_blocks b
+                          WHERE (b.blocker_id=? AND b.blocked_id=g.sender_id)
+                             OR (b.blocked_id=? AND b.blocker_id=g.sender_id)
+                      ) THEN 'Участник' ELSE COALESCE(NULLIF(u.profile_name,''),NULLIF(u.telegram_name,''),'Участник') END AS sender
+               FROM profile_gifts g JOIN users u ON u.user_id=g.sender_id
+               WHERE g.recipient_id=? AND (? OR g.hidden=0)
+               ORDER BY g.id DESC LIMIT 100""",
+            (uid, uid, target_id, int(own)),
+        )).fetchall()
+        count = await (await conn.execute(
+            "SELECT COUNT(*) FROM profile_gifts WHERE recipient_id=? AND (? OR hidden=0)",
+            (target_id, int(own)),
+        )).fetchone()
+    return web.json_response({"items": [dict(row) for row in rows], "count": count[0],
+                              "catalog": PROFILE_GIFTS, "own": own})
+
+
+async def send_profile_gift(request):
+    from datetime import UTC, datetime
+    from community_bot.profile_fields import app_profile_ready
+
+    db, uid = request.app["db"], request["actor"]["id"]
+    target = await target_for(request)
+    target_id = target["user_id"]
+    if uid == target_id:
+        raise ValueError("Нельзя подарить подарок себе")
+    body = await request.json()
+    if not isinstance(body, dict) or set(body) != {"sku", "request_id"}:
+        raise ValueError("Некорректный подарок")
+    sku, key = body["sku"], body["request_id"]
+    if not isinstance(sku, str) or sku not in PROFILE_GIFTS or not isinstance(key, str) or not re.fullmatch(r"[a-f0-9-]{36}", key):
+        raise ValueError("Некорректный подарок")
+    price = PROFILE_GIFTS[sku]["price"]
+    now = datetime.now(UTC).isoformat()
+    async with db.connect() as conn:
+        await conn.execute("BEGIN IMMEDIATE")
+        old = await (await conn.execute(
+            "SELECT recipient_id,sku FROM profile_gifts WHERE sender_id=? AND request_id=?", (uid,key)
+        )).fetchone()
+        sender = await (await conn.execute("SELECT cookies,cookie_debt FROM users WHERE user_id=?", (uid,))).fetchone()
+        if not sender:
+            raise ValueError("Профиль недоступен")
+        if old:
+            if old["recipient_id"] != target_id or old["sku"] != sku:
+                raise ValueError("Запрос уже использован")
+            return web.json_response({"ok": True, "balance": sender["cookies"]})
+        recipient = await (await conn.execute("SELECT * FROM users WHERE user_id=?", (target_id,))).fetchone()
+        block = await (await conn.execute(
+            "SELECT 1 FROM mini_friend_blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?)",
+            (uid,target_id,target_id,uid)
+        )).fetchone()
+        if not recipient or recipient["profile_private"] or block or not app_profile_ready(dict(recipient)):
+            raise ValueError("Профиль недоступен")
+        if sender["cookie_debt"]:
+            raise ValueError("Сначала погаси долг")
+        if sender["cookies"] < price:
+            raise ValueError("Недостаточно печенек")
+        await db._add_cookies(conn, uid, -price, "profile_gift", f"{sku}:to:{target_id}", now)
+        await conn.execute(
+            "INSERT INTO profile_gifts(sender_id,recipient_id,sku,price,request_id,created_at) VALUES(?,?,?,?,?,?)",
+            (uid,target_id,sku,price,key,now)
+        )
+        await conn.commit()
+        return web.json_response({"ok": True, "balance": sender["cookies"] - price})
+
+
+async def hide_profile_gift(request):
+    db, uid = request.app["db"], request["actor"]["id"]
+    body = await request.json()
+    if not isinstance(body, dict) or set(body) != {"hidden"} or type(body["hidden"]) is not bool:
+        raise ValueError("Некорректный запрос")
+    raw = request.match_info.get("gift_id", "")
+    if not raw.isdigit() or len(raw)>18:
+        raise ValueError("Подарок не найден")
+    async with db.connect() as conn:
+        await conn.execute("BEGIN IMMEDIATE")
+        cursor = await conn.execute("UPDATE profile_gifts SET hidden=? WHERE id=? AND recipient_id=?",
+                                    (int(body["hidden"]),int(raw),uid))
+        if cursor.rowcount != 1:
+            raise ValueError("Подарок не найден")
+        await conn.commit()
+    return web.json_response({"ok": True})
