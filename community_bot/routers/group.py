@@ -28,6 +28,7 @@ from aiogram.filters import Command
 from aiogram.filters.command import CommandObject
 from aiogram.fsm.context import FSMContext
 from aiogram.types import (
+    EphemeralMessageParameters,
     CallbackQuery,
     ChatJoinRequest,
     ChatMemberRestricted,
@@ -128,6 +129,7 @@ from community_bot.permissions import (
 )
 from community_bot.profile_fields import normalize_tg_channel_url
 from community_bot.reaction_authors import ReactionAuthors
+from community_bot.recipient_errors import message_error, send_error
 from community_bot.reply_rich import bot_publication
 from community_bot.reputation_chat_access import sync_reputation_chat_access
 from community_bot.shop_catalog import (
@@ -451,7 +453,7 @@ async def _require_role(message: Message, db: Database, settings: Settings, mini
     from community_bot.helpers import rank_of_role
 
     if await rank_of_user(db, settings, message.from_user.id) < await rank_of_role(db, minimum):
-        await _respond(message, "Недостаточно прав для этой команды.")
+        await message_error(message, "Недостаточно прав для этой команды.")
         return None
     return role
 
@@ -461,7 +463,7 @@ async def _require_perm(message: Message, db: Database, settings: Settings, perm
         return None
     await register_telegram_user(db, message.from_user)
     if not await has_permission(db, settings, message.from_user.id, permission):
-        await _respond(message, "Недостаточно прав для этой команды.")
+        await message_error(message, "Недостаточно прав для этой команды.")
         return None
     return await effective_role(db, settings, message.from_user.id)
 
@@ -542,11 +544,12 @@ async def _send_like_limit_notice(
             blocks.extend(InputRichBlockButtons(align="center", buttons=buttons[i:i+2])
                           for i in range(0, len(buttons), 2))
         reply = ReplyParameters(message_id=message_id, allow_sending_without_reply=True)
-        with bot_publication(), without_group_close(), reply_ttl(30):
+        ephemeral = EphemeralMessageParameters(receiver_user_id=actor.id)
+        with bot_publication(), without_group_close(), reply_ttl(None):
             try:
                 await bot.send_rich_message(
                     chat_id, rich_message=InputRichMessage(blocks=blocks, skip_entity_detection=True),
-                    reply_parameters=reply, message_thread_id=thread_id,
+                    reply_parameters=reply, message_thread_id=thread_id, ephemeral_message_parameters=ephemeral,
                 )
             except (TelegramBadRequest, TelegramNotFound):
                 markup = InlineKeyboardMarkup(inline_keyboard=[
@@ -555,6 +558,7 @@ async def _send_like_limit_notice(
                 ]) if buttons else None
                 await bot.send_message(
                     chat_id, text, reply_markup=markup, reply_parameters=reply, message_thread_id=thread_id,
+                    ephemeral_message_parameters=ephemeral,
                 )
     except BaseException:
         if _like_limit_notices.get(pair) == claimed:
@@ -585,13 +589,13 @@ async def _take_target(
         return None, []
     target, args, _ = await resolve_command_target(message, db)
     if not target:
-        await _respond(message, hint)
+        await message_error(message, hint)
         return None, args
     if int(target["user_id"]) == message.from_user.id:
-        await _respond(message, "На себя эту команду закрыть нельзя.")
+        await message_error(message, "На себя эту команду закрыть нельзя.")
         return None, args
     if not await can_manage_user(db, settings, message.from_user.id, int(target["user_id"])):
-        await _respond(message, "Ранг этого человека не ниже вашего — действие закрыто.")
+        await message_error(message, "Ранг этого человека не ниже вашего — действие закрыто.")
         return None, args
     return target, args
 
@@ -647,16 +651,16 @@ async def cinema_from_chat(message: Message, bot: Bot, settings: Settings, nora_
     if message.chat.id != settings.community_chat_id or not message.from_user or message.sender_chat:
         return
     if not nora_cinema:
-        await _respond(message, "Кинотеатр пока недоступен.")
+        await message_error(message, "Кинотеатр пока недоступен.")
         return
     media = message.reply_to_message
     if not media:
-        await _respond(message, "Ответь «Нора, в кино» на видео MP4 до 20 МБ.")
+        await message_error(message, "Ответь «Нора, в кино» на видео MP4 до 20 МБ.")
         return
     try:
         await nora_cinema.import_clip(bot, media)
     except ValueError as error:
-        await _respond(message, str(error))
+        await message_error(message, str(error))
         return
     await _respond(message, "Ролик в кинотеатре. Открой список «Видео из Telegram» в зале.")
 
@@ -699,7 +703,7 @@ async def open_admin_from_group(message: Message, db: Database, settings: Settin
     if not message.from_user:
         return
     if not await has_permission(db, settings, message.from_user.id, PERM_ADMIN_PANEL):
-        await _respond(message, "Недостаточно прав для админ-панели.")
+        await message_error(message, "Недостаточно прав для админ-панели.")
         return
     pending = len(await db.pending_applications(limit=100))
     orders = await db.fetchone("SELECT COUNT(*) AS count FROM cookie_orders WHERE status = 'pending'")
@@ -737,7 +741,7 @@ async def staff_user_card(message: Message, db: Database, settings: Settings) ->
         return
     target, args, _ = await resolve_command_target(message, db)
     if not target or args:
-        await _respond(message, "Ответьте «Нора карточка» или напишите «Нора карточка @имя».")
+        await message_error(message, "Ответьте «Нора карточка» или напишите «Нора карточка @имя».")
         return
     pet = await db.get_pet(int(target["user_id"]), settle=False)
     note = str(target.get("moderator_note") or "").strip() or "нет"
@@ -778,13 +782,13 @@ async def mute_member(message: Message, db: Database, settings: Settings, bot: B
         return
     duration, reason, error = parse_punitive_args(args, need_duration=True)
     if error or duration is None:
-        await _respond(message, error or "Нужны время и причина. Пример: /mute 30m флуд")
+        await message_error(message, error or "Нужны время и причина. Пример: /mute 30m флуд")
         return
     label = duration_label(duration)
     try:
         await restrict_mute(bot, message.chat.id, int(target["user_id"]), duration)
     except (TelegramBadRequest, TelegramForbiddenError) as exc:
-        await _respond(message, f"Telegram отказал в муте: {exc}")
+        await message_error(message, f"Telegram отказал в муте: {exc}")
         return
     await db.log_admin_action(
         message.from_user.id,
@@ -1020,13 +1024,13 @@ async def unmute_all_members(
     if not await _require_perm(message, db, settings, PERM_MUTE):
         return
     if command.args:
-        await _respond(message, "Напиши «Нора размут всех» без дополнительных слов.")
+        await message_error(message, "Напиши «Нора размут всех» без дополнительных слов.")
         return
     if not chat_id:
-        await _respond(message, "ID чата сообщества не настроен.")
+        await message_error(message, "ID чата сообщества не настроен.")
         return
     if _bulk_unmute_lock.locked():
-        await _respond(message, "Нора уже проверяет муты в чате.")
+        await message_error(message, "Нора уже проверяет муты в чате.")
         return
     async with _bulk_unmute_lock:
         try:
@@ -1047,12 +1051,12 @@ async def unmute_member(message: Message, db: Database, settings: Settings, bot:
     if not target:
         return
     if int(target["reputation"]) < settings.restricted_reputation_threshold:
-        await _respond(message, "🔞 Репутация ниже бронзы: сначала нужно её восстановить.")
+        await message_error(message, "🔞 Репутация ниже бронзы: сначала нужно её восстановить.")
         return
     try:
         await bot.restrict_chat_member(message.chat.id, int(target["user_id"]), permissions=_full_permissions())
     except (TelegramBadRequest, TelegramForbiddenError) as exc:
-        await _respond(message, f"Telegram отказал: {exc}")
+        await message_error(message, f"Telegram отказал: {exc}")
         return
     await db.log_admin_action(
         message.from_user.id,
@@ -1076,13 +1080,13 @@ async def kick_member(message: Message, db: Database, settings: Settings, bot: B
         return
     _, reason, error = parse_punitive_args(args, need_duration=False)
     if error:
-        await _respond(message, error)
+        await message_error(message, error)
         return
     target_id = int(target["user_id"])
     try:
         await kick_chat_member(bot, message.chat.id, target_id)
     except (TelegramBadRequest, TelegramForbiddenError) as exc:
-        await _respond(message, f"Telegram отказал в кике: {exc}")
+        await message_error(message, f"Telegram отказал в кике: {exc}")
         return
     await db.log_admin_action(
         message.from_user.id,
@@ -1133,14 +1137,14 @@ async def ban_member(message: Message, db: Database, settings: Settings, bot: Bo
         return
     duration, reason, error = parse_punitive_args(args, need_duration=True, allow_permanent=True)
     if error or duration is None:
-        await _respond(message, error or "Нужны время и причина. Пример: /ban 7d скам или /ban навсегда скам")
+        await message_error(message, error or "Нужны время и причина. Пример: /ban 7d скам или /ban навсегда скам")
         return
     label = duration_label(duration)
     target_id = int(target["user_id"])
     try:
         resets_account = await apply_chat_ban(bot, db, settings, message.chat.id, target_id, duration)
     except (TelegramBadRequest, TelegramForbiddenError) as exc:
-        await _respond(message, f"Telegram отказал в бане: {exc}")
+        await message_error(message, f"Telegram отказал в бане: {exc}")
         return
     await db.log_admin_action(
         message.from_user.id,
@@ -1173,19 +1177,19 @@ async def unban_member(message: Message, db: Database, settings: Settings, bot: 
     elif stored:
         target_id = int(stored["user_id"])
     if target_id is None:
-        await _respond(message, "Ответьте «Нора разбан причина» или укажите @имя либо Telegram ID перед причиной.")
+        await message_error(message, "Ответьте «Нора разбан причина» или укажите @имя либо Telegram ID перед причиной.")
         return
     reason = " ".join(args)
     if len(reason) < 2:
-        await _respond(message, "Нужна причина разбана — минимум два символа.")
+        await message_error(message, "Нужна причина разбана — минимум два символа.")
         return
     if stored and not await can_manage_user(db, settings, message.from_user.id, target_id):
-        await _respond(message, "Ранг этого человека не ниже вашего — действие закрыто.")
+        await message_error(message, "Ранг этого человека не ниже вашего — действие закрыто.")
         return
     try:
         await lift_chat_ban(bot, db, settings, message.chat.id, target_id)
     except (TelegramBadRequest, TelegramForbiddenError) as exc:
-        await _respond(message, f"Telegram отказал: {exc}")
+        await message_error(message, f"Telegram отказал: {exc}")
         return
     await db.log_admin_action(
         message.from_user.id,
@@ -1204,12 +1208,12 @@ async def _can_use_rule_commands(message: Message, db: Database, settings: Setti
         return False
     if not settings.community_chat_id or (message.chat.type != "private"
                                           and message.chat.id != settings.community_chat_id):
-        await _respond(message, "Команда работает в основном чате Норы и в личке бота.")
+        await message_error(message, "Команда работает в основном чате Норы и в личке бота.")
         return False
     if (await has_permission(db, settings, actor.id, PERM_WARN)
             or await has_permission(db, settings, actor.id, PERM_BAN)):
         return True
-    await _respond(message, "Недостаточно прав для этой команды.")
+    await message_error(message, "Недостаточно прав для этой команды.")
     return False
 
 
@@ -1221,16 +1225,16 @@ async def punish_by_rule(message: Message, db: Database, settings: Settings, bot
     reply = message.reply_to_message if message.chat.id == chat_id else None
     target, args, explicit = await resolve_command_target(message, db)
     if not target or (not explicit and not reply):
-        await _respond(message, "Ответьте «Нора нарушение 2.1.1» или напишите «/punish @имя 2.1.1».")
+        await message_error(message, "Ответьте «Нора нарушение 2.1.1» или напишите «/punish @имя 2.1.1».")
         return
     target_id = int(target["user_id"])
     if reply and (reply.sender_chat or not reply.from_user or reply.from_user.id != target_id):
-        await _respond(message, "Укажите участника, которому принадлежит сообщение, или отправьте команду отдельно.")
+        await message_error(message, "Укажите участника, которому принадлежит сообщение, или отправьте команду отдельно.")
         return
     try:
         codes, private = rule_sanctions.parse_codes(args)
     except ValueError as exc:
-        await _respond(message, str(exc), parse_mode=None)
+        await message_error(message, str(exc), parse_mode=None)
         return
 
     async with _rule_sanction_lock:
@@ -1356,12 +1360,12 @@ async def void_rule_case(message: Message, db: Database, settings: Settings) -> 
         return
     args = remainder_args(message.text or message.caption or "")
     if not args or not args[0].isascii() or not args[0].isdecimal() or len(args[0]) > 18:
-        await _respond(message, "Укажите номер дела. Пример: /rulevoid 123 ошибка в решении.")
+        await message_error(message, "Укажите номер дела. Пример: /rulevoid 123 ошибка в решении.")
         return
     audit_id = int(args[0])
     reason = " ".join(args[1:]).strip()
     if not reason:
-        await _respond(message, "Добавьте причину отмены после номера дела.")
+        await message_error(message, "Добавьте причину отмены после номера дела.")
         return
     async with _rule_sanction_lock:
         result = await _void_rule_case(db, settings, actor, audit_id, reason)
@@ -1410,10 +1414,10 @@ async def warn_member(message: Message, db: Database, settings: Settings, bot: B
         return
     duration, reason, error = parse_warn_args(args)
     if error:
-        await _respond(message, error)
+        await message_error(message, error)
         return
     if duration and not await has_permission(db, settings, message.from_user.id, PERM_MUTE):
-        await _respond(message, "Для предупреждения с мутом нужно право «Мут».")
+        await message_error(message, "Для предупреждения с мутом нужно право «Мут».")
         return
     warnings = await db.add_warning(int(target["user_id"]))
     mute_note = ""
@@ -1475,15 +1479,15 @@ async def purge_chat(message: Message, db: Database, settings: Settings, bot: Bo
         return
     args = remainder_args(message.text or "")
     if not args or not args[0].isdigit():
-        await _respond(message, "Нужны число 2–100 и причина. Пример: /purge 50 флуд")
+        await message_error(message, "Нужны число 2–100 и причина. Пример: /purge 50 флуд")
         return
     count = int(args[0])
     if not 2 <= count <= 100:
-        await _respond(message, "Число сообщений — от 2 до 100.")
+        await message_error(message, "Число сообщений — от 2 до 100.")
         return
     reason = " ".join(args[1:]).strip()
     if len(reason) < 2:
-        await _respond(message, "После числа напишите причину — минимум два символа.")
+        await message_error(message, "После числа напишите причину — минимум два символа.")
         return
     start = max(1, message.message_id - count + 1)
     ids = list(range(start, message.message_id + 1))
@@ -1506,15 +1510,15 @@ async def sweep_bot_messages(message: Message, db: Database, settings: Settings,
         return
     args = remainder_args(message.text or "")
     if not args or not args[0].isdigit():
-        await _respond(message, "Нужны число 1–100 и причина. Пример: /botsweep 30 уборка")
+        await message_error(message, "Нужны число 1–100 и причина. Пример: /botsweep 30 уборка")
         return
     count = int(args[0])
     if not 1 <= count <= 100:
-        await _respond(message, "Число сообщений бота — от 1 до 100.")
+        await message_error(message, "Число сообщений бота — от 1 до 100.")
         return
     reason = " ".join(args[1:]).strip()
     if len(reason) < 2:
-        await _respond(message, "После числа напишите причину — минимум два символа.")
+        await message_error(message, "После числа напишите причину — минимум два символа.")
         return
     ids = await db.recent_bot_message_ids(message.chat.id, count)
     removed = await _delete_message_ids(bot, message.chat.id, ids)
@@ -1537,23 +1541,23 @@ async def change_role(message: Message, db: Database, settings: Settings) -> Non
         return
     target, args, _ = await resolve_command_target(message, db, after_first=True)
     if not target or len(args) != 1:
-        await _respond(message, "Ответьте «Нора роль код_роли» или напишите «Нора роль @имя код_роли».")
+        await message_error(message, "Ответьте «Нора роль код_роли» или напишите «Нора роль @имя код_роли».")
         return
     new_role = args[0].casefold()
     role = await db.get_staff_role(new_role)
     if not role or new_role == "owner":
         names = ", ".join(item["slug"] for item in await db.list_staff_roles() if item["slug"] != "owner")
-        await _respond(message, f"Неизвестная роль. Доступны: {names}")
+        await message_error(message, f"Неизвестная роль. Доступны: {names}")
         return
     if settings.is_owner(int(target["user_id"])) or int(target["user_id"]) == message.from_user.id:
-        await _respond(message, "Эту роль нельзя изменить командой.")
+        await message_error(message, "Эту роль нельзя изменить командой.")
         return
     if not await can_manage_user(db, settings, message.from_user.id, int(target["user_id"])):
-        await _respond(message, "Нельзя менять роль равного или выше.")
+        await message_error(message, "Нельзя менять роль равного или выше.")
         return
     actor_rank = await rank_of_user(db, settings, message.from_user.id)
     if not settings.is_owner(message.from_user.id) and int(role["rank"]) >= actor_rank:
-        await _respond(message, "Нельзя выдать роль не ниже своей.")
+        await message_error(message, "Нельзя выдать роль не ниже своей.")
         return
     await db.set_role(int(target["user_id"]), new_role)
     await db.log_admin_action(
@@ -2135,15 +2139,15 @@ async def admin_give_cookies(message: Message, db: Database, settings: Settings,
         return
     target, args, _ = await resolve_command_target(message, db)
     if not target or not args or not args[0].isdigit():
-        await _respond(message, "Ответьте человеку или напишите «Нора выдать печеньки @имя 100 причина».")
+        await message_error(message, "Ответьте человеку или напишите «Нора выдать печеньки @имя 100 причина».")
         return
     if not await _can_manage_target(message.from_user.id, target, db, settings):
-        await _respond(message, "Нельзя изменять баланс пользователя с равной или более высокой ролью.")
+        await message_error(message, "Нельзя изменять баланс пользователя с равной или более высокой ролью.")
         return
     amount = int(args[0])
     reason = " ".join(args[1:])
     if amount <= 0 or amount > 1_000_000:
-        await _respond(message, "Количество должно быть от 1 до 1 000 000 🍪.")
+        await message_error(message, "Количество должно быть от 1 до 1 000 000 🍪.")
         return
     await db.add_cookies(int(target["user_id"]), amount, "admin", f"by:{message.from_user.id}")
     audit_id = await db.log_admin_action(
@@ -2171,19 +2175,19 @@ async def admin_set_cookies(message: Message, db: Database, settings: Settings, 
         return
     target, args, _ = await resolve_command_target(message, db)
     if not target or not args or not args[0].isdigit():
-        await _respond(message, "Ответьте человеку или напишите «Нора сетпеченьки @имя 100 причина».")
+        await message_error(message, "Ответьте человеку или напишите «Нора сетпеченьки @имя 100 причина».")
         return
     if not await _can_manage_target(message.from_user.id, target, db, settings):
-        await _respond(message, "Нельзя изменять баланс пользователя с равной или более высокой ролью.")
+        await message_error(message, "Нельзя изменять баланс пользователя с равной или более высокой ролью.")
         return
     amount = int(args[0])
     reason = " ".join(args[1:])
     if amount > 1_000_000:
-        await _respond(message, "Баланс не может превышать 1 000 000 🍪.")
+        await message_error(message, "Баланс не может превышать 1 000 000 🍪.")
         return
     ok, difference = await db.set_cookies(int(target["user_id"]), amount, message.from_user.id)
     if not ok:
-        await _respond(message, "Не удалось изменить баланс.")
+        await message_error(message, "Не удалось изменить баланс.")
         return
     sign = "+" if difference >= 0 else ""
     audit_id = await db.log_admin_action(
@@ -2213,7 +2217,7 @@ async def admin_set_cookies(message: Message, db: Database, settings: Settings, 
 @router.message(command_or_alias("freebie"), F.chat.type.in_({"group", "supergroup"}))
 async def freebie_offer(message: Message, settings: Settings) -> None:
     if not settings.freebie_channel_id or not settings.freebie_channel_url:
-        await _respond(message, "Бонус за подписку ещё не настроен владельцем.")
+        await message_error(message, "Бонус за подписку ещё не настроен владельцем.")
         return
     await _respond(
         message,
@@ -2262,7 +2266,7 @@ async def transfer_command(message: Message, db: Database, settings: Settings) -
         return
     target, args, _ = await resolve_command_target(message, db, after_first=True)
     if not target or not args or not args[0].isdigit():
-        await _respond(message, "Ответьте «Нора перевести 100» или напишите «Нора перевести @имя 100».")
+        await message_error(message, "Ответьте «Нора перевести 100» или напишите «Нора перевести @имя 100».")
         return
     await _prepare_transfer(message, db, settings, target, int(args[0]))
 
@@ -2277,10 +2281,10 @@ async def _prepare_transfer(
     assert message.from_user
     sender = await register_telegram_user(db, message.from_user)
     if int(target["user_id"]) == message.from_user.id:
-        await _respond(message, "Нельзя перевести печеньки самому себе.")
+        await message_error(message, "Нельзя перевести печеньки самому себе.")
         return
     if amount <= 0 or amount > int(sender["cookies"]):
-        await _respond(message, f"Недостаточно печенек. Ваш баланс: {sender['cookies']} 🍪.")
+        await message_error(message, f"Недостаточно печенек. Ваш баланс: {sender['cookies']} 🍪.")
         return
     percent = transfer_commission_percent(
         int(sender["reputation"]),
@@ -2350,7 +2354,7 @@ async def group_reply_actions(message: Message, db: Database, settings: Settings
         interaction = (message.text or "", None)
     if amount is None and interaction is None:
         if is_like_phrase(message.text or ""):
-            await message.answer("Напиши «Лайк» ответом на сообщение участника или отправь «Нора, лайк @имя».")
+            await message_error(message, "Напиши «Лайк» ответом на сообщение участника или отправь «Нора, лайк @имя».")
             return
         raise SkipHandler
     if not message.from_user or message.from_user.is_bot or message.sender_chat:
@@ -2367,7 +2371,7 @@ async def group_reply_actions(message: Message, db: Database, settings: Settings
     )
     if not target:
         if mention is not None:
-            await message.reply("Не нашла участника по @имени. Попробуйте ответить на его сообщение.")
+            await message_error(message, "Не нашла участника по @имени. Попробуйте ответить на его сообщение.")
         return
     if like:
         if settings.community_chat_id and message.chat.id != settings.community_chat_id:
@@ -2379,7 +2383,7 @@ async def group_reply_actions(message: Message, db: Database, settings: Settings
                 message.message_thread_id if message.is_topic_message else None,
             )
         elif error:
-            await message.reply(error)
+            await message_error(message, error)
         else:
             await _announce_like(message, message.from_user, target)
         return
@@ -2392,7 +2396,7 @@ async def group_reply_actions(message: Message, db: Database, settings: Settings
 async def _apply_chat_reputation(db, bot, settings, chat_id, user, target, delta, send, *, phrase=None) -> bool:
     if await is_bot(db, target, getattr(bot, "id", None)):
         if phrase:
-            await send("Репутация ботов не меняется.")
+            await send_error(bot, chat_id, user.id, "Репутация ботов не меняется.")
         return False
     actor = await register_telegram_user(db, user)
     timezone = ZoneInfo(settings.timezone)
@@ -2403,8 +2407,7 @@ async def _apply_chat_reputation(db, bot, settings, chat_id, user, target, delta
         db, settings, actor, target, delta, local_date
     )
     if not ok or new_value is None:
-        if phrase:
-            await send(text)
+        await send_error(bot, chat_id, user.id, text)
         return False
     access = None
     if chat_id == getattr(settings, "community_chat_id", None):
@@ -2463,6 +2466,8 @@ async def group_reaction(
             await send(_like_notice(user, target), parse_mode="HTML")
         elif error == social_likes.ALREADY_PROFILE_LIKED:
             await _send_like_limit_notice(bot, user, target, chat_id, event.message_id, thread)
+        else:
+            await send_error(bot, chat_id, user.id, error, message_thread_id=thread)
     votes = added & {"plus", "minus"}
     if len(votes) == 1:
         vote = votes.pop()
