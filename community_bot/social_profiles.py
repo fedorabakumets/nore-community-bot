@@ -54,6 +54,12 @@ CREATE TABLE IF NOT EXISTS profile_gifts (
  UNIQUE(sender_id,request_id)
 );
 CREATE INDEX IF NOT EXISTS profile_gifts_recipient ON profile_gifts(recipient_id,id DESC);
+CREATE TABLE IF NOT EXISTS profile_gift_pins (
+ user_id INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+ source TEXT NOT NULL CHECK(source IN ('nora','telegram')),
+ keys_json TEXT NOT NULL,
+ PRIMARY KEY(user_id,source)
+);
 -- Retire the original catalogue, preserving the independent cookie ledger.
 DELETE FROM profile_gifts WHERE sku IN ('present','bear','diamond');
 """
@@ -583,6 +589,13 @@ PROFILE_GIFTS = {
 }
 
 
+def gift_pin_keys(items, stored):
+    visible = [str(gift["pin_id"]) for gift in items if not gift.get("hidden")]
+    if stored is None:
+        return list(dict.fromkeys(visible))[:3]
+    return [key for key in stored if key in visible][:3]
+
+
 async def profile_gifts(request):
     db, uid = request.app["db"], request["actor"]["id"]
     target = await target_for(request)
@@ -591,6 +604,12 @@ async def profile_gifts(request):
     if not own and target["profile_private"]:
         raise web.HTTPNotFound()
     async with db.connect() as conn:
+        settings = await (await conn.execute(
+            "SELECT source,keys_json FROM profile_gift_pins WHERE user_id=?", (target_id,)
+        )).fetchall()
+        pins = {row["source"]: json.loads(row["keys_json"]) for row in settings}
+        nora_ids = [int(key) for key in pins.get("nora", [])][:3]
+        nora_ids += [0] * (3 - len(nora_ids))
         rows = await (await conn.execute(
             """SELECT g.id,g.sku,g.created_at,g.hidden,
                       CASE WHEN g.sender_id IS NULL AND g.request_id LIKE 'nora-gifts-launch-20261130:%'
@@ -601,8 +620,8 @@ async def profile_gifts(request):
                       ) THEN 'Участник' ELSE COALESCE(NULLIF(u.profile_name,''),NULLIF(u.telegram_name,''),'Участник') END AS sender
                FROM profile_gifts g LEFT JOIN users u ON u.user_id=g.sender_id
                WHERE g.recipient_id=? AND (? OR g.hidden=0) AND g.sku IN ('heels','noodles','toilet')
-               ORDER BY g.id DESC LIMIT 100""",
-            (uid, uid, target_id, int(own)),
+               ORDER BY (g.id IN (?,?,?)) DESC,g.id DESC LIMIT 100""",
+            (uid, uid, target_id, int(own), *nora_ids),
         )).fetchall()
         count = await (await conn.execute(
             "SELECT COUNT(*) FROM profile_gifts WHERE recipient_id=? AND (? OR hidden=0) AND sku IN ('heels','noodles','toilet')",
@@ -611,11 +630,65 @@ async def profile_gifts(request):
     from community_bot.telegram_profile_gifts import public_gifts
 
     telegram, telegram_count, available = await public_gifts(request.app.get("bot"), target_id)
-    items = [dict(row, source="nora") for row in rows] + telegram
+    items = [dict(row, source="nora", pin_id=str(row["id"])) for row in rows] + [dict(gift) for gift in telegram]
     items.sort(key=lambda item: item["created_at"], reverse=True)
-    return web.json_response({"items": items[:100], "count": count[0] + telegram_count,
+    for source in ("nora", "telegram"):
+        source_items = [gift for gift in items if gift["source"] == source]
+        selected = gift_pin_keys(source_items, pins.get(source))
+        for gift in source_items:
+            gift["pinned"] = gift["pin_id"] in selected and not gift["hidden"]
+    return web.json_response({"items": items, "count": count[0] + telegram_count,
                               "catalog": PROFILE_GIFTS, "own": own,
                               "telegram_available": available})
+
+
+async def pin_profile_gift(request):
+    db, uid = request.app["db"], request["actor"]["id"]
+    body = await request.json()
+    if not isinstance(body, dict) or set(body) != {"source", "key", "pinned"}:
+        raise ValueError("Некорректный запрос")
+    source, key, pinned = body["source"], body["key"], body["pinned"]
+    if source not in ("nora", "telegram") or not isinstance(key, str) or type(pinned) is not bool:
+        raise ValueError("Некорректный запрос")
+    telegram = []
+    if source == "telegram":
+        if not re.fullmatch(r"[a-f0-9]{64}", key):
+            raise ValueError("Подарок не найден")
+        from community_bot.telegram_profile_gifts import public_gifts
+        telegram, _, available = await public_gifts(request.app.get("bot"), uid)
+        if not available:
+            raise ValueError("Подарки Telegram временно недоступны")
+    elif not re.fullmatch(r"[0-9]{1,18}", key):
+        raise ValueError("Подарок не найден")
+    async with db.connect() as conn:
+        await conn.execute("BEGIN IMMEDIATE")
+        stored = await (await conn.execute(
+            "SELECT keys_json FROM profile_gift_pins WHERE user_id=? AND source=?", (uid, source)
+        )).fetchone()
+        if source == "nora":
+            rows = await (await conn.execute(
+                """SELECT id,hidden FROM profile_gifts WHERE recipient_id=? AND hidden=0
+                   AND sku IN ('heels','noodles','toilet') ORDER BY id DESC""", (uid,)
+            )).fetchall()
+            items = [dict(row, pin_id=str(row["id"])) for row in rows]
+        else:
+            items = sorted(telegram, key=lambda gift: gift["created_at"], reverse=True)
+        if key not in {gift["pin_id"] for gift in items}:
+            raise ValueError("Подарок не найден")
+        selected = gift_pin_keys(items, json.loads(stored["keys_json"]) if stored else None)
+        if pinned and key not in selected:
+            if len(selected) >= 3:
+                raise ValueError("Можно закрепить только 3 подарка этого типа. Сначала открепи один.")
+            selected.append(key)
+        elif not pinned and key in selected:
+            selected.remove(key)
+        await conn.execute(
+            """INSERT INTO profile_gift_pins(user_id,source,keys_json) VALUES(?,?,?)
+               ON CONFLICT(user_id,source) DO UPDATE SET keys_json=excluded.keys_json""",
+            (uid, source, json.dumps(selected)),
+        )
+        await conn.commit()
+    return web.json_response({"ok": True})
 
 
 async def send_profile_gift(request):
@@ -715,5 +788,13 @@ async def hide_profile_gift(request):
                                     (int(body["hidden"]),int(raw),uid))
         if cursor.rowcount != 1:
             raise ValueError("Подарок не найден")
+        if body["hidden"]:
+            stored = await (await conn.execute(
+                "SELECT keys_json FROM profile_gift_pins WHERE user_id=? AND source='nora'", (uid,)
+            )).fetchone()
+            if stored:
+                keys = [key for key in json.loads(stored["keys_json"]) if key != raw]
+                await conn.execute("UPDATE profile_gift_pins SET keys_json=? WHERE user_id=? AND source='nora'",
+                                   (json.dumps(keys), uid))
         await conn.commit()
     return web.json_response({"ok": True})

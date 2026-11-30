@@ -794,6 +794,7 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
     app.router.add_get('/api/people/{user_id}/gifts', social_profiles.profile_gifts)
     app.router.add_post('/api/people/{user_id}/gifts', social_profiles.send_profile_gift)
     app.router.add_post('/api/people/gifts/{gift_id}/visibility', social_profiles.hide_profile_gift)
+    app.router.add_post('/api/people/gifts/pins', social_profiles.pin_profile_gift)
     app.router.add_get('/api/people/{user_id}/avatar', social_profiles.avatar)
     app.router.add_get('/api/people/{user_id}/track', social_profiles.track_audio)
     app.router.add_get('/api/profile/track', social_profiles.track_audio)

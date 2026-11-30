@@ -77,7 +77,9 @@ def normalize(owned):
         pattern = getattr(gift.symbol.sticker, "thumbnail", None)
         if pattern:
             item["pattern"] = _grant(pattern, "image")
-    return {"source": "telegram", "created_at": date.isoformat(), "hidden": False,
+    identity = getattr(owned, "owned_gift_id", None) or (gift.name if unique else f"{date.isoformat()}:{getattr(sticker, 'file_unique_id', None) or sticker.file_id}")
+    pin_id = hashlib.sha256(str(identity).encode()).hexdigest()
+    return {"source": "telegram", "pin_id": pin_id, "created_at": date.isoformat(), "hidden": False,
             "sender": "", "item": item}
 
 

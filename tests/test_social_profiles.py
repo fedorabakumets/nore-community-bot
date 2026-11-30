@@ -419,3 +419,27 @@ def test_gift_tgs_assets():
         assert item["animation"] == f"/gift-art/{sku}.json"
         data = json.loads(gzip.decompress((ROOT / "gift-art" / f"{sku}.tgs").read_bytes()))
         assert data["tgs"] == 1 and data["layers"] and data["w"] == 512 and data["h"] == 512
+
+
+
+async def test_profile_gift_pins_are_limited_and_owned(env):
+    from community_bot.social_profiles import pin_profile_gift, profile_gifts
+    for i in range(5):
+        await env.db.execute(
+            "INSERT INTO profile_gifts(sender_id,recipient_id,sku,price,request_id,created_at) VALUES(8,9,'noodles',100,?,?)",
+            (f"pin-test-{i}", f"2026-11-30T00:00:0{i}+00:00"),
+        )
+    result = json.loads((await profile_gifts(Request(env, uid=9, target="9"))).body)
+    selected = [gift for gift in result["items"] if gift["pinned"]]
+    other = next(gift for gift in result["items"] if not gift["pinned"])
+    assert len(selected) == 3
+    body = {"source": "nora", "key": other["pin_id"], "pinned": True}
+    with pytest.raises(ValueError):
+        await pin_profile_gift(Request(env, uid=8, body=body))
+    with pytest.raises(ValueError):
+        await pin_profile_gift(Request(env, uid=9, body=body))
+    await pin_profile_gift(Request(env, uid=9, body={**body, "key": selected[0]["pin_id"], "pinned": False}))
+    await pin_profile_gift(Request(env, uid=9, body=body))
+    result = json.loads((await profile_gifts(Request(env, uid=8, target="9"))).body)
+    assert len([gift for gift in result["items"] if gift["pinned"]]) == 3
+    assert next(gift for gift in result["items"] if gift["pin_id"] == other["pin_id"])["pinned"]
