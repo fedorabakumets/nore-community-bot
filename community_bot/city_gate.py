@@ -89,6 +89,8 @@ class CityGateMiddleware(BaseMiddleware):
         if db is None or settings is None:
             return await handler(event, data)
         if isinstance(event, Message):
+            if event.chat.type in {"group", "supergroup"} and event.via_bot is not None:
+                return await handler(event, data)
             trigger = message_trigger(event)
             if trigger and (
                 trigger[0] in {"punish", "rulevoid"}
