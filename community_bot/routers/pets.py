@@ -28,10 +28,10 @@ from community_bot.expedition import (
 )
 from community_bot.keyboards import flow_reply_keyboard, pet_keyboard, shop_category_keyboard
 from community_bot.menu_art import menu_cover
-from community_bot.recipient_errors import message_error
 from community_bot.pet_care import care_error, needs_care
 from community_bot.pets_talk import SPECIES, aftercare_line, pet_pronouns, species_meta
 from community_bot.private_rich import standalone_rich_message, text_blocks
+from community_bot.recipient_errors import message_error
 from community_bot.reply_rich import bot_publication
 from community_bot.shop_catalog import shop_header_lines, shop_prices_for
 from community_bot.states import PetFlow
