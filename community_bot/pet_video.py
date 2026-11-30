@@ -21,6 +21,7 @@ from community_bot.pet_care import care_error
 from community_bot.pet_progress import VIDEO_DAILY_LIMIT, VIDEO_MAX_MB, level, moscow_now
 from community_bot.private_rich import standalone_rich_message
 from community_bot.profile_track import MAX_TRACK_MB
+from community_bot.recipient_errors import message_error
 from community_bot.reply_rich import bot_publication
 
 logger = logging.getLogger(__name__)
@@ -88,7 +89,7 @@ def music_alternative():
 
 async def music_failure(message, text):
     with standalone_rich_message(), bot_publication():
-        await message.reply(text, reply_markup=music_alternative())
+        await message_error(message, text, reply_markup=music_alternative())
 
 
 async def send_media(message, music, media, **options):
@@ -173,19 +174,20 @@ class PetVideoQueue:
     async def enqueue(self, message, raw_url):
         url = canonical_url(raw_url)
         if not url:
-            await message.reply("Пришли ссылку на TikTok, Instagram Reels, YouTube Shorts или трек Яндекс Музыки.")
+            await message_error(message, "Пришли ссылку на TikTok, Instagram Reels, YouTube Shorts или трек Яндекс Музыки.")
             return
         user_id = message.from_user.id
         kind = "музыки" if url.startswith("https://music.yandex.ru/") else "видео"
         error = await self._access_error(user_id, kind)
         if error:
-            await message.reply(error)
+            await message_error(message, error)
             return
         day = moscow_now().date().isoformat()
         if message.date and message.date.astimezone(moscow_now().tzinfo).date().isoformat() != day:
             return
         if not await self._quota(user_id, day):
-            await message.reply(
+            await message_error(
+                message,
                 f"Сегодня уже получено {VIDEO_DAILY_LIMIT} видео или треков. Лимит обновится в 00:00 МСК.",
             )
             return
@@ -195,10 +197,10 @@ class PetVideoQueue:
         ):
             return
         if user_id in self.active_users:
-            await message.reply("Предыдущий запрос ещё обрабатывается.")
+            await message_error(message, "Предыдущий запрос ещё обрабатывается.")
             return
         if self.queue.full():
-            await message.reply("Очередь скачивания заполнена. Попробуй чуть позже.")
+            await message_error(message, "Очередь скачивания заполнена. Попробуй чуть позже.")
             return
         self.active_users.add(user_id)
         self.queue.put_nowait(VideoJob(message, url, user_id))
@@ -222,7 +224,7 @@ class PetVideoQueue:
         day = moscow_now().date().isoformat()
         error = await self._delivery_error(job.user_id, kind)
         if error:
-            await job.message.reply(error)
+            await message_error(job.message, error)
             return
         cached = await self.db.fetchone("SELECT file_id FROM pet_video_cache WHERE url=?", (job.url,))
         sent = None
@@ -243,10 +245,10 @@ class PetVideoQueue:
                         logger.info("Yandex Music download timed out")
                         await music_failure(job.message, "Яндекс Музыка не ответила вовремя. Попробуй чуть позже.")
                     else:
-                        await job.message.reply("Источник отвечает слишком долго. Попробуй чуть позже.")
+                        await message_error(job.message, "Источник отвечает слишком долго. Попробуй чуть позже.")
                     return
                 if status == 2 or (path.is_file() and path.stat().st_size > max_mb * 1024 * 1024):
-                    await job.message.reply(f"Файл превышает {max_mb} МБ.")
+                    await message_error(job.message, f"Файл превышает {max_mb} МБ.")
                     return
                 if status or not path.is_file() or not path.stat().st_size:
                     if music:
@@ -258,13 +260,14 @@ class PetVideoQueue:
                         )
                         await music_failure(job.message, reason)
                     else:
-                        await job.message.reply(
+                        await message_error(
+                            job.message,
                             "Источник не отдал доступное видео в MP4. Проверь, открыта ли публикация.",
                         )
                     return
                 error = await self._delivery_error(job.user_id, kind)
                 if error:
-                    await job.message.reply(error)
+                    await message_error(job.message, error)
                     return
                 options = {}
                 if music:
@@ -278,7 +281,7 @@ class PetVideoQueue:
                 try:
                     sent = await send_media(job.message, music, FSInputFile(path), **options)
                 except (TelegramBadRequest, TimeoutError):
-                    await job.message.reply("Не удалось отправить файл. Попробуй чуть позже.")
+                    await message_error(job.message, "Не удалось отправить файл. Попробуй чуть позже.")
                     return
         async with self.db.connect() as db:
             await db.execute("BEGIN IMMEDIATE")
