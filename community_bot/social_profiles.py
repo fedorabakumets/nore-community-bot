@@ -617,14 +617,16 @@ async def profile_gifts(request):
                           SELECT 1 FROM mini_friend_blocks b
                           WHERE (b.blocker_id=? AND b.blocked_id=g.sender_id)
                              OR (b.blocked_id=? AND b.blocker_id=g.sender_id)
-                      ) THEN 'Участник' ELSE COALESCE(NULLIF(u.profile_name,''),NULLIF(u.telegram_name,''),'Участник') END AS sender
+                      ) THEN 'Участник' ELSE COALESCE(NULLIF(u.profile_name,''),
+                           NULLIF(u.telegram_name,''),'Участник') END AS sender
                FROM profile_gifts g LEFT JOIN users u ON u.user_id=g.sender_id
                WHERE g.recipient_id=? AND (? OR g.hidden=0) AND g.sku IN ('heels','noodles','toilet')
                ORDER BY (g.id IN (?,?,?)) DESC,g.id DESC LIMIT 100""",
             (uid, uid, target_id, int(own), *nora_ids),
         )).fetchall()
         count = await (await conn.execute(
-            "SELECT COUNT(*) FROM profile_gifts WHERE recipient_id=? AND (? OR hidden=0) AND sku IN ('heels','noodles','toilet')",
+            "SELECT COUNT(*) FROM profile_gifts WHERE recipient_id=? AND (? OR hidden=0) "
+            "AND sku IN ('heels','noodles','toilet')",
             (target_id, int(own)),
         )).fetchone()
     from community_bot.telegram_profile_gifts import public_gifts
@@ -693,6 +695,7 @@ async def pin_profile_gift(request):
 
 async def send_profile_gift(request):
     from datetime import UTC, datetime
+
     from community_bot.profile_fields import app_profile_ready
 
     db, uid = request.app["db"], request["actor"]["id"]
@@ -702,7 +705,8 @@ async def send_profile_gift(request):
     if not isinstance(body, dict) or set(body) != {"sku", "request_id"}:
         raise ValueError("Некорректный подарок")
     sku, key = body["sku"], body["request_id"]
-    if not isinstance(sku, str) or sku not in PROFILE_GIFTS or not isinstance(key, str) or not re.fullmatch(r"[a-f0-9-]{36}", key):
+    if (not isinstance(sku, str) or sku not in PROFILE_GIFTS
+            or not isinstance(key, str) or not re.fullmatch(r"[a-f0-9-]{36}", key)):
         raise ValueError("Некорректный подарок")
     price = PROFILE_GIFTS[sku]["price"]
     now = datetime.now(UTC).isoformat()
@@ -711,7 +715,9 @@ async def send_profile_gift(request):
         old = await (await conn.execute(
             "SELECT recipient_id,sku FROM profile_gifts WHERE sender_id=? AND request_id=?", (uid,key)
         )).fetchone()
-        sender = await (await conn.execute("SELECT cookies,cookie_debt,profile_name,telegram_name FROM users WHERE user_id=?", (uid,))).fetchone()
+        sender = await (await conn.execute(
+            "SELECT cookies,cookie_debt,profile_name,telegram_name FROM users WHERE user_id=?", (uid,)
+        )).fetchone()
         if not sender:
             raise ValueError("Профиль недоступен")
         if old:
@@ -723,7 +729,8 @@ async def send_profile_gift(request):
             "SELECT 1 FROM mini_friend_blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?)",
             (uid,target_id,target_id,uid)
         )).fetchone()
-        if not recipient or (uid != target_id and (recipient["profile_private"] or block)) or not app_profile_ready(dict(recipient)):
+        if (not recipient or (uid != target_id and (recipient["profile_private"] or block))
+                or not app_profile_ready(dict(recipient))):
             raise ValueError("Профиль недоступен")
         if sender["cookie_debt"]:
             raise ValueError("Сначала погаси долг")
@@ -736,7 +743,9 @@ async def send_profile_gift(request):
         )
         if uid != target_id:
             sender_name = " ".join(str(sender["profile_name"] or sender["telegram_name"] or "Участник").split())[:80]
-            recipient_name = " ".join(str(recipient["profile_name"] or recipient["telegram_name"] or "Участник").split())[:80]
+            recipient_name = " ".join(
+                str(recipient["profile_name"] or recipient["telegram_name"] or "Участник").split()
+            )[:80]
             gift_title = PROFILE_GIFTS[sku]["title"]
             # The gift and its inbox entry are committed atomically. Self-purchases are silent.
             await conn.execute(
@@ -784,8 +793,10 @@ async def hide_profile_gift(request):
         raise ValueError("Подарок не найден")
     async with db.connect() as conn:
         await conn.execute("BEGIN IMMEDIATE")
-        cursor = await conn.execute("UPDATE profile_gifts SET hidden=? WHERE id=? AND recipient_id=? AND sku IN ('heels','noodles','toilet')",
-                                    (int(body["hidden"]),int(raw),uid))
+        cursor = await conn.execute(
+            "UPDATE profile_gifts SET hidden=? WHERE id=? AND recipient_id=? "
+            "AND sku IN ('heels','noodles','toilet')", (int(body["hidden"]), int(raw), uid)
+        )
         if cursor.rowcount != 1:
             raise ValueError("Подарок не найден")
         if body["hidden"]:
