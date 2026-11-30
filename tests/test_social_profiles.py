@@ -319,3 +319,57 @@ async def test_profile_color_is_available_without_likes_and_respects_privacy(env
     assert json.loads((await save_profile_theme(change)).body) == {"theme": "black"}
     assert await db.get_bot_state(saved_theme) == "black"
     assert json.loads((await profile(Request(env))).body)["theme"] == "black"
+
+
+async def test_profile_gift_is_paid_once_and_can_be_hidden(env):
+    from community_bot.social_profiles import profile_gifts, send_profile_gift, hide_profile_gift
+
+    await env.db.execute("UPDATE users SET city='Санкт-Петербург' WHERE user_id IN (8,9)")
+    body = {"sku": "bear", "request_id": "12345678-1234-1234-1234-123456789abc"}
+    request = Request(env, uid=8, target="9", body=body)
+    results = await asyncio.gather(send_profile_gift(request), send_profile_gift(request))
+    assert all(json.loads(result.body)["balance"] == 50 for result in results)
+    assert (await env.db.get_user(8))["cookies"] == 50
+    assert (await env.db.get_user(9))["cookies"] == 100
+    items = json.loads((await profile_gifts(Request(env, uid=8, target="9"))).body)
+    assert items["count"] == 1
+    gift = items["items"][0]
+    assert gift["sku"] == "bear"
+    assert gift["sender"] == "Участник 8"
+    hide = Request(env, uid=8, body={"hidden": True})
+    hide.match_info = {"gift_id": str(gift["id"])}
+    with pytest.raises(ValueError):
+        await hide_profile_gift(hide)
+    hide["actor"]["id"] = 9
+    await hide_profile_gift(hide)
+    assert json.loads((await profile_gifts(Request(env, uid=8, target="9"))).body)["count"] == 0
+    own = json.loads((await profile_gifts(Request(env, uid=9, target="9"))).body)
+    assert own["count"] == 1 and own["items"][0]["hidden"] == 1
+    hide.body = {"hidden": False}
+    await hide_profile_gift(hide)
+    assert json.loads((await profile_gifts(Request(env, uid=8, target="9"))).body)["count"] == 1
+
+
+async def test_profile_gift_rejects_bad_price_self_private_and_insufficient_balance(env):
+    from community_bot.social_profiles import profile_gifts, send_profile_gift
+
+    await env.db.execute("UPDATE users SET city='Санкт-Петербург' WHERE user_id IN (8,9)")
+    body = {"sku": "diamond", "request_id": "12345678-1234-1234-1234-123456789abc"}
+    with pytest.raises(ValueError):
+        await send_profile_gift(Request(env, uid=8, target="8", body=body))
+    with pytest.raises(ValueError):
+        await send_profile_gift(Request(env, uid=8, target="9", body={**body, "price": 0}))
+    await env.db.execute("UPDATE users SET cookies=99 WHERE user_id=8")
+    with pytest.raises(ValueError):
+        await send_profile_gift(Request(env, uid=8, target="9", body=body))
+    await env.db.execute("UPDATE users SET cookies=100, cookie_debt=1 WHERE user_id=8")
+    with pytest.raises(ValueError):
+        await send_profile_gift(Request(env, uid=8, target="9", body=body))
+    await env.db.execute("UPDATE users SET cookie_debt=0 WHERE user_id=8")
+    await env.db.execute("UPDATE users SET profile_private=1 WHERE user_id=9")
+    with pytest.raises(ValueError):
+        await send_profile_gift(Request(env, uid=8, target="9", body=body))
+    with pytest.raises(web.HTTPNotFound):
+        await profile_gifts(Request(env, uid=8, target="9"))
+    assert (await env.db.get_user(8))["cookies"] == 100
+    assert json.loads((await profile_gifts(Request(env, uid=9, target="9"))).body)["count"] == 0
