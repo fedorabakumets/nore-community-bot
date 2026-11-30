@@ -278,6 +278,10 @@ class OpenRouterChat:
             and not (message.sender_chat or message.forward_origin or message.via_bot)
         )
 
+    @staticmethod
+    def is_error_reply(answer: str) -> bool:
+        return answer in {_UNAVAILABLE, _LIMIT_REACHED, _QUOTA_RESTRICTED} or answer.startswith(_QUOTA_EXHAUSTED)
+
     async def answer(self, prompt: str, user_id: int, *, message: Message | None = None) -> str | None:
         return await self._answer(prompt, user_id, None, message)
 
