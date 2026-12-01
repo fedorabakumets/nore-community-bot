@@ -61,3 +61,15 @@ assert.equal(p.deck.join(","),"4,3,2,1,0");assert.equal(p.gold,0);assert.equal(p
 const bad=cleanProgress({deck:[1,1,1,1,1],mode:"constructor",gold:-5});
 assert.equal(bad.deck.join(","),"0,1,2,3,4");assert.equal(bad.mode,"training");assert.equal(bad.gold,1800);
 });
+
+
+test("local rewards exclude unfinished matches, training and short matches",()=>{
+const {battleReward}=window.NoraDice;
+const g={done:true,time:45,mode:"survival",wave:2,you:{kills:20,hp:0}};
+assert.equal(battleReward(g),25);
+assert.equal(battleReward({...g,done:false}),0);
+assert.equal(battleReward({...g,mode:"training"}),0);
+assert.equal(battleReward({...g,time:29}),0);
+assert.equal(battleReward({...g,mode:"duel",opp:{},you:{kills:20,hp:1}}),85);
+assert.equal(battleReward({...g,wave:100,you:{kills:10000,hp:0}}),300);
+});
