@@ -111,3 +111,11 @@ press("leave-cancel");assert.equal(host.querySelector("[data-dice-dialog]").inne
 press("exit");press("leave-confirm");assert.equal(exits,1);
 }finally{win.NoraDice.unmount();assert.ok(destroyed>0);delete win.NoraDiceRender;delete sandbox.requestAnimationFrame;delete sandbox.cancelAnimationFrame;delete sandbox.localStorage}
 });
+
+
+test("original art has eighteen distinct finite motifs and seven boss skins",()=>{
+const C=window.NoraDiceCore;assert.equal(C.skins.length,18);
+assert.equal(new Set(C.skins.map(x=>JSON.stringify(x[2]))).size,18);
+for(const [base,accent,paths] of C.skins){assert.ok(/^#[0-9a-f]{6}$/i.test(base));assert.ok(/^#[0-9a-f]{6}$/i.test(accent));assert.ok(paths.length);for(const [xy,closed] of paths){assert.ok(xy.length>=4&&xy.length%2===0&&xy.every(n=>Number.isFinite(n)&&Math.abs(n)<=16));assert.ok(closed===0||closed===1)}}
+assert.equal(Object.keys(C.bossSkins).length,C.bosses.length);for(const [id] of C.bosses)assert.ok(C.skins[C.bossSkins[id][2]]);
+});
