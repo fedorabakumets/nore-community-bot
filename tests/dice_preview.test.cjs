@@ -103,12 +103,12 @@ assert.equal(host.dataset.diceScreen,"arena");assert.ok(html.includes('data-dice
 press("nav","deck");assert.equal(host.dataset.diceScreen,"deck");assert.ok(html.includes('data-dice="sort"'));
 press("slot",0);press("card",8);assert.ok(JSON.parse(store.values().next().value).deck.includes(8));
 press("nav","shop");assert.equal(host.dataset.diceScreen,"shop");press("buy",0);assert.equal(JSON.parse(store.values().next().value).gold,1720);
-press("nav","modes");press("mode","survival");assert.equal(host.dataset.diceScreen,"arena");
-press("start");await Promise.resolve();await Promise.resolve();await Promise.resolve();await Promise.resolve();assert.ok(renders>0);assert.equal(host.dataset.diceScreen,"battle");assert.ok(html.includes('data-dice="freeze"'));assert.ok(html.includes('data-dice="boost"'));assert.ok(html.includes('data-dice="power"'));
+press("nav","modes");assert.equal(host.dataset.diceScreen,"modes");assert.ok(!html.includes('data-dice="tutorial"'));press("mode","survival");assert.equal(host.dataset.diceScreen,"arena");
+assert.equal((html.match(/data-i="modes"/g)||[]).length,1);assert.equal((html.match(/data-dice="start"/g)||[]).length,1);press("start");await Promise.resolve();await Promise.resolve();await Promise.resolve();await Promise.resolve();assert.ok(renders>0);assert.equal(host.dataset.diceScreen,"battle");assert.ok(html.includes('data-dice="freeze"'));assert.ok(html.includes('data-dice="boost"'));assert.ok(html.includes('data-dice="power"'));
 press("summon");assert.equal(host.querySelector("[data-dice-occupancy]").textContent,"1 / 15");
 press("menu");assert.ok(host.querySelector("[data-dice-dialog]").innerHTML.includes("Покинуть бой?"));
 press("leave-cancel");assert.equal(host.querySelector("[data-dice-dialog]").innerHTML,"");
-press("exit");press("leave-confirm");assert.equal(exits,1);
+assert.equal((html.match(/data-dice="menu"/g)||[]).length,1);assert.ok(!html.includes('data-dice="exit"'));press("menu");press("leave-confirm");assert.equal(host.dataset.diceScreen,"arena");press("exit");assert.equal(exits,1);
 }finally{win.NoraDice.unmount();assert.ok(destroyed>0);delete win.NoraDiceRender;delete sandbox.requestAnimationFrame;delete sandbox.cancelAnimationFrame;delete sandbox.localStorage}
 });
 
