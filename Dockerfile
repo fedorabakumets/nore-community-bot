@@ -8,6 +8,13 @@ COPY poker/src ./src
 COPY poker/art ./art
 RUN npm run build
 
+FROM node:24-bookworm-slim AS dice-pixi
+WORKDIR /dice
+COPY dice-renderer/package.json ./
+RUN npm install --no-audit --no-fund --ignore-scripts
+COPY dice-renderer/renderer.mjs ./
+RUN ./node_modules/.bin/esbuild renderer.mjs --bundle --format=esm --minify --legal-comments=inline --outfile=dist/dice-pixi.bundle.js
+
 FROM python:3.12-slim AS whisper
 
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates cmake curl g++ make \
@@ -42,6 +49,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
 
 COPY pyproject.toml ./
 COPY community_bot ./community_bot
+COPY --from=dice-pixi /dice/dist/dice-pixi.bundle.js /app/community_bot/web/vendor/dice-pixi.bundle.js
 COPY assets ./assets
 COPY docker-entrypoint.sh ./docker-entrypoint.sh
 RUN pip install . \

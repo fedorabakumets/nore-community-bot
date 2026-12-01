@@ -12,6 +12,9 @@ on:
       - 'tests/test_beta_games.py'
       - 'tests/dice_core.test.cjs'
       - 'tests/dice_preview.test.cjs'
+      - 'tests/dice_pixi_smoke.mjs'
+      - 'dice-renderer/**'
+      - 'Dockerfile'
       - '.github/workflows/dice-admin-checks.yml'
 permissions:
   contents: read
@@ -33,3 +36,11 @@ jobs:
           node --check community_bot/web/app.js
           node --check community_bot/web/shop.js
           node --check community_bot/web/interactive.js
+
+      - name: Build pinned PixiJS bundle
+        working-directory: dice-renderer
+        run: |
+          npm install --no-audit --no-fund --ignore-scripts
+          ./node_modules/.bin/esbuild renderer.mjs --bundle --format=esm --minify --legal-comments=inline --outfile=dist/dice-pixi.bundle.js
+      - name: Real WebGL under strict CSP
+        run: node tests/dice_pixi_smoke.mjs
