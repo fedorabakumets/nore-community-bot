@@ -108,7 +108,7 @@ assert.equal((html.match(/data-i="modes"/g)||[]).length,1);assert.equal((html.ma
 press("summon");assert.equal(host.querySelector("[data-dice-occupancy]").textContent,"1 / 15");
 press("menu");assert.ok(host.querySelector("[data-dice-dialog]").innerHTML.includes("Покинуть бой?"));
 press("leave-cancel");assert.equal(host.querySelector("[data-dice-dialog]").innerHTML,"");
-assert.equal((html.match(/data-dice="menu"/g)||[]).length,1);assert.ok(!html.includes('data-dice="exit"'));press("menu");press("leave-confirm");assert.equal(host.dataset.diceScreen,"arena");press("exit");assert.equal(exits,1);
+assert.equal((html.match(/data-dice="menu"/g)||[]).length,1);assert.ok(!html.includes('data-dice="exit"'));press("menu");press("leave-confirm");assert.equal(host.dataset.diceScreen,"arena");press("nav","modes");press("mode","training");press("start");await Promise.resolve();await Promise.resolve();await Promise.resolve();await Promise.resolve();press("lab");assert.ok(host.querySelector("[data-dice-lab]").innerHTML.includes("Закрыть лабораторию"));press("lab");assert.equal(host.querySelector("[data-dice-lab]").innerHTML,"");press("menu");press("leave-confirm");press("exit");assert.equal(exits,1);
 }finally{win.NoraDice.unmount();assert.ok(destroyed>0);delete win.NoraDiceRender;delete sandbox.requestAnimationFrame;delete sandbox.cancelAnimationFrame;delete sandbox.localStorage}
 });
 
