@@ -150,3 +150,8 @@ body:has(#app[data-screen="dice"])::after{background:#090a10;pointer-events:none
 #dice-root .dice-card b{white-space:normal;overflow-wrap:anywhere;line-height:1.25;min-height:2.5em}
 
 #dice-root .dice-bossbrief{font-size:10px;line-height:1.45;color:#efc0c9;padding:5px 8px 8px;overflow-wrap:anywhere;min-height:32px}
+
+#dice-root .dice-tactics{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0}
+#dice-root .dice-tactics button{font-size:11px;padding:12px 4px;border-color:#94c9ff55;background:#94c9ff0d}
+#dice-root .dice-lesson{border-color:#75e9a077;background:#75e9a014;display:grid;gap:8px;font-size:13px;line-height:1.4}
+#dice-root .dice-lesson small{color:#75e9a0}

@@ -73,3 +73,14 @@ assert.equal(battleReward({...g,time:29}),0);
 assert.equal(battleReward({...g,mode:"duel",opp:{},you:{kills:20,hp:1}}),85);
 assert.equal(battleReward({...g,wave:100,you:{kills:10000,hp:0}}),300);
 });
+
+
+test("tutorial requires actual sequence and leaves normal deck untouched",()=>{
+const {lessonCreate,lessonAction}=window.NoraDice,C=window.NoraDiceCore,l=lessonCreate(),g=l.g,p=g.you;
+assert.equal(lessonAction(l,"power"),false);
+for(let i=0;i<2;i++){assert.ok(C.summon(g,p));assert.ok(lessonAction(l,"summon"))}
+assert.ok(C.merge(g,p,0,1));assert.ok(lessonAction(l,"merge"));assert.ok(C.power(p,0));assert.ok(lessonAction(l,"power"));assert.ok(C.tactic(g,p,"freeze"));assert.ok(lessonAction(l,"freeze"));
+for(let i=0;i<1200&&!p.kills;i++)C.tick(g,1/120);
+assert.ok(p.kills>0);assert.ok(lessonAction(l,"kill"));assert.equal(l.step,6);
+assert.equal(window.NoraDice.battleReward({...g,done:true}),0);
+});
