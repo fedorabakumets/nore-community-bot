@@ -139,7 +139,7 @@ body:has(#app[data-screen="dice"])::before,body:has(#app[data-screen="dice"])::a
 #dice-root .dice-offer .dice-secondary{color:#ffda99;white-space:nowrap}
 #dice-root .dice-disclosure summary{font-size:13px;font-weight:650;cursor:pointer}
 #dice-root .dice-coming{display:flex;justify-content:space-between;align-items:center;color:var(--dice-muted)}
-#dice-root .dice-menu-notice{background:#ffffff0b;border-radius:12px;padding:9px;text-align:center;color:var(--dice-ink)}
+#dice-root .dice-menu-notice{flex:none;margin:0 12px 8px;background:#ffffff0b;border-radius:12px;padding:9px;text-align:center;color:var(--dice-ink)}
 /* Compact combat surface: field grows first, controls stay together. */
 #dice-root[data-dice-screen="battle"] .dice-top{padding:5px 10px}
 #dice-root[data-dice-screen="battle"] .dice-brand-mark{width:28px;height:28px}
@@ -165,11 +165,12 @@ body:has(#app[data-screen="dice"])::before,body:has(#app[data-screen="dice"])::a
 @supports(width:1cqh){#dice-root .dice-stage .dice-canvas{width:min(100%,162.16cqh);height:auto}#dice-root .dice-stage.duel .dice-canvas{width:min(100%,81.08cqh);height:auto}}
 #dice-root .dice-combat-dock{flex:none;padding:6px;border:1px solid var(--dice-line);background:#121419;border-radius:18px;display:flex;flex-direction:column;gap:4px}
 #dice-root .dice-context{min-height:25px;font-size:10px;line-height:1.3;color:#b9bfce;padding:0 3px;overflow-wrap:anywhere}
-#dice-root .dice-action-grid{display:grid;grid-template-columns:55px minmax(0,1fr) 55px;gap:5px;align-items:stretch}
-#dice-root .dice-ability{min-height:48px;background:#91caff0d;color:#a6d9ff;border:1px solid #91caff33;border-radius:12px;padding:4px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:10px;font-weight:700;font-variant-numeric:tabular-nums}
+#dice-root .dice-action-grid{display:grid;grid-template-columns:76px minmax(0,1fr) 76px;gap:5px;align-items:stretch}
+#dice-root .dice-ability{min-height:55px;background:#91caff0d;color:#a6d9ff;border:1px solid #91caff33;border-radius:12px;padding:4px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:10px;font-weight:700;font-variant-numeric:tabular-nums}
 #dice-root .dice-ability[data-dice="boost"]{color:#ffd593;border-color:#ffd59333;background:#ffd5930d}
 #dice-root .dice-ability.active{opacity:1;border-color:currentColor}
-#dice-root .dice-ability .dice-icon{width:19px;height:19px}
+#dice-root .dice-ability .dice-icon{width:17px;height:17px}
+#dice-root .dice-tactic-name{font-size:9px;line-height:1.05;white-space:nowrap}
 #dice-root .dice-summon{font-size:13px;min-height:48px;padding:4px}
 #dice-root .dice-summon .dice-icon{width:17px;height:17px}
 #dice-root .dice-power-heading{margin:3px 1px 0}
@@ -194,5 +195,5 @@ body:has(#app[data-screen="dice"])::before,body:has(#app[data-screen="dice"])::a
 #dice-root .dice-dialog button,#dice-root [data-dice-result] button{width:100%;margin-top:9px}
 #dice-root .dice-dialog p{margin:10px 0}
 @media(max-width:350px){#dice-root .dice-top{padding-inline:9px}#dice-root .dice-body:not(.dice-battle-body){padding-inline:9px}#dice-root .dice-balance{padding-inline:5px}#dice-root .dice-top-actions{gap:4px}#dice-root .dice-iconbtn{width:35px;height:35px}#dice-root .dice-small b{font-size:9px}}
-@media(max-height:680px){#dice-root .dice-stage{min-height:155px}#dice-root .dice-stage.duel{min-height:225px}#dice-root .dice-battle-stats strong{font-size:17px}#dice-root .dice-combat-dock{padding:4px;gap:3px}#dice-root .dice-power-deck .dice-card svg{max-width:26px}#dice-root .dice-context{font-size:9px;min-height:22px}#dice-root .dice-action-grid{grid-template-columns:48px minmax(0,1fr) 48px}#dice-root .dice-ability,#dice-root .dice-summon{min-height:42px}}
+@media(max-height:680px){#dice-root .dice-stage{min-height:155px}#dice-root .dice-stage.duel{min-height:225px}#dice-root .dice-battle-stats strong{font-size:17px}#dice-root .dice-combat-dock{padding:4px;gap:3px}#dice-root .dice-power-deck .dice-card svg{max-width:26px}#dice-root .dice-context{font-size:9px;min-height:22px}#dice-root .dice-action-grid{grid-template-columns:69px minmax(0,1fr) 69px}#dice-root .dice-ability,#dice-root .dice-summon{min-height:42px}}
 @media(prefers-reduced-motion:reduce){#dice-root button{transition:none}#dice-root .dice-hero-art svg{animation:none}}

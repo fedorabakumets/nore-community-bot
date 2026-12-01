@@ -95,3 +95,26 @@ copies[0]=2;assert.equal(collectionIds("ready","default",levels,copies).join(","
 assert.equal(collectionIds("all","rarity",levels,copies)[0],8);
 levels[0]=20;assert.equal(collectionIds("all","level",levels,copies)[0],0);
 });
+
+test("DICE mounted navigation and battle controls remain wired after layout rebuild",async()=>{
+const win=window,store=new Map(),node=()=>({dataset:{},style:{},classList:{toggle(){}},textContent:"",innerHTML:"",scrollTop:0,disabled:false,setAttribute(){},addEventListener(){},removeEventListener(){},querySelector(){return node()},querySelectorAll(){return Array.from({length:5},node)}});
+const drawing=new Proxy({createLinearGradient:()=>({addColorStop(){}})},{get:(t,k)=>t[k]??(()=>{}),set:(t,k,v)=>(t[k]=v,true)});
+let html="",click,exits=0;const nodes=new Map();
+const host={dataset:{},isConnected:true,contains:()=>true,addEventListener:(type,fn)=>{if(type==="click")click=fn},removeEventListener(){},get innerHTML(){return html},set innerHTML(v){html=v;nodes.clear()},querySelector(sel){if(!nodes.has(sel)){const n=node();if(sel==="canvas")n.getContext=()=>drawing;nodes.set(sel,n)}return nodes.get(sel)}};
+sandbox.requestAnimationFrame=()=>1;sandbox.cancelAnimationFrame=()=>{};sandbox.localStorage={getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)};
+const press=(a,i="")=>{const b=node();b.dataset={dice:a,i:String(i)};click({target:{closest:()=>b}})};
+try{
+win.NoraDice.mount(host,{api:async()=>({allowed:true}),exit:()=>exits++,tg:{initDataUnsafe:{user:{id:123}}}});
+await Promise.resolve();await Promise.resolve();
+assert.equal(host.dataset.diceScreen,"arena");assert.ok(html.includes('data-dice="start"'));assert.ok(html.includes('data-dice="tutorial"'));
+press("nav","deck");assert.equal(host.dataset.diceScreen,"deck");assert.ok(html.includes('data-dice="sort"'));
+press("slot",0);press("card",8);assert.ok(JSON.parse(store.values().next().value).deck.includes(8));
+press("nav","shop");assert.equal(host.dataset.diceScreen,"shop");press("buy",0);assert.equal(JSON.parse(store.values().next().value).gold,1720);
+press("nav","modes");press("mode","survival");assert.equal(host.dataset.diceScreen,"arena");
+press("start");assert.equal(host.dataset.diceScreen,"battle");assert.ok(html.includes('data-dice="freeze"'));assert.ok(html.includes('data-dice="boost"'));assert.ok(html.includes('data-dice="power"'));
+press("summon");assert.equal(host.querySelector("[data-dice-occupancy]").textContent,"1 / 15");
+press("menu");assert.ok(host.querySelector("[data-dice-dialog]").innerHTML.includes("Покинуть бой?"));
+press("leave-cancel");assert.equal(host.querySelector("[data-dice-dialog]").innerHTML,"");
+press("exit");press("leave-confirm");assert.equal(exits,1);
+}finally{win.NoraDice.unmount();delete sandbox.requestAnimationFrame;delete sandbox.cancelAnimationFrame;delete sandbox.localStorage}
+});
