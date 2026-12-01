@@ -10,13 +10,8 @@ for (const name of ["dice-core.js", "dice.js"]) {
   vm.runInContext(fs.readFileSync(path.join(root, name), "utf8"), sandbox);
 }
 const { previewScenario, previewStep, previewStatus } = window.NoraDice;
-const noop = () => {};
-const ctx = new Proxy({}, {
-  get: (t, k) => t[k] ?? noop,
-  set: (t, k, v) => (t[k] = v, true),
-});
 
-test("all eighteen previews render and follow merge limits at every rank", () => {
+test("all eighteen preview simulations follow merge limits at every rank", () => {
   for (let i = 0; i < 18; i++) {
     for (let rank = 1; rank <= 7; rank++) {
       const s = previewScenario(i, rank);
