@@ -197,3 +197,7 @@ body:has(#app[data-screen="dice"])::before,body:has(#app[data-screen="dice"])::a
 @media(max-width:350px){#dice-root .dice-top{padding-inline:9px}#dice-root .dice-body:not(.dice-battle-body){padding-inline:9px}#dice-root .dice-balance{padding-inline:5px}#dice-root .dice-top-actions{gap:4px}#dice-root .dice-iconbtn{width:35px;height:35px}#dice-root .dice-small b{font-size:9px}}
 @media(max-height:680px){#dice-root .dice-stage{min-height:155px}#dice-root .dice-stage.duel{min-height:225px}#dice-root .dice-battle-stats strong{font-size:17px}#dice-root .dice-combat-dock{padding:4px;gap:3px}#dice-root .dice-power-deck .dice-card svg{max-width:26px}#dice-root .dice-context{font-size:9px;min-height:22px}#dice-root .dice-action-grid{grid-template-columns:69px minmax(0,1fr) 69px}#dice-root .dice-ability,#dice-root .dice-summon{min-height:42px}}
 @media(prefers-reduced-motion:reduce){#dice-root button{transition:none}#dice-root .dice-hero-art svg{animation:none}}
+
+/* PixiJS owns the backing canvas; CSS only sizes the WebGL surface. */
+#dice-root .dice-canvas{aspect-ratio:360/222}
+#dice-root .dice-stage.duel .dice-canvas{aspect-ratio:360/444}

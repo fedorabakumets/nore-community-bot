@@ -8,6 +8,12 @@ COPY poker/src ./src
 COPY poker/art ./art
 RUN npm run build
 
+FROM node:24-bookworm-slim AS dice_vendor
+WORKDIR /dice-vendor
+RUN npm init -y && npm install --ignore-scripts --no-audit --no-fund --save-exact pixi.js@8.19.0 esbuild@0.25.0
+RUN printf '%s\n' "import 'pixi.js/unsafe-eval';" "import * as PIXI from 'pixi.js';" "window.NoraDicePixiLib = PIXI;" > entry.js \
+    && node node_modules/esbuild/bin/esbuild entry.js --bundle --minify --format=iife --target=safari16 --legal-comments=inline --outfile=pixi-dice.min.js
+
 FROM python:3.12-slim AS whisper
 
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates cmake curl g++ make \
@@ -42,6 +48,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
 
 COPY pyproject.toml ./
 COPY community_bot ./community_bot
+COPY --from=dice_vendor /dice-vendor/pixi-dice.min.js /app/community_bot/web/vendor/pixi-dice.min.js
+COPY --from=dice_vendor /dice-vendor/node_modules/pixi.js/LICENSE /app/community_bot/web/vendor/pixi-dice-LICENSE.txt
 COPY assets ./assets
 COPY docker-entrypoint.sh ./docker-entrypoint.sh
 RUN pip install . \

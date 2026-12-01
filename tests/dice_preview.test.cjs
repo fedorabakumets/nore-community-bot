@@ -6,7 +6,7 @@ const vm = require("node:vm");
 const root = path.join(__dirname, "../community_bot/web");
 const window = {};
 const sandbox = vm.createContext({ window });
-for (const name of ["dice-core.js", "dice.js"]) {
+for (const name of ["dice-core.js", "dice-pixi.js", "dice.js"]) {
   vm.runInContext(fs.readFileSync(path.join(root, name), "utf8"), sandbox);
 }
 const { previewScenario, previewStep, previewStatus, previewDraw } = window.NoraDice;
@@ -20,9 +20,9 @@ test("all eighteen previews render and follow merge limits at every rank", () =>
   for (let i = 0; i < 18; i++) {
     for (let rank = 1; rank <= 7; rank++) {
       const s = previewScenario(i, rank);
-      previewDraw(ctx, s);
+      previewDraw({render(g){assert.equal(g,s.g)}}, s);
       for (let j = 0; j < 240; j++) previewStep(s, 1 / 60);
-      previewDraw(ctx, s);
+      previewDraw({render(g){assert.equal(g,s.g)}}, s);
       assert.ok(previewStatus(s), "empty preview status " + i);
       assert.ok(s.p.board.every(d => !d || (d.p >= 1 && d.p <= 7)));
       if (i >= 9 && i <= 16) assert.equal(s.merged, rank < 7 || i === 9 || i === 14);
@@ -100,7 +100,7 @@ test("DICE mounted navigation and battle controls remain wired after layout rebu
 const win=window,store=new Map(),node=()=>({dataset:{},style:{},classList:{toggle(){}},textContent:"",innerHTML:"",scrollTop:0,disabled:false,setAttribute(){},addEventListener(){},removeEventListener(){},querySelector(){return node()},querySelectorAll(){return Array.from({length:5},node)}});
 const drawing=new Proxy({createLinearGradient:()=>({addColorStop(){}})},{get:(t,k)=>t[k]??(()=>{}),set:(t,k,v)=>(t[k]=v,true)});
 let html="",click,exits=0;const nodes=new Map();
-const host={dataset:{},isConnected:true,contains:()=>true,addEventListener:(type,fn)=>{if(type==="click")click=fn},removeEventListener(){},get innerHTML(){return html},set innerHTML(v){html=v;nodes.clear()},querySelector(sel){if(!nodes.has(sel)){const n=node();if(sel==="canvas")n.getContext=()=>drawing;nodes.set(sel,n)}return nodes.get(sel)}};
+const host={dataset:{},isConnected:true,contains:()=>true,addEventListener:(type,fn)=>{if(type==="click")click=fn},removeEventListener(){},get innerHTML(){return html},set innerHTML(v){html=v;nodes.clear()},querySelector(sel){if(!nodes.has(sel)){const n=node();if(sel==="canvas")n.getContext=()=>{throw Error("Legacy canvas is forbidden")};nodes.set(sel,n)}return nodes.get(sel)}};
 sandbox.requestAnimationFrame=()=>1;sandbox.cancelAnimationFrame=()=>{};sandbox.localStorage={getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)};
 const press=(a,i="")=>{const b=node();b.dataset={dice:a,i:String(i)};click({target:{closest:()=>b}})};
 try{
@@ -111,10 +111,22 @@ press("nav","deck");assert.equal(host.dataset.diceScreen,"deck");assert.ok(html.
 press("slot",0);press("card",8);assert.ok(JSON.parse(store.values().next().value).deck.includes(8));
 press("nav","shop");assert.equal(host.dataset.diceScreen,"shop");press("buy",0);assert.equal(JSON.parse(store.values().next().value).gold,1720);
 press("nav","modes");press("mode","survival");assert.equal(host.dataset.diceScreen,"arena");
-press("start");assert.equal(host.dataset.diceScreen,"battle");assert.ok(html.includes('data-dice="freeze"'));assert.ok(html.includes('data-dice="boost"'));assert.ok(html.includes('data-dice="power"'));
+win.NoraDicePixi.create=async()=>({render(){},event(){},destroy(){}});press("start");await Promise.resolve();await Promise.resolve();assert.equal(host.dataset.diceScreen,"battle");assert.ok(html.includes('data-dice="freeze"'));assert.ok(html.includes('data-dice="boost"'));assert.ok(html.includes('data-dice="power"'));
 press("summon");assert.equal(host.querySelector("[data-dice-occupancy]").textContent,"1 / 15");
 press("menu");assert.ok(host.querySelector("[data-dice-dialog]").innerHTML.includes("Покинуть бой?"));
 press("leave-cancel");assert.equal(host.querySelector("[data-dice-dialog]").innerHTML,"");
 press("exit");press("leave-confirm");assert.equal(exits,1);
 }finally{win.NoraDice.unmount();delete sandbox.requestAnimationFrame;delete sandbox.cancelAnimationFrame;delete sandbox.localStorage}
+});
+
+test("Pixi retained scene renders every rank, duel, projectiles and destroys resources",()=>{
+const C=window.NoraDiceCore;let renders=0,disposed=0,contexts=0;
+class Container{constructor(){this.children=[];this.position=this.scale=this.anchor={set(){}}}addChild(...nodes){this.children.push(...nodes)}addChildAt(n,k){this.children.splice(k,0,n)}removeChild(n){this.children=this.children.filter(x=>x!==n)}destroy(){this.destroyed=true}}
+class G extends Container{constructor(){super();contexts++}clear(){return this}roundRect(){return this}circle(){return this}fill(){return this}stroke(){return this}moveTo(){return this}lineTo(){return this}}
+class Text extends Container{constructor(o){super();this.text=o.text}}
+const P={Container,Graphics:G,GraphicsContext:G,Text},app={stage:new Container(),render(){renders++},destroy(){disposed++}};
+const scene=window.NoraDicePixi.scene(P,app,444),g=C.create([0,1,2,3,4],"duel",()=>.4);
+for(let rank=1;rank<=7;rank++){g.you.board.fill(null);g.opp.board.fill(null);for(let k=0;k<15;k++){C.add(g,g.you,k,rank,k);C.add(g,g.opp,(k+3)%18,rank,k)}scene.render(g,{selected:0,drag:-1,fx:[]})}
+const e=C.spawn(g,g.you,true);e.pos=100;C.tick(g,.1);scene.render(g,{selected:-1,drag:0,point:[90,300],fx:[{kind:"ring",x:40,y:40,rad:15,life:.2,max:.4,c:"#ff0000"}]});
+scene.destroy();scene.destroy();assert.equal(disposed,1);assert.equal(renders,8);assert.ok(contexts>50)
 });

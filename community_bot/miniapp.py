@@ -928,7 +928,7 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
                  'nora-observatory.js', 'nora-observatory.json', 'nora-chat.js', 'nora-cinema.js', 'nora-cinema.json',
                  'community.js', 'staff-chat-delivery.js', 'staff-chat.js', 'avatars.js', 'commands.js',
                  'events.js', 'sea.js', 'durak.js', 'durak.css', 'dot-core.js', 'dot.js',
-                 'dice-core.js', 'dice.js', 'dice.css', 'music-artist.css', 'music-wave.js', 'music-wave.css',
+                 'dice-core.js', 'dice-pixi.js', 'dice.js', 'dice.css', 'music-artist.css', 'music-wave.js', 'music-wave.css',
                  'barricade.js', 'barricade-board.js', 'barricade-audio.js', 'barricade.css',
                  'desktop.js', 'desktop.css', 'style.css', 'winter.js', 'winter.css',
                  'winter-scene.js', 'winter-courtyard.webp', 'winter-theme.mp3'):
@@ -942,7 +942,7 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
     )
     from community_bot.telegram_profile_gifts import gift_media
     app.router.add_get('/telegram-gift-art/{key}', gift_media)
-    for name in ('three.module.js', 'three.core.js', 'lottie-light.min.js'):
+    for name in ('three.module.js', 'three.core.js', 'lottie-light.min.js', 'pixi-dice.min.js'):
         app.router.add_get('/vendor/' + name, lambda r, n=name: web.FileResponse(
             ROOT / 'vendor' / n, headers={'Content-Type': 'text/javascript'}))
     app.router.add_get('/fonts/Rubik-Variable.ttf', lambda _: web.FileResponse(
