@@ -1,0 +1,15 @@
+{
+  "name": "nora-dice-renderer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild entry.js --bundle --minify --format=iife --target=safari16 --legal-comments=inline --outfile=pixi-dice.min.js"
+  },
+  "dependencies": {
+    "pixi.js": "8.19.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.0"
+  }
+}

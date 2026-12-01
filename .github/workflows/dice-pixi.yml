@@ -1,0 +1,29 @@
+name: DICE Pixi browser
+on:
+  pull_request:
+    paths:
+      - 'dice-renderer/**'
+      - 'community_bot/web/dice*'
+      - 'tests/dice*'
+      - '.github/workflows/dice-pixi.yml'
+      - 'Dockerfile'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  webgl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --ignore-scripts --no-audit --no-fund && npm run build
+        working-directory: dice-renderer
+      - run: npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.52.0
+        working-directory: dice-renderer
+      - run: npx playwright install --with-deps chromium
+        working-directory: dice-renderer
+      - run: node --test tests/dice_core.test.cjs tests/dice_preview.test.cjs
+      - run: node tests/dice_pixi_browser.cjs

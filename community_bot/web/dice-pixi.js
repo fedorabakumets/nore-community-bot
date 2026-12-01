@@ -9,7 +9,7 @@ function load(){
  loading=new Promise((resolve,reject)=>{
   const script=document.createElement("script");script.src="/vendor/pixi-dice.min.js?v=8.19.0";script.async=true;
   const fail=()=>{script.remove();reject(Error("PixiJS unavailable"))};
-  script.onload=()=>global.NoraDicePixiLib?resolve(global.NoraDicePixiLib):fail();script.onerror=fail;
+  const timer=setTimeout(()=>fail(),20000);script.onload=()=>{clearTimeout(timer);global.NoraDicePixiLib?resolve(global.NoraDicePixiLib):fail()};script.onerror=()=>{clearTimeout(timer);fail()};
   document.head.appendChild(script);
  }).catch(e=>{loading=null;throw e});
  return loading;
@@ -40,8 +40,8 @@ function scene(P,app,h){
  const stage=app.stage,background=new P.Graphics(),slotsLayer=new P.Graphics(),diceLayer=new P.Container(),enemyLayer=new P.Graphics(),shotLayer=new P.Graphics(),fxLayer=new P.Graphics(),labels=new P.Container(),ghostLayer=new P.Container();
  for(const child of [background,slotsLayer,diceLayer,enemyLayer,shotLayer,fxLayer,labels,ghostLayer])stage.addChild(child);
  const contexts=new Map(),cells=[],trails=new Map(),hitPulse=new Map(),floating=[],panels=[],enemyLabels=new Map();
- let frame=0,last=0,dead=false;
- const height=h,duel=h===444;
+ let dead=false;
+ const duel=h===444;
  for(let f=0;f<(duel?2:1);f++){
   const y=f*222;
   rect(background,3,y+1,354,220,15,0x111522);outline(background,3,y+1,354,220,15,0x66769e,.35);
@@ -67,13 +67,13 @@ function scene(P,app,h){
  }
  const off=(g,p)=>g.opp&&p===g.you?222:0;
  function event(e,g){
-  if(dead)return;const now=frame;
+  if(dead)return;const now=typeof performance!=="undefined"?performance.now()/1000:Date.now()/1000;
   if(e.kind==="fire"&&e.k>=0){const u=e.p.board[e.k];if(u)hitPulse.set(u,now||.001)}
   if(e.kind==="kill"&&Number.isFinite(e.x)&&Number.isFinite(e.y)){const t=label(P,e.boss?"BOSS DOWN":"+ SP",e.x,e.y+off(g,e.p)-10,9,e.boss?0xffd480:0xa8f3bc);labels.addChild(t);floating.push({t,x:e.x,y:e.y+off(g,e.p)-10,at:now});if(floating.length>24){floating.shift().t.destroy()}}
  }
  function render(g,opt={}){
   if(dead)return;
-  const now=typeof performance!=="undefined"?performance.now()/1000:Date.now()/1000;frame=now;last=now;
+  const now=typeof performance!=="undefined"?performance.now()/1000:Date.now()/1000;
   slotsLayer.clear();enemyLayer.clear();shotLayer.clear();fxLayer.clear();ghost.clear();pauseBg.clear();
   const ps=g.opp?[g.opp,g.you]:[g.you],liveEnemies=new Set(),liveDice=new Set();
   for(let f=0;f<ps.length;f++){const p=ps[f],y=f*222,info=panels[f],source=opt.drag>=0?opt.drag:opt.selected;

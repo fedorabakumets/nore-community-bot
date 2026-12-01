@@ -10,9 +10,8 @@ RUN npm run build
 
 FROM node:24-bookworm-slim AS dice_vendor
 WORKDIR /dice-vendor
-RUN npm init -y && npm install --ignore-scripts --no-audit --no-fund --save-exact pixi.js@8.19.0 esbuild@0.25.0
-RUN printf '%s\n' "import 'pixi.js/unsafe-eval';" "import * as PIXI from 'pixi.js';" "window.NoraDicePixiLib = PIXI;" > entry.js \
-    && node node_modules/esbuild/bin/esbuild entry.js --bundle --minify --format=iife --target=safari16 --legal-comments=inline --outfile=pixi-dice.min.js
+COPY dice-renderer/package.json dice-renderer/entry.js ./
+RUN npm install --ignore-scripts --no-audit --no-fund && npm run build
 
 FROM python:3.12-slim AS whisper
 
