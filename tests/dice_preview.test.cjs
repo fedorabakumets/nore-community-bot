@@ -84,3 +84,14 @@ for(let i=0;i<1200&&!p.kills;i++)C.tick(g,1/120);
 assert.ok(p.kills>0);assert.ok(lessonAction(l,"kill"));assert.equal(l.step,6);
 assert.equal(window.NoraDice.battleReward({...g,done:true}),0);
 });
+
+
+test("collection sorting and filters retain exact dice ids",()=>{
+const {collectionIds}=window.NoraDice,levels=Array(18).fill(0),copies=Array(18).fill(0);
+assert.equal(collectionIds("all","default",levels,copies).join(","),Array.from({length:18},(_,i)=>i).join(","));
+assert.equal(collectionIds("merge","default",levels,copies).join(","),"9,10,11,14");
+assert.equal(collectionIds("ready","default",levels,copies).length,0);
+copies[0]=2;assert.equal(collectionIds("ready","default",levels,copies).join(","),"0");
+assert.equal(collectionIds("all","rarity",levels,copies)[0],8);
+levels[0]=20;assert.equal(collectionIds("all","level",levels,copies)[0],0);
+});
