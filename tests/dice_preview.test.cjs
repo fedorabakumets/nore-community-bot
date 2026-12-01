@@ -52,3 +52,12 @@ test("special ability demonstrations change actual simulation state", () => {
   assert.ok(simulate(2).p.enemies.some(e => e.ice === 3));
   assert.ok(simulate(5).p.enemies.some(e => e.poison > 0));
 });
+
+
+test("local progress sanitizes malformed records and keeps valid deck",()=>{
+const {cleanProgress}=window.NoraDice;
+const p=cleanProgress({deck:[4,3,2,1,0],mode:"duel",gold:0,levels:[2],copies:[0],records:{duel:{played:3,wins:9}}});
+assert.equal(p.deck.join(","),"4,3,2,1,0");assert.equal(p.gold,0);assert.equal(p.levels[0],2);assert.equal(p.copies[0],0);assert.equal(p.records.duel.wins,3);
+const bad=cleanProgress({deck:[1,1,1,1,1],mode:"constructor",gold:-5});
+assert.equal(bad.deck.join(","),"0,1,2,3,4");assert.equal(bad.mode,"training");assert.equal(bad.gold,1800);
+});

@@ -36,8 +36,18 @@ function add(g,p,i,rank=1,k=-1){if(!dice[i]||rank<1||rank>7)return false;const f
 function summon(g,p){if(p.sp<p.cost||!add(g,p,choose(p.pool,g.rng)))return false;p.sp-=p.cost;p.cost+=10;return true}
 function power(p,i){const n=p.power[i];if(!p.pool.includes(i)||n>=5||p.sp<costs[n])return false;p.sp-=costs[n];p.power[i]++;return true}
 function rival(g,p){return p===g.you?g.opp:g.you}
+function mergeAction(p,a,b){
+if(!Number.isInteger(a)||!Number.isInteger(b)||a===b||a<0||b<0)return null;
+const u=p.board[a],v=p.board[b];if(!u||!v||u.p!==v.p)return null;
+if(u.i===9&&v.i!==9)return "copy";
+if(u.i===14&&v.i!==14)return "switch";
+if(u.p===7)return null;
+if(u.i===11&&v.i!==11)return "upgrade";
+return u.i===v.i||u.i===10||v.i===10?"merge":null;
+}
 function merge(g,p,a,b){
-if(a===b||a<0||b<0)return false;const u=p.board[a],v=p.board[b];if(!u||!v||u.p!==v.p)return false;const n=u.p;
+if(!mergeAction(p,a,b))return false;
+const u=p.board[a],v=p.board[b],n=u.p;
 if(u.i===9&&v.i!==9){p.board[a]=make(v.i,n);emit(g,"merge",p,a,{i:v.i});return true}
 if(u.i===14&&v.i!==14){p.board[a]=v;p.board[b]=u;emit(g,"merge",p,b,{i:u.i});return true}
 if(n===7)return false;
@@ -87,5 +97,5 @@ function settle(g,p){p.enemies=p.enemies.filter(e=>{if(e.h<=0){e.dead=true;p.sp+
 function bot(g,p,dt){p.ai-=dt;if(p.ai>0)return;p.ai=.7;if(p.board.filter(Boolean).length<12&&summon(g,p))return;if(p.sp>=100&&g.rng()<.4){const i=choose(p.pool.filter(i=>p.power[i]<5),g.rng);if(i!==undefined&&power(p,i))return}for(let a=0;a<15;a++)for(let b=0;b<15;b++)if(merge(g,p,a,b))return;summon(g,p)}
 function tick(g,dt){if(g.done)return;g.time+=dt;if(g.time>=g.nextBoss){spawn(g,g.you,true);if(g.opp)spawn(g,g.opp,true);emit(g,"boss",g.you,-1);g.wave++;g.nextBoss+=45}update(g,g.you,dt);if(g.opp){update(g,g.opp,dt);bot(g,g.opp,dt)}
 g.shots=g.shots.filter(s=>{if(s.e.dead||s.e.h<=0)return false;s.age+=dt;const [a,b]=path(s.e.pos),t=Math.min(1,s.age/s.dur),ox=s.x,oy=s.y;s.x=s.sx+(a-s.sx)*t;s.y=s.sy+(b-s.sy)*t-Math.sin(t*Math.PI)*s.arc;s.angle=Math.atan2(s.y-oy,s.x-ox);if(t>=1){hit(g,s,a,b);return false}return true});settle(g,g.you);if(g.opp)settle(g,g.opp);g.done=g.you.hp===0||g.opp?.hp===0;}
-global.NoraDiceCore={dice,pips,costs,create,add,summon,power,merge,tick,spawn,pos,path};
+global.NoraDiceCore={dice,pips,costs,create,add,summon,power,mergeAction,merge,tick,spawn,pos,path};
 })(typeof window==="undefined"?globalThis:window);

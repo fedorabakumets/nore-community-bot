@@ -142,3 +142,9 @@ body:has(#app[data-screen="dice"])::after{background:#090a10;pointer-events:none
 #dice-root .dice-preview-buttons button{font-size:15px;width:34px;height:34px;padding:0;display:grid;place-items:center}
 #dice-root .dice-preview canvas{display:block;width:100%;height:auto;aspect-ratio:360/222;border:1px solid #ffffff12;border-radius:12px;background:#090b12;pointer-events:none}
 #dice-root .dice-preview [data-preview-status]{margin:8px 2px 1px;min-height:2.7em;font-size:11px;color:var(--dc);line-height:1.35;text-align:center}
+
+/* Contextual combat guidance */
+#dice-root .dice-guide{font-size:12px;line-height:1.55;color:#d4d8e5;overflow-wrap:anywhere}
+#dice-root .dice-guide[data-dice-hint]{min-height:64px;margin:6px 0 10px;padding:10px 12px}
+#dice-root .dice-guide p{margin:5px 0}
+#dice-root .dice-card b{white-space:normal;overflow-wrap:anywhere;line-height:1.25;min-height:2.5em}

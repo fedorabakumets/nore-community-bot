@@ -98,3 +98,14 @@ test("all dice can run through a long simulation without invalid state", () => {
     }
   }
 });
+
+
+test("merge preview agrees with actual merge for all types and ranks", () => {
+for(let a=0;a<18;a++)for(let b=0;b<18;b++)for(let n=1;n<=7;n++){
+const g=make(),p=g.you;C.add(g,p,a,n,0);C.add(g,p,b,n,1);
+const before=JSON.stringify(p.board);
+const action=C.mergeAction(p,0,1);
+assert.equal(JSON.stringify(p.board),before);
+assert.equal(C.merge(g,p,0,1),Boolean(action));
+}
+});
