@@ -20,6 +20,31 @@ const defs=[
 ["ASSASSIN","Ассасин","#f2638e",8,1.3,"При слиянии удаляет точку случайного кубика соперника."],
 ["COMBO","Комбо","#edb6ff",13,.9,"Урон увеличивается после слияний."],
 ["YIN YANG","Инь-Ян","#e0e6f3",18,1.1,"Полные линии активируют гармонию."]];
+
+// Original NORA art direction. Normalized glyph geometry is shared by SVG menu icons and Pixi textures.
+// Each motif is a list of [coordinates, closed] paths on a 32x32 coordinate system centered at 0.
+const skins=[
+["#42576c","#b7e5ff",[[[-14,-8,0,-8,6,-13],0],[[-15,0,9,0,14,-5],0],[[-12,8,2,8,8,13],0]]],
+["#a62925","#ffd18b",[[[0,-15,6,-5,11,-8,14,4,8,13,0,15,-9,10,-13,2,-7,-7,-4,0],1],[[0,2,5,8,0,12,-5,8],1]]],
+["#17618a","#d8f8ff",[[[0,-15,0,15],0],[[-13,-7,13,7],0],[[-13,7,13,-7],0],[[-5,-10,0,-5,5,-10],0],[[-5,10,0,5,5,10],0]]],
+["#8b5a11","#fff4a8",[[[4,-16,-11,2,-2,2,-6,16,12,-4,2,-4],1]]],
+["#495567","#ecf1ff",[[[-14,-7,-5,-14,9,-14,14,-7,14,8,6,14,-8,14,-14,6],1],[[-7,-7,7,-7,7,7,-7,7],1],[[-14,0,-7,0],0],[[7,0,14,0],0]]],
+["#32621e","#cfff9d",[[[0,-15,12,4,12,9,6,14,-6,14,-12,9,-12,4],1],[[-5,3,-2,7,3,7,6,3],0]]],
+["#8e235b","#ffd1ea",[[[0,-15,3,-5,13,-10,7,0,14,8,3,6,0,15,-3,6,-14,8,-7,0,-13,-10,-3,-5],1]]],
+["#92752d","#fff7c7",[[[0,-15,0,15],0],[[-15,0,15,0],0],[[-10,-10,10,10],0],[[-10,10,10,-10],0],[[0,-7,7,0,0,7,-7,0],1]]],
+["#21764b","#c5ffd3",[[[0,14,0,-3,-10,-11,-13,-5,-5,2,0,2],0],[[0,-3,10,-14,14,-9,9,1,0,6],0],[[-10,14,10,14],0]]],
+["#6544a9","#e7d5ff",[[[-14,5,-12,-12,-3,-6,0,-15,5,-6,13,-12,14,5,7,12,-7,12],1],[[-8,2,-3,0],0],[[3,0,8,2],0]]],
+["#236e69","#b3fff0",[[[-14,-10,-3,-14,4,-6,0,2,-10,5,-14,-2],1],[[0,2,10,-2,14,6,8,14,-3,12,-5,7],1]]],
+["#a75121","#ffe3ae",[[[-5,-15,5,-15,5,-5,15,-5,15,5,5,5,5,15,-5,15,-5,5,-15,5,-15,-5,-5,-5],1]]],
+["#912d45","#ffd0d5",[[[0,-15,12,-4,9,7,0,15,-9,7,-12,-4],1],[[0,-7,5,0,0,7,-5,0],1]]],
+["#334b9d","#c4dcff",[[[-14,-14,14,-14,14,14,-14,14],1],[[0,-10,10,0,0,10,-10,0],1],[[-14,-14,-7,-7],0],[[14,14,7,7],0]]],
+["#514b99","#d7ddff",[[[-14,-6,12,-6,6,-12],0],[[12,-6,6,0],0],[[14,6,-12,6,-6,0],0],[[-12,6,-6,12],0]]],
+["#711a3f","#ffb5d4",[[[-14,-14,14,-14,4,-2,0,15,-4,-2],1],[[-8,-9,-2,-5],0],[[8,-9,2,-5],0]]],
+["#753997","#fae1ff",[[[-14,8,-7,1,0,8,7,1,14,8],0],[[-14,-2,-7,-9,0,-2,7,-9,14,-2],0],[[-7,12,7,12],0]]],
+["#384052","#ffffff",[[[0,-15,10,-11,15,0,10,11,0,15,-10,11,-15,0,-10,-11],1],[[0,-15,6,-9,6,-3,0,0,-6,4,-6,10,0,15],0]]]
+];
+const bossSkins={
+KNIGHT:["#657bc2","#d8e6ff",4],SILENCE:["#8265af","#e3d3ff",9],LEON:["#b67537","#ffe3ac",6],SNAKE:["#479b61","#c0ffad",5],MAGICIAN:["#9c4a9d","#fbd0ff",16],GUARDIAN:["#507baf","#c0f1ff",13],HEALER:["#4c956f","#c6ffe0",11]};
 const rarities=[0,0,0,1,0,1,1,1,3,3,2,3,2,3,2,3,3,3];
 const dice=defs.map((d,i)=>({id:i,name:d[0],ru:d[1],color:d[2],damage:d[3],interval:d[4],description:d[5],rarity:rarities[i]}));
 const pips=[[],[[0,0]],[[-1,-1],[1,1]],[[-1,-1],[0,0],[1,1]],[[-1,-1],[1,-1],[-1,1],[1,1]],[[-1,-1],[1,-1],[0,0],[-1,1],[1,1]],[[-1,-1],[-1,0],[-1,1],[1,-1],[1,0],[1,1]],[[-1,-1],[-1,0],[-1,1],[1,-1],[1,0],[1,1],[0,0]]];
@@ -119,5 +144,5 @@ for(let a=0;a<15;a++)for(let b=0;b<15;b++){const action=mergeAction(p,a,b);if(ac
 summon(g,p)}
 function tick(g,dt){if(g.done)return;g.time+=dt;if(g.time>=g.nextBoss){spawn(g,g.you,true);if(g.opp)spawn(g,g.opp,true);emit(g,"boss",g.you,-1);g.wave++;g.nextBoss+=45}update(g,g.you,dt);if(g.opp){update(g,g.opp,dt);bot(g,g.opp,dt)}
 g.shots=g.shots.filter(s=>{if(s.e.dead||s.e.h<=0)return false;s.age+=dt;const [a,b]=path(s.e.pos),t=Math.min(1,s.age/s.dur),ox=s.x,oy=s.y;s.x=s.sx+(a-s.sx)*t;s.y=s.sy+(b-s.sy)*t-Math.sin(t*Math.PI)*s.arc;s.angle=Math.atan2(s.y-oy,s.x-ox);if(t>=1){hit(g,s,a,b);return false}return true});settle(g,g.you);if(g.opp)settle(g,g.opp);g.done=g.you.hp===0||g.opp?.hp===0;}
-global.NoraDiceCore={dice,pips,costs,bosses,enemyTypes,tactics,canTactic,tactic,waveStats,create,add,summon,power,mergeAction,merge,tick,spawn,pos,path};
+global.NoraDiceCore={dice,pips,skins,bossSkins,costs,bosses,enemyTypes,tactics,canTactic,tactic,waveStats,create,add,summon,power,mergeAction,merge,tick,spawn,pos,path};
 })(typeof window==="undefined"?globalThis:window);

@@ -69,10 +69,10 @@ function previewStep(s,dt){
     C.tick(g,dt);
   }
   for(const e of g.events.splice(0)){
-    if(!["hit","arc","summon","merge","assassin","kill"].includes(e.kind))continue;
+    if(!["fire","hit","arc","summon","merge","assassin","kill"].includes(e.kind))continue;
     const xy=e.k>=0?C.pos(e.k):[e.x,e.y];
     if(!Number.isFinite(xy[0])||!Number.isFinite(xy[1]))continue;
-    s.fx.push({kind:e.kind,x:xy[0],y:xy[1],a:e.a,b:e.b,i:e.i??i,enemy:e.p!==p,life:.45,max:.45});
+    s.fx.push({kind:e.kind==="fire"?"recoil":e.kind==="hit"?"impact":e.kind==="kill"?"death":e.kind==="merge"?"fusion":e.kind,x:xy[0],y:xy[1],a:e.a,b:e.b,i:e.i??i,enemy:e.p!==p,life:.45,max:.45});
   }
   s.fx=s.fx.filter(f=>(f.life-=dt)>0).slice(-90);
   return s;
@@ -163,7 +163,8 @@ else if(k==="power"){tone(350,700,.13,.05);tone(700,1050,.15,.03,"sine",.06)}
 else tone(700,420,.065,.02)
 }
 let serial=0;
-function art(i,n=1){const c=D[i].color,id="diceGrad"+(++serial);return '<svg viewBox="0 0 72 72" aria-hidden="true"><defs><linearGradient id="'+id+'" x1="0%" y1="0%" x2="100%" y2="100%"><stop stop-color="'+c+'" stop-opacity=".53"/><stop offset=".55" stop-color="'+c+'" stop-opacity=".07"/><stop offset="1" stop-color="'+c+'" stop-opacity=".3"/></linearGradient></defs><rect x="8" y="10" width="56" height="57" rx="13" fill="#050609" stroke="'+c+'" stroke-opacity=".25"/><rect x="8" y="5" width="56" height="56" rx="13" fill="url(#'+id+')" stroke="'+c+'" stroke-opacity=".8"/><rect x="12" y="9" width="48" height="48" rx="10" fill="none" stroke="#fff" stroke-opacity=".17"/>'+C.pips[n].map(([x,y])=>'<circle cx="'+(36+x*14)+'" cy="'+(33+y*14)+'" r="7" fill="'+c+'" opacity=".14"/><circle cx="'+(36+x*14)+'" cy="'+(33+y*14)+'" r="4.8" fill="'+c+'"/><circle cx="'+(35+x*14)+'" cy="'+(32+y*14)+'" r="1.6" fill="#fff" opacity=".8"/>').join("")+'</svg>'}
+function art(i,n=1){const c=D[i].color,[base,accent,paths]=C.skins[i],id="diceGrad"+(++serial),border="diceBorder"+serial;const motif=paths.map(([xy,closed])=>'<'+(closed?'polygon':'polyline')+' points="'+xy.reduce((a,v,k)=>k%2?a+v+" ":a+v+",","")+'" fill="'+(closed?accent:"none")+'" fill-opacity=".09" stroke="'+accent+'" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" opacity=".65"/>').join("");
+return '<svg viewBox="0 0 72 72" aria-hidden="true"><defs><linearGradient id="'+id+'" x1="0%" y1="0%" x2="95%" y2="100%"><stop stop-color="'+base+'"/><stop offset=".48" stop-color="#151a29"/><stop offset="1" stop-color="'+base+'"/></linearGradient><linearGradient id="'+border+'"><stop stop-color="'+accent+'"/><stop offset="1" stop-color="'+c+'"/></linearGradient></defs><rect x="7" y="12" width="58" height="56" rx="13" fill="#030408"/><rect x="7" y="5" width="58" height="58" rx="13" fill="url(#'+id+')" stroke="url(#'+border+')" stroke-width="1.7"/><path d="M17 8H54L61 15M11 49L18 60H55" fill="none" stroke="'+accent+'" stroke-opacity=".43" stroke-width="1.5"/><rect x="11" y="9" width="50" height="50" rx="10" fill="none" stroke="#fff" stroke-opacity=".17"/><g transform="translate(36 34) scale(1.43)">'+motif+'</g>'+C.pips[n].map(([x,y])=>'<circle cx="'+(36+x*14)+'" cy="'+(34+y*14)+'" r="6.8" fill="#080b13" stroke="'+accent+'" stroke-opacity=".72" stroke-width=".8"/><circle cx="'+(36+x*14)+'" cy="'+(34+y*14)+'" r="4.25" fill="'+accent+'"/><circle cx="'+(35+x*14)+'" cy="'+(33+y*14)+'" r="1.5" fill="#fff" opacity=".9"/>').join("")+(n>=5?'<path d="M6 22V12L12 6H22M50 63H60L66 57V47" fill="none" stroke="'+accent+'" stroke-width="2.1"/>':"")+'</svg>'}
 const btn=(a,label,i="",cl="dice-secondary")=>'<button type="button" class="'+cl+'" data-dice="'+a+'" data-i="'+i+'">'+label+'</button>';
 
 function iconBtn(a,n,label){return '<button type="button" class="dice-iconbtn" data-dice="'+a+'" aria-label="'+label+'" title="'+label+'">'+glyph(n)+'</button>'}
@@ -198,7 +199,7 @@ if(source>=0){const action=C.mergeAction(g.you,source,k);if(action&&C.merge(g,g.
 hud();const token=S.sceneToken;Promise.resolve().then(()=>window.NoraDiceRender.create(cv,C,{height:h,resolution:Math.min(2,window.devicePixelRatio||1),reducedMotion:!!window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches,onLost:()=>{if(token===S.sceneToken)renderFail()}})).then(r=>{if(S.dead||token!==S.sceneToken||S.renderFailed){r.destroy();return}S.scene=r;S.loadingScene=false;S.notice="";hud();draw();if(!S.renderFailed)S.raf=requestAnimationFrame(loop)}).catch(()=>{if(!S.dead&&token===S.sceneToken)renderFail()})}
 function offset(p){return S.game.opp&&p===S.game.you?222:0}
 function eventFx(e){const g=S.game,p=e.p,y0=offset(p),c=D[e.i]?.color||"#cad6ef",local=!p.bot;let [x,y]=e.k>=0?C.pos(e.k):[e.x||0,e.y||0];y+=y0;
-if(e.kind==="fire"){if(local&&e.i===0)sfx("wind");return}
+if(e.kind==="fire"){if(local&&e.i===0)sfx("wind");S.fx.push({kind:"recoil",x,y,i:e.i,c,life:.15,max:.15});if(S.fx.length>280)S.fx.splice(0,S.fx.length-280);return}
 if(e.kind==="hit"&&local&&e.i!==0)sfx(["wind","fire","ice","electric","iron","poison"][e.i]||"tick");
 if(["merge","summon","boss","hurt"].includes(e.kind)&&local)sfx(e.kind);
 if(e.kind==="boss"&&local)S.notice=e.name?"Босс: "+(bosses.find(b=>b[0]===e.name)?.[1]||e.name):"Босс на маршруте!";
@@ -209,8 +210,8 @@ if(e.kind==="hurt"&&local)S.notice="Прорыв обороны!";
 if(e.kind==="arc"){S.fx.push({kind:"arc",x,y,a:e.a,b:e.b+y0,c,life:.2,max:.2});return}
 if(["hurt","boss"].includes(e.kind))return;
 const big=e.kind==="merge"||e.kind==="hit"&&e.i===1,rad=big?34:e.kind==="summon"?22:13;
-S.fx.push({kind:"ring",x,y,c,life:.32,max:.32,rad});
-for(let j=0;j<(big?12:4);j++){const a=Math.random()*6.283,v=22+Math.random()*65;S.fx.push({kind:"spark",x,y,c,life:.35,max:.35,vx:Math.cos(a)*v,vy:Math.sin(a)*v})}
+S.fx.push({kind:e.kind==="hit"?"impact":e.kind==="kill"?"death":e.kind==="merge"?"fusion":e.kind==="summon"?"summon":"ring",x,y,i:e.i,c,life:.36,max:.36,rad});
+for(let j=0;j<(big?12:4);j++){const a=Math.random()*6.283,v=22+Math.random()*65;S.fx.push({kind:"spark",x,y,i:e.i,c,life:.35,max:.35,vx:Math.cos(a)*v,vy:Math.sin(a)*v})}
 if(S.fx.length>280)S.fx.splice(0,S.fx.length-280)
 }
 function events(){for(const e of S.game.events.splice(0))eventFx(e)}

@@ -200,3 +200,8 @@ body:has(#app[data-screen="dice"])::before,body:has(#app[data-screen="dice"])::a
 
 #dice-root .dice-canvas,#dice-root .dice-preview canvas{image-rendering:auto;display:block;touch-action:none}
 #dice-root .dice-preview canvas{pointer-events:none}
+
+/* Original NORA dice skins: keep rank pips readable at small sizes. */
+#dice-root .dice-card svg{filter:drop-shadow(0 3px 4px #0006)}
+#dice-root .dice-collect .dice-rarity{letter-spacing:.35px}
+#dice-root .dice-die-hero .dice-hero-art{filter:drop-shadow(0 8px 13px #0007)}

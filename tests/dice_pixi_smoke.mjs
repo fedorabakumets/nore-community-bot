@@ -12,8 +12,8 @@ const C=window.NoraDiceCore;
 const canvas=document.getElementById("battle"),g=C.create([0,1,2,3,4],"duel",()=>.25);
 const scene=await createRenderer(canvas,C,{height:444,resolution:1});
 for(let i=0;i<5;i++){C.add(g,g.you,i,i+1,i);C.add(g,g.opp,i,i+1,i)}
-C.spawn(g,g.you,true);
-for(let f=0;f<120;f++){C.tick(g,1/60);if(f%4===0)scene.draw(g,{selected:0,drag:-1,fx:[]})}
+for(let i=0;i<C.bosses.length;i++){g.wave=i+1;const boss=C.spawn(g,g.you,true);boss.pos=30+i*32;}g.wave=3;C.spawn(g,g.you,false,false,"runner");C.spawn(g,g.you,false,false,"tank");
+for(let f=0;f<120;f++){C.tick(g,1/60);if(f%4===0)scene.draw(g,{selected:0,drag:-1,fx:[...Array.from({length:6},(_,i)=>({kind:"impact",i,x:35+i*50,y:80,life:.2,max:.4,rad:15})),{kind:"fusion",x:180,y:108,i:9,life:.2,max:.4,rad:20}]})}
 const gl=canvas.getContext("webgl2")||canvas.getContext("webgl");
 if(!gl||gl.isContextLost())throw Error("Missing WebGL context");
 scene.destroy();
