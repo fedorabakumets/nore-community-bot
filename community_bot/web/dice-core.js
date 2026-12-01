@@ -24,8 +24,17 @@ const rarities=[0,0,0,1,0,1,1,1,3,3,2,3,2,3,2,3,3,3];
 const dice=defs.map((d,i)=>({id:i,name:d[0],ru:d[1],color:d[2],damage:d[3],interval:d[4],description:d[5],rarity:rarities[i]}));
 const pips=[[],[[0,0]],[[-1,-1],[1,1]],[[-1,-1],[0,0],[1,1]],[[-1,-1],[1,-1],[-1,1],[1,1]],[[-1,-1],[1,-1],[0,0],[-1,1],[1,1]],[[-1,-1],[-1,0],[-1,1],[1,-1],[1,0],[1,1]],[[-1,-1],[-1,0],[-1,1],[1,-1],[1,0],[1,1],[0,0]]];
 const costs=[0,100,200,400,700], length=814;
+const bosses=[
+["KNIGHT","Рыцарь","Меняет типы кубов, сохраняя ранг."],["SILENCE","Тишина","Отключает три случайных куба на 5 секунд."],["LEON","Леон","Может уменьшить ранг кубов."],["SNAKE","Змея","Призывает трёх дополнительных врагов."],["MAGICIAN","Маг","Уничтожает один случайный куб."],["GUARDIAN","Страж","Получает щит на 6 секунд: −50% входящего урона."],["HEALER","Целитель","Восстанавливает 25% максимального HP себе и врагам рядом."]];
+const enemyTypes={normal:{hp:1,speed:1,reward:10},runner:{hp:.65,speed:1.55,reward:12},tank:{hp:2.6,speed:.65,reward:22}};
+const tactics={freeze:{cost:40,duration:4},boost:{cost:60,duration:5}};
+function canTactic(g,p,id){return !g.done&&Object.hasOwn(tactics,id)&&p.tacticCd<=0&&p.sp>=tactics[id].cost&&(id==="freeze"?p.enemies.some(e=>e.h>0):p.board.some(Boolean))}
+function tactic(g,p,id){if(!canTactic(g,p,id))return false;p.sp-=tactics[id].cost;p.tacticCd=20;p[id]=tactics[id].duration;emit(g,"tactic",p,-1,{id});return true}
+function enemyType(g,p){const n=++p.spawnCount;if(g.wave>=3&&n%7===0)return "tank";if(g.wave>=2&&n%4===0)return "runner";return "normal"}
+function waveStats(w){return {hp:(55+20*w)*Math.pow(1.20,w-1),interval:Math.max(.55,1.35-w*.045),speed:Math.min(70,32+w*2)}}
+
 const choose=(a,rng)=>a[Math.floor(rng()*a.length)];
-function player(pool,training=false,bot=false){return {pool:pool.slice(),bot,board:Array(15).fill(null),sp:training?500:100,cost:10,power:Array(dice.length).fill(1),hp:3,kills:0,combo:0,enemies:[],spawn:.6,queued:0,transfer:0,ai:.8}}
+function player(pool,training=false,bot=false){return {pool:pool.slice(),bot,board:Array(15).fill(null),sp:training?500:100,cost:10,power:Array(dice.length).fill(1),hp:3,kills:0,combo:0,enemies:[],spawn:.6,queued:0,transfer:0,ai:.8,spawnCount:0,tacticCd:0,freeze:0,boost:0,bossKills:0,damage:0}}
 function create(pool,mode="training",rng=Math.random,levels=[]){
 if(pool.length!==5||new Set(pool).size!==5||pool.some(i=>!dice[i]))throw Error("Invalid deck");
 return {you:player(pool,mode==="training"),opp:mode==="duel"?player([0,1,2,3,4],false,true):null,mode,rng,levels,time:0,wave:1,nextBoss:45,shots:[],events:[],done:false};
@@ -62,14 +71,16 @@ emit(g,"merge",p,b,{i});return true;
 }
 function pos(k){return [72+k%5*54,63+Math.floor(k/5)*45]}
 function path(s){return s<=324?[18+s,29]:s<=490?[342,29+s-324]:[342-(s-490),195]}
-function spawn(g,p,boss=false,transfer=false){const hp=(55+20*g.wave)*Math.pow(1.26,g.wave-1)*(boss?9:1);const e={pos:0,h:hp,max:hp,boss,transfer,ice:0,slow:0,poison:0,pd:0,flash:0,dead:false,kind:boss?["KNIGHT","SILENCE","LEON","SNAKE","MAGICIAN"][(g.wave-1)%5]:"",skill:7};p.enemies.push(e);return e}
+function spawn(g,p,boss=false,transfer=false,variant="normal"){const type=boss?"normal":Object.hasOwn(enemyTypes,variant)?variant:"normal",hp=waveStats(g.wave).hp*(boss?10:enemyTypes[type].hp);const e={pos:0,h:hp,max:hp,boss,transfer,type,ice:0,slow:0,poison:0,pd:0,flash:0,dead:false,shield:0,warned:false,kind:boss?bosses[(g.wave-1)%bosses.length][0]:"",skill:7};p.enemies.push(e);return e}
+function damage(p,e,n){if(e.h<=0)return;const value=n*(e.shield>0?.5:1);p.damage+=Math.min(e.h,value);e.h-=value}
+
 function adjacent(a,b){return a!==b&&Math.abs(a%5-b%5)<=1&&Math.abs(Math.floor(a/5)-Math.floor(b/5))<=1}
 function harmony(p,k){const r=Math.floor(k/5),c=k%5,h=[0,1,2,3,4].every(j=>p.board[r*5+j]?.i===17),v=[0,1,2].every(j=>p.board[j*5+c]?.i===17);return h&&v?5:h||v?2:1}
 function fire(g,p,k,u,e,d){const i=u.i,[x,y]=pos(k),[a,b]=path(e.pos),speed=[520,230,340,650,300,260][i]||420;const shot={p,e,i,d,power:p.power[i],sx:x,sy:y,x,y,age:0,dur:Math.max(.06,Math.hypot(a-x,b-y)/speed),arc:i===1?28:i===5?17:0,angle:0};if(g.shots.length<300)g.shots.push(shot);else hit(g,shot,a,b);emit(g,"fire",p,k,{i});}
-function hit(g,s,x,y){const {p,e,i,d,power}=s;if(e.dead||e.h<=0)return;e.h-=d;e.flash=.1;
-if(i===1){for(const f of p.enemies){const [a,b]=path(f.pos);if(f!==e&&f.h>0&&Math.hypot(a-x,b-y)<35){f.h-=d*.7;f.flash=.12}}}
+function hit(g,s,x,y){const {p,e,i,power}=s;let {d}=s;if(e.dead||e.h<=0)return;const synergy=(i===1&&e.ice>=2)||(i===3&&e.poison>0);if(synergy){d*=1.3;emit(g,"synergy",p,-1,{i,x,y});}damage(p,e,d);e.flash=.1;
+if(i===1){for(const f of p.enemies){const [a,b]=path(f.pos);if(f!==e&&f.h>0&&Math.hypot(a-x,b-y)<35){damage(p,f,d*.7);f.flash=.12}}}
 if(i===2){e.ice=Math.min(3,e.ice+1);e.slow=Math.min(.5,e.ice*(.08+.02*(power-1)))}
-if(i===3){let last=e,es=p.enemies.filter(f=>f!==e&&f.h>0);for(let j=0;j<2&&es.length;j++){const [a,b]=path(last.pos);es.sort((u,v)=>dist(u,a,b)-dist(v,a,b));const f=es.shift(),[xx,yy]=path(f.pos);if(Math.hypot(xx-a,yy-b)>85)break;f.h-=d*(j===0?.7:.3);f.flash=.13;emit(g,"arc",p,-1,{i,x:a,y:b,a:xx,b:yy});last=f}}
+if(i===3){let last=e,es=p.enemies.filter(f=>f!==e&&f.h>0);for(let j=0;j<2&&es.length;j++){const [a,b]=path(last.pos);es.sort((u,v)=>dist(u,a,b)-dist(v,a,b));const f=es.shift(),[xx,yy]=path(f.pos);if(Math.hypot(xx-a,yy-b)>85)break;damage(p,f,d*(j===0?.7:.3));f.flash=.13;emit(g,"arc",p,-1,{i,x:a,y:b,a:xx,b:yy});last=f}}
 if(i===5){e.poison=4;e.pd=Math.max(e.pd,8+power*5)}
 emit(g,"hit",p,-1,{i,x,y});}
 function dist(e,x,y){const[a,b]=path(e.pos);return Math.hypot(a-x,b-y)}
@@ -79,23 +90,34 @@ if(e.kind==="SILENCE")for(let j=0;j<3&&keys.length;j++)p.board[keys.splice(Math.
 if(e.kind==="LEON")for(const k of keys)if(p.board[k].p>1&&g.rng()<.45)p.board[k].p--;
 if(e.kind==="SNAKE")for(let j=0;j<3;j++)spawn(g,p);
 if(e.kind==="MAGICIAN"&&keys.length)p.board[choose(keys,g.rng)]=null;
+if(e.kind==="GUARDIAN")e.shield=6;
+if(e.kind==="HEALER")for(const f of p.enemies)if(f.h>0&&Math.abs(f.pos-e.pos)<=110)f.h=Math.min(f.max,f.h+f.max*.25);
 emit(g,"boss",p,-1,{name:e.kind})}
 function update(g,p,dt){
-p.spawn-=dt;if(p.spawn<=0){spawn(g,p);p.spawn=Math.max(.43,1.25-g.wave*.045)}
+p.tacticCd=Math.max(0,p.tacticCd-dt);p.freeze=Math.max(0,p.freeze-dt);p.boost=Math.max(0,p.boost-dt);
+p.spawn-=dt;if(p.spawn<=0){spawn(g,p,false,false,enemyType(g,p));p.spawn=waveStats(g.wave).interval}
 if(p.queued>0){p.transfer-=dt;if(p.transfer<=0){p.queued--;spawn(g,p,false,true);p.transfer=.32}}
-for(const e of p.enemies){e.pos+=(32+g.wave*2)*(1-e.slow)*(e.boss?.67:1)*dt;e.flash=Math.max(0,e.flash-dt);if(e.poison>0){e.poison-=dt;e.h-=e.pd*dt}if(e.boss&&e.h>0){e.skill-=dt;if(e.skill<=0){skill(g,p,e);e.skill=12}}}
+for(const e of p.enemies){e.pos+=waveStats(g.wave).speed*(1-e.slow)*(e.boss?.67:enemyTypes[e.type].speed)*(p.freeze>0?.55:1)*dt;e.flash=Math.max(0,e.flash-dt);e.shield=Math.max(0,e.shield-dt);if(e.poison>0){damage(p,e,e.pd*Math.min(dt,e.poison));e.poison=Math.max(0,e.poison-dt)}if(e.boss&&e.h>0&&e.pos<length){e.skill-=dt;if(!e.warned&&e.skill<=2){e.warned=true;emit(g,"warning",p,-1,{name:e.kind})}if(e.skill<=0){skill(g,p,e);e.skill=12;e.warned=false}}}
 for(let k=0;k<15;k++){let u=p.board[k];if(!u)continue;if(u.silence>0){u.silence-=dt;continue}
 if(u.i===8&&u.p<7){u.grow-=dt;if(u.grow<=0){let i=choose(p.pool,g.rng);p.board[k]=make(i,u.p+1);emit(g,"merge",p,k,{i});continue}}
 u.cd-=dt;if(u.cd>0)continue;
 const es=p.enemies.filter(e=>e.h>0&&e.pos<length).sort((a,b)=>b.pos-a.pos);if(!es.length)continue;
-const i=u.i,t=dice[i],pow=p.power[i],e=i===4?es.reduce((a,b)=>a.h>b.h?a:b):i===5?choose(es,g.rng):es[0];let d=t.damage*(1+.32*(pow-1))*(1+(p.bot?0:(g.levels[i]||0)*.05)),haste=1,crit=.05;
+const i=u.i,t=dice[i],pow=p.power[i],e=i===4?es.reduce((a,b)=>a.h>b.h?a:b):i===5?choose(es,g.rng):es[0];let d=t.damage*(1+.32*(pow-1))*(1+(p.bot?0:(g.levels[i]||0)*.05)),haste=p.boost>0?1.4:1,crit=.05;
 for(let j=0;j<15;j++){const v=p.board[j];if(!v||!adjacent(k,j)||v.silence>0)continue;if(v.i===7)haste+=.07*v.p;if(v.i===6)crit+=.025*v.p}
 if(i===4&&e.boss)d*=2;if(i===16)d+=p.combo*7;if(i===17){const f=harmony(p,k);d*=f;if(f===5)haste*=2}if(g.rng()<Math.min(.65,crit))d*=2;
 fire(g,p,k,u,e,d);u.cd+=t.interval/u.p/Math.min(3,haste);u.cd=Math.max(0,u.cd)}
 }
-function settle(g,p){p.enemies=p.enemies.filter(e=>{if(e.h<=0){e.dead=true;p.sp+=e.boss?100:10;p.kills++;const o=rival(g,p);if(o&&!e.boss&&!e.transfer)o.queued=Math.min(16,o.queued+1);const[x,y]=path(e.pos);emit(g,"kill",p,-1,{x,y,boss:e.boss});return false}if(e.pos>=length){e.dead=true;p.hp=Math.max(0,p.hp-(e.boss?2:1));emit(g,"hurt",p,-1);return false}return true})}
-function bot(g,p,dt){p.ai-=dt;if(p.ai>0)return;p.ai=.7;if(p.board.filter(Boolean).length<12&&summon(g,p))return;if(p.sp>=100&&g.rng()<.4){const i=choose(p.pool.filter(i=>p.power[i]<5),g.rng);if(i!==undefined&&power(p,i))return}for(let a=0;a<15;a++)for(let b=0;b<15;b++)if(merge(g,p,a,b))return;summon(g,p)}
+function settle(g,p){p.enemies=p.enemies.filter(e=>{if(e.h<=0){e.dead=true;p.sp+=e.boss?125:enemyTypes[e.type].reward;p.kills++;if(e.boss)p.bossKills++;const o=rival(g,p);if(o&&!e.boss&&!e.transfer)o.queued=Math.min(16,o.queued+1);const[x,y]=path(e.pos);emit(g,"kill",p,-1,{x,y,boss:e.boss});return false}if(e.pos>=length){e.dead=true;p.hp=Math.max(0,p.hp-(e.boss?2:1));emit(g,"hurt",p,-1);return false}return true})}
+function bot(g,p,dt){p.ai-=dt;if(p.ai>0)return;p.ai=.75;const occupied=p.board.filter(Boolean).length;
+if(p.enemies.some(e=>e.pos>610)&&tactic(g,p,"freeze"))return;
+if(occupied<9&&summon(g,p))return;
+if(occupied>=5&&p.enemies.some(e=>e.boss)&&tactic(g,p,"boost"))return;
+const ranked=p.pool.map(i=>({i,n:p.board.filter(u=>u?.i===i).reduce((n,u)=>n+u.p,0)})).filter(x=>x.n>0&&p.power[x.i]<5&&p.sp>=costs[p.power[x.i]]).sort((a,b)=>b.n-a.n);
+if(ranked.length&&(occupied>=12||g.rng()<.4)&&power(p,ranked[0].i))return;
+if(occupied<13&&summon(g,p))return;
+for(let a=0;a<15;a++)for(let b=0;b<15;b++){const action=mergeAction(p,a,b);if(action&&action!=="switch"&&merge(g,p,a,b))return}
+summon(g,p)}
 function tick(g,dt){if(g.done)return;g.time+=dt;if(g.time>=g.nextBoss){spawn(g,g.you,true);if(g.opp)spawn(g,g.opp,true);emit(g,"boss",g.you,-1);g.wave++;g.nextBoss+=45}update(g,g.you,dt);if(g.opp){update(g,g.opp,dt);bot(g,g.opp,dt)}
 g.shots=g.shots.filter(s=>{if(s.e.dead||s.e.h<=0)return false;s.age+=dt;const [a,b]=path(s.e.pos),t=Math.min(1,s.age/s.dur),ox=s.x,oy=s.y;s.x=s.sx+(a-s.sx)*t;s.y=s.sy+(b-s.sy)*t-Math.sin(t*Math.PI)*s.arc;s.angle=Math.atan2(s.y-oy,s.x-ox);if(t>=1){hit(g,s,a,b);return false}return true});settle(g,g.you);if(g.opp)settle(g,g.opp);g.done=g.you.hp===0||g.opp?.hp===0;}
-global.NoraDiceCore={dice,pips,costs,create,add,summon,power,mergeAction,merge,tick,spawn,pos,path};
+global.NoraDiceCore={dice,pips,costs,bosses,enemyTypes,tactics,canTactic,tactic,waveStats,create,add,summon,power,mergeAction,merge,tick,spawn,pos,path};
 })(typeof window==="undefined"?globalThis:window);

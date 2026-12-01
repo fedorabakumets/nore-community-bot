@@ -109,3 +109,19 @@ assert.equal(JSON.stringify(p.board),before);
 assert.equal(C.merge(g,p,0,1),Boolean(action));
 }
 });
+
+
+test("enemy variants, tactical skills, cooldowns and new bosses",()=>{
+const g=make([0,1,2,3,4],"survival"),p=g.you;
+const normal=C.spawn(g,p),runner=C.spawn(g,p,false,false,"runner"),tank=C.spawn(g,p,false,false,"tank");
+assert.ok(runner.max<normal.max&&tank.max>normal.max);
+assert.equal(C.tactic(g,p,"freeze"),true);assert.equal(p.sp,60);assert.equal(C.tactic(g,p,"freeze"),false);
+C.tick(g,.1);assert.ok(runner.pos>normal.pos&&normal.pos>tank.pos);assert.ok(p.freeze>0);
+p.tacticCd=0;C.add(g,p,0,1,0);assert.equal(C.tactic(g,p,"boost"),true);assert.equal(p.sp,0);
+g.wave=6;const guard=C.spawn(g,p,true);guard.skill=.001;C.tick(g,.01);assert.ok(guard.shield>0);assert.ok(g.events.some(e=>e.kind==="warning"&&e.name==="GUARDIAN"));
+g.wave=7;const healer=C.spawn(g,p,true);healer.h=healer.max/2;healer.skill=.001;C.tick(g,.01);assert.ok(healer.h>healer.max/2);
+});
+test("elemental combination increases real damage",()=>{
+const run=(ice)=>{const g=C.create([0,1,2,3,4],"training",()=>.99),p=g.you;C.add(g,p,1,1,7);const e=C.spawn(g,p);e.pos=50;e.h=e.max=2000;e.ice=ice;p.spawn=Infinity;for(let i=0;i<60;i++)C.tick(g,.01);return {damage:2000-e.h,events:g.events}};
+const base=run(0),combo=run(2);assert.ok(combo.damage>base.damage);assert.ok(combo.events.some(e=>e.kind==="synergy"));
+});
