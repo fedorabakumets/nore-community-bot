@@ -2,9 +2,12 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import pytest
+from aiogram.dispatcher.event.bases import SkipHandler
+
 from community_bot.database import Database
 from community_bot.main import configure_commands
-from community_bot.onboarding_invites import entry_keyboard
+from community_bot.onboarding_invites import request_link
 from community_bot.routers.group import community_join_request
 from community_bot.routers.life import captcha_join_request, captcha_ok
 from community_bot.routers.private import _notify_application_decision
@@ -17,7 +20,7 @@ def settings():
         moderator_ids=frozenset(),
         reviewers=frozenset({99}),
         community_chat_id=-100123456,
-        community_invite_url="https://t.me/+NoraTest",
+        community_invite_url="https://t.me/+legacy-direct",
     )
 
 
@@ -26,6 +29,7 @@ def bot():
         me=AsyncMock(return_value=SimpleNamespace(username="nora_community_bot")),
         send_message=AsyncMock(),
         approve_chat_join_request=AsyncMock(),
+        create_chat_invite_link=AsyncMock(return_value=SimpleNamespace(invite_link="https://t.me/+request")),
     )
 
 
@@ -41,12 +45,15 @@ async def test_command_menu_keeps_commands_only_in_community_chat():
     assert all([command.command for command in call.args[0]] == ['commands'] for call in group)
 
 
-def test_invite_card_has_real_join_button_and_no_invalid_link():
-    markup = entry_keyboard(settings(), bot_username="nora_community_bot")
-    assert markup.inline_keyboard[0][0].url == "https://t.me/+NoraTest"
-    assert markup.inline_keyboard[1][0].url.endswith("?startapp")
-    invalid = SimpleNamespace(community_invite_url="javascript:alert(1)")
-    assert entry_keyboard(invalid).inline_keyboard == []
+async def test_request_link_is_generated_with_manual_review_and_reused():
+    client = bot()
+    config = settings()
+    assert await request_link(client, config) == "https://t.me/+request"
+    assert await request_link(client, config) == "https://t.me/+request"
+    client.create_chat_invite_link.assert_awaited_once()
+    request = client.create_chat_invite_link.await_args
+    assert request.args == (config.community_chat_id,)
+    assert request.kwargs["creates_join_request"] is True
 
 
 async def test_chat_join_requests_stay_pending_even_with_an_approved_questionnaire(tmp_path, monkeypatch):
@@ -63,7 +70,8 @@ async def test_chat_join_requests_stay_pending_even_with_an_approved_questionnai
         approve=AsyncMock(),
         decline=AsyncMock(),
     )
-    await captcha_join_request(req, db, client, settings())
+    with pytest.raises(SkipHandler):
+        await captcha_join_request(req, db, client, settings())
     await community_join_request(req, db, settings())
     application_id = await db.create_application(7, {"name": "Анна"})
     await db.decide_application(application_id, 99, "approved", None)
@@ -88,7 +96,7 @@ async def test_legacy_captcha_button_does_not_approve_telegram_join(tmp_path):
     client.approve_chat_join_request.assert_not_awaited()
 
 
-async def test_manual_admission_accepts_pending_telegram_join(tmp_path):
+async def test_questionnaire_approval_does_not_accept_pending_telegram_join(tmp_path):
     db = Database(tmp_path / "pending_join.db")
     await db.initialize()
     await db.ensure_user(7)
@@ -98,5 +106,7 @@ async def test_manual_admission_accepts_pending_telegram_join(tmp_path):
     client.approve_chat_join_request.assert_not_awaited()
     await db.decide_application(application_id, 99, "approved", None)
     await _notify_application_decision(client, db, settings(), application_id, 99, "approved", None)
-    client.approve_chat_join_request.assert_awaited_once_with(-100123456, 7)
+    client.approve_chat_join_request.assert_not_awaited()
+    invitation = client.send_message.await_args_list[0].kwargs["reply_markup"]
+    assert invitation.inline_keyboard[0][0].url == "https://t.me/+request"
     assert client.send_message.await_count >= 2

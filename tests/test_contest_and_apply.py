@@ -154,10 +154,21 @@ async def test_telegram_ban_and_unban_require_reapplication_but_bot_kick_does_no
                                   old_chat_member=before, new_chat_member=after)
         await community_membership_changed(event, db, settings, bot)
 
+    app = await db.create_application(7, {"name": "Участник", "birth_date": "2000-01-01"})
+    assert await db.decide_application(app, 99, "approved", None)
     await change(bot_user, original, banned)
     assert not await db.ban_reset_state(7)
+    await change(member, left, original)
+    bot.ban_chat_member.assert_awaited_once()
+    bot.unban_chat_member.assert_awaited_once_with(chat.id, member.id, only_if_banned=True)
+    assert await db.has_approved_application(7)
+    bot.reset_mock()
     await change(moderator, original, banned)
     assert db.ban_is_active(await db.ban_reset_state(7))
+    await change(member, left, original)
+    bot.ban_chat_member.assert_awaited_once_with(chat.id, member.id)
+    bot.unban_chat_member.assert_not_awaited()
+    bot.reset_mock()
     await change(moderator, banned, left)
     assert not db.ban_is_active(await db.ban_reset_state(7))
     await change(member, left, original)
@@ -168,7 +179,7 @@ async def test_telegram_ban_and_unban_require_reapplication_but_bot_kick_does_no
 
 
 @pytest.mark.parametrize("username", ["new_member", None])
-async def test_new_member_gets_one_rich_welcome(tmp_path: Path, username: str | None) -> None:
+async def test_manually_approved_member_gets_one_rich_welcome(tmp_path: Path, username: str | None) -> None:
     db = Database(tmp_path / "membership.db")
     await db.initialize()
     chat = Chat(id=-100123, type="supergroup")
@@ -180,6 +191,14 @@ async def test_new_member_gets_one_rich_welcome(tmp_path: Path, username: str | 
     event = ChatMemberUpdated(
         chat=chat, from_user=member, date=datetime.now(UTC),
         old_chat_member=ChatMemberLeft(user=member), new_chat_member=present,
+        via_join_request=True if username else None,
+        invite_link=None if username else {
+            "invite_link": "https://t.me/+request",
+            "creator": bot.me.return_value,
+            "creates_join_request": True,
+            "is_primary": False,
+            "is_revoked": False,
+        },
     )
     await community_membership_changed(event, db, settings, bot)
     await community_membership_changed(event.model_copy(update={"old_chat_member": present}), db, settings, bot)

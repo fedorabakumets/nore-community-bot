@@ -29,9 +29,9 @@ def test_cabinet_profile_is_short_and_has_fields() -> None:
         "bio_warning": 1,
         "profile_private": 0,
     }
-    assert profile_fill_percent(user) == 40
+    assert profile_fill_percent(user) == 50
     text = cabinet_profile_text(user)
-    assert "40%" in text
+    assert "50%" in text
     assert "бронзы" in text
     markup = compact_profile_keyboard(user)
     labels = [button.text for row in markup.inline_keyboard for button in row]

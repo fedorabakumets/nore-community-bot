@@ -4,8 +4,6 @@ from aiogram.fsm.state import State, StatesGroup
 class ApplicationForm(StatesGroup):
     name = State()
     age = State()
-    city = State()
-    bio = State()
 
 
 class TicketForm(StatesGroup):
@@ -20,7 +18,6 @@ class ModeratorReply(StatesGroup):
 class ProfileEdit(StatesGroup):
     name = State()
     birth_date = State()
-    hobbies = State()
     bio = State()
     avatar = State()
     video_avatar = State()

@@ -501,7 +501,6 @@ async def edit_profile(callback: CallbackQuery, state: FSMContext, db: Database)
     prompts = {
         "name": (ProfileEdit.name, "Введите имя (до 50 символов)."),
         "age": (ProfileEdit.birth_date, "Введите дату рождения в формате ДД.ММ.ГГГГ."),
-        "hobbies": (ProfileEdit.hobbies, "Расскажите об увлечениях (до 500 символов)."),
         "bio": (ProfileEdit.bio, "Напишите описание профиля (до 280 символов). Это блок верификации."),
         "avatar": (ProfileEdit.avatar, "Отправьте фотографию для аватара."),
     }
@@ -556,19 +555,6 @@ async def edit_profile_bio(message: Message, state: FSMContext, db: Database, se
         await restore_private_menu(message, db, settings)
 
 
-@router.message(ProfileEdit.hobbies)
-async def edit_profile_hobbies(message: Message, state: FSMContext, db: Database, settings: Settings) -> None:
-    text = (message.text or "").strip()
-    if not message.from_user or not 1 <= len(text) <= 500:
-        await message.answer("Увлечения — от 1 до 500 символов.")
-        return
-    await db.update_profile(message.from_user.id, "hobbies", text)
-    await state.clear()
-    await message.answer("Увлечения обновлены.")
-    if message.chat.type == "private":
-        await restore_private_menu(message, db, settings)
-
-
 @router.message(ProfileEdit.avatar)
 async def edit_profile_avatar(message: Message, state: FSMContext, db: Database, settings: Settings) -> None:
     if not message.from_user or not message.photo:
@@ -601,7 +587,7 @@ async def profile_rules(callback: CallbackQuery, db: Database) -> None:
     await replace_block(
         callback.message,
         "profile",
-        "Пять блоков профиля: имя, дата рождения, увлечения, описание и фото.\n"
+        "Четыре поля профиля: имя, дата рождения, город и «О себе».\n"
         "Без 100% репутация не выше бронзы. Подробности — /commands.",
         parse_mode="HTML",
         reply_markup=compact_profile_keyboard(user),

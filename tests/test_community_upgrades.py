@@ -212,7 +212,7 @@ async def test_reputation_bronze_and_repeated_target(tmp_path) -> None:
     for user_id in (2, 3):
         await db.update_profile(user_id, "profile_name", "Имя")
         await db.update_profile(user_id, "birth_date", "2005-01-01")
-        await db.update_profile(user_id, "hobbies", "чат")
+        await db.update_profile(user_id, "city", "Москва")
         await db.update_profile(user_id, "profile_bio", "описание")
         await db.update_profile(user_id, "avatar_file_id", "file")
     actor = await db.get_user(1)

@@ -461,7 +461,7 @@ async def test_lobby_socket_checks_access_and_caches_profile(monkeypatch, author
 
     socket = Socket()
     monkeypatch.setattr(nora_game_api.web, 'WebSocketResponse', lambda **kwargs: socket)
-    user = {'birth_date': '2000-01-01', 'profile_name': 'Alice', 'hobbies': 'Игры',
+    user = {'birth_date': '2000-01-01', 'profile_name': 'Alice', 'city': 'Москва',
             'profile_bio': 'Привет', 'avatar_file_id': 'photo'}
     db = SimpleNamespace(get_user=AsyncMock(return_value=user if complete else user | {'birth_date': None}))
     req = SimpleNamespace(app={'nora_lobby': presence, 'db': db, 'settings': SimpleNamespace(bot_token='test')})

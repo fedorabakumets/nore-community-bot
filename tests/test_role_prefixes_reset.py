@@ -209,7 +209,7 @@ async def test_reset_prevents_old_games_and_quotes_restoring_balances(env):
     from community_bot import sea_api as sea
 
     db = env.db
-    await db.execute("UPDATE users SET profile_name='Player',birth_date='2000-01-01',hobbies='Games',profile_bio='Hi',"
+    await db.execute("UPDATE users SET profile_name='Player',birth_date='2000-01-01',city='Москва',profile_bio='Hi',"
                      "avatar_file_id='photo',role='moderator'")
     room, _, _ = await sea.apply_action(db, env.settings, 4, {
         'action': 'create', 'vs_bot': False, 'stake': 10}, now=1000)

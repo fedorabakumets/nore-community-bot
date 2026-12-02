@@ -14,10 +14,9 @@ from zoneinfo import ZoneInfo
 from aiogram import Bot, F, Router
 from aiogram.enums import ChatMemberStatus
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramForbiddenError
-from aiogram.filters import Command, CommandStart, MagicData
+from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import (
-    BufferedInputFile,
     CallbackQuery,
     ChatPermissions,
     FSInputFile,
@@ -31,7 +30,6 @@ from aiogram.types import (
 
 from community_bot.admin_workspace import CHAT_ACTIONS, MEMBER_PERMISSIONS, member_field_permission, permitted
 from community_bot.aliases import command_or_alias
-from community_bot.application_form import validate_application_age
 from community_bot.audit import duration_label, format_audit_log, parse_punitive_args, person_label
 from community_bot.blocks import answer_block
 from community_bot.config import Settings
@@ -107,7 +105,6 @@ from community_bot.routers.flows import restore_private_menu
 from community_bot.staff_guide import STAFF_GUIDE_VERSION, staff_guide_text
 from community_bot.states import AdminFlow, ApplicationForm, ModeratorReply, TicketForm
 from community_bot.texts import (
-    APPLICATION_PHOTO_PROMPT,
     REPUTATION_HELP_TEXT,
     STORE_HELP_TEXT,
     WELCOME_MEMBER_TEXT,
@@ -162,24 +159,18 @@ async def private_menu_content(db: Database, settings: Settings, user_id: int) -
             await has_permission(db, settings, user_id, PERM_ADMIN_PANEL),
             unread=await db.notify_unread_count(user_id),
         )
-        if approved:
-            from community_bot.onboarding_invites import entry_keyboard
+        if getattr(settings, "community_chat_id", 0):
+            from community_bot.onboarding_invites import entry_button
 
-            markup.inline_keyboard[:0] = entry_keyboard(settings).inline_keyboard[:1]
+            markup.inline_keyboard.insert(0, [entry_button()])
         return WELCOME_MEMBER_TEXT if approved else "👋 С возвращением! Выбери раздел.", markup
     help_row = [InlineKeyboardButton(text="🎫 Помощь", callback_data="menu:question")]
-    pending = await db.pending_application_photo_status(user_id)
-    markup = start_apply_keyboard(pending=bool(pending), open_app=not ban)
-    if not ban:
-        from community_bot.onboarding_invites import entry_keyboard
-
-        markup.inline_keyboard.extend(entry_keyboard(settings).inline_keyboard)
+    pending = await db.has_pending_application(user_id)
+    markup = start_apply_keyboard(pending=pending, open_app=not ban)
     text = WELCOME_PENDING_TEXT if pending else WELCOME_TEXT
     if not ban:
         access_text = "Приложение Норы и игры можно открыть сразу. В общий чат впускают админы по заявкам."
         text = f"{text}\n\n{access_text}" if pending else f"👋 Привет!\n\n{access_text}"
-    if pending and not pending["has_photo"]:
-        text += f"\n\n{APPLICATION_PHOTO_PROMPT}"
     return text, InlineKeyboardMarkup(inline_keyboard=[*markup.inline_keyboard, help_row])
 
 
@@ -1239,10 +1230,7 @@ async def _start_application(message: Message, state: FSMContext, db: Database, 
     reason = await application_block_reason(db, user.id)
     if reason:
         await state.clear()
-        pending = await db.pending_application_photo_status(user.id)
-        if pending:
-            if not pending["has_photo"]:
-                reason += f"\n\n{APPLICATION_PHOTO_PROMPT}"
+        if await db.has_pending_application(user.id):
             markup = start_apply_keyboard(pending=True)
             await message.answer(reason, reply_markup=markup if markup.inline_keyboard else None)
         else:
@@ -1289,94 +1277,26 @@ async def application_name(message: Message, state: FSMContext) -> None:
         return
     await state.update_data(name=text)
     await state.set_state(ApplicationForm.age)
-    await message.answer("Сколько тебе лет?", reply_markup=flow_reply_keyboard())
+    await message.answer("Введи дату рождения в формате ДД.ММ.ГГГГ.", reply_markup=flow_reply_keyboard())
 
 
 @router.message(ApplicationForm.age)
-async def application_age(message: Message, state: FSMContext) -> None:
-    try:
-        value = validate_application_age(message.text)
-    except ValueError as error:
-        await message.answer(str(error))
-        return
-    await state.update_data(age=value)
-    await state.set_state(ApplicationForm.city)
-    from community_bot.city_gate import city_keyboard
-
-    await message.answer(
-        "📍 Из какого ты города? Выбери из кнопок ниже или напиши название, чтобы найти другой.",
-        reply_markup=city_keyboard(message.from_user.id, prefix="appcity"),
-    )
-
-
-@router.message(ApplicationForm.city)
-async def application_city(message: Message, state: FSMContext) -> None:
-    from community_bot.city_gate import city_keyboard
-    from community_bot.city_lookup import search_cities
-
-    try:
-        options = await search_cities(message.text or "")
-    except ValueError as error:
-        await message.answer(str(error))
-        return
-    if not options:
-        await message.answer("Не нашёл такой город. Попробуй написать иначе.")
-        return
-    await message.answer(
-        "📍 Выбери свой город из найденных вариантов:",
-        reply_markup=city_keyboard(message.from_user.id, suggestions=options, prefix="appcity"),
-    )
-
-
-@router.callback_query(ApplicationForm.city, F.data.startswith("appcity:"))
-async def application_city_choice(callback: CallbackQuery, state: FSMContext) -> None:
-    from community_bot.city_gate import city_keyboard
-    from community_bot.city_lookup import resolve_city_id
-
-    parts = (callback.data or "").split(":")
-    if len(parts) < 4 or parts[2] != str(callback.from_user.id):
-        await callback.answer("Эта кнопка не для твоей анкеты.", show_alert=True)
-        return
-    if parts[1] == "page" and len(parts) == 4:
-        try:
-            page = int(parts[3])
-        except ValueError:
-            page = 0
-        await callback.message.edit_text(
-            "📍 Выбери город из списка или напиши название сообщением.",
-            reply_markup=city_keyboard(callback.from_user.id, page=page, prefix="appcity"),
-        )
-        await callback.answer()
-        return
-    if parts[1] != "pick" or len(parts) != 5:
-        await callback.answer("Кнопка устарела.", show_alert=True)
-        return
-    try:
-        city = await resolve_city_id(parts[3] + ":" + parts[4])
-    except ValueError as error:
-        await callback.answer(str(error), show_alert=True)
-        return
-    await state.update_data(city=city)
-    await state.set_state(ApplicationForm.bio)
-    await callback.message.edit_text(f"✅ Город: <b>{html.escape(city)}</b>", parse_mode="HTML",
-                                     reply_markup=InlineKeyboardMarkup(inline_keyboard=[]))
-    await callback.answer("Город выбран")
-    await callback.message.answer("Расскажи немного о себе.", reply_markup=flow_reply_keyboard())
-
-
-@router.message(ApplicationForm.bio)
-async def application_bio(
-    message: Message, state: FSMContext, db: Database, settings: Settings, bot: Bot
+async def application_age(
+    message: Message, state: FSMContext, db: Database, settings: Settings, bot: Bot,
 ) -> None:
-    if not message.from_user or (bio := await _validate_text(message, maximum=1000)) is None:
+    if not message.from_user:
+        return
+    try:
+        birth_date = parse_birth_date(message.text or "")
+    except ValueError as error:
+        await message.answer(str(error))
         return
     user = message.from_user
     values = await state.get_data()
-    fields = ("name", "age", "city")
-    if not all(field in values for field in fields):
+    if "name" not in values:
+        await _start_application(message, state, db, user)
         return
-    answers = {field: values[field] for field in fields}
-    answers["bio"] = bio
+    answers = {"name": values["name"], "birth_date": birth_date}
     application_id = await db.create_application(user.id, answers, ban_version=values.get("ban_version"))
     await state.clear()
     if not application_id:
@@ -1386,29 +1306,6 @@ async def application_bio(
         return
     await notify_application_reviewers(bot, settings, application_id, user.id, user.username, answers)
     await restore_private_menu(message, db, settings)
-
-
-@router.message(F.photo, MagicData(F.application_photo_target))
-async def attach_application_photo(message: Message, db: Database, application_photo_target: dict) -> None:
-    if not message.from_user or not message.photo:
-        return
-    if application_photo_target["has_photo"]:
-        await message.answer("Фото уже прикреплено к анкете.")
-        return
-    attached = await db.attach_application_photo(
-        application_photo_target["id"], message.from_user.id, message.photo[-1].file_id,
-    )
-    text = "Фото прикреплено. Анкета на проверке." if attached else "Анкета изменилась. Проверь её статус."
-    await message.answer(text)
-
-
-@router.callback_query(F.data == "application:skip-photo")
-async def skip_application_photo(callback: CallbackQuery, db: Database) -> None:
-    await callback.answer()
-    if callback.message and await db.has_pending_application(callback.from_user.id):
-        markup = start_apply_keyboard(pending=True)
-        await callback.message.answer("Анкета на проверке. Решение придёт сюда.",
-                                      reply_markup=markup if markup.inline_keyboard else None)
 
 
 def _application_text(application_id: int, user_id: int, username: str | None, answers: dict[str, Any]) -> str:
@@ -1423,9 +1320,7 @@ def _application_text(application_id: int, user_id: int, username: str | None, a
         f"📝 <b>Новая анкета №{application_id}</b>\n"
         f"Пользователь: {who} (<code>{user_id}</code>)\n\n"
         f"<b>Имя:</b> {html.escape(name)}\n"
-        f"{birth_line}\n"
-        f"<b>Город:</b> {html.escape(answers.get('city', 'не указан'))}\n\n"
-        f"<b>О себе:</b>\n{html.escape(answers.get('bio', ''))}"
+        f"{birth_line}"
     )
 
 
@@ -1454,21 +1349,6 @@ async def _reviewer(callback: CallbackQuery, db: Database, settings: Settings) -
     return False
 
 
-@router.callback_query(F.data.regexp(r"^application:photo:[0-9]+$"))
-async def admin_application_photo(callback: CallbackQuery, db: Database, settings: Settings) -> None:
-    if not callback.message or not await _reviewer(callback, db, settings):
-        return
-    application_id = int(callback.data.rsplit(":", 1)[1])
-    photo = await db.application_photo(application_id)
-    if not photo:
-        await callback.answer("К анкете пока не прикрепили фото.", show_alert=True)
-        return
-    await callback.answer()
-    source = BufferedInputFile(photo, filename="application.jpg") if isinstance(photo, bytes) else photo
-    await callback.message.answer_photo(source, caption=f"Фото к анкете №{application_id}",
-                                        reply_markup=application_review_keyboard(application_id))
-
-
 async def _notify_application_decision(
     bot: Bot,
     db: Database,
@@ -1485,12 +1365,8 @@ async def _notify_application_decision(
     approved = status == "approved"
     result = "✅ Заявка одобрена" if approved else "❌ Заявка отклонена"
     reason_text = f"\nПричина: {html.escape(reason)}" if reason else ""
-    # The invitation is sent as a dedicated card with an actual join button.
     if approved:
-        markup = private_menu_keyboard(
-            await has_permission(db, settings, user_id, PERM_ADMIN_PANEL),
-            unread=await db.notify_unread_count(user_id),
-        )
+        _, markup = await private_menu_content(db, settings, user_id)
         menu_text = "Выбери раздел."
     else:
         menu_text, markup = await private_menu_content(db, settings, user_id)
@@ -1503,19 +1379,22 @@ async def _notify_application_decision(
             await safe_send(bot, user_id, f"{result}.{reason_text}", parse_mode="HTML")
     with fresh_private_panel(user_id):
         await safe_send(bot, user_id, menu_text, parse_mode="HTML", reply_markup=markup)
-    # A user can have a pending Telegram join request from before submitting the form.
-    if approved and settings.community_chat_id:
-        approve_join = getattr(bot, "approve_chat_join_request", None)
-        if approve_join is not None:
-            try:
-                await approve_join(settings.community_chat_id, user_id)
-            except (TelegramBadRequest, TelegramForbiddenError):
-                pass  # No pending request or Telegram has already processed it.
-            except TelegramAPIError as error:
-                logger.warning("Existing community join request approval failed (%s)", type(error).__name__)
     report = f"{result}: анкета №{application_id}, решение принял <code>{moderator_id}</code>.{reason_text}"
     for reviewer_id in settings.reviewers - {moderator_id, user_id}:
         await safe_send(bot, reviewer_id, report, parse_mode="HTML")
+
+
+@router.callback_query(F.data == "community:request-join")
+async def request_community_entry(callback: CallbackQuery, db: Database, settings: Settings, bot: Bot) -> None:
+    from community_bot.access import private_allowed
+    from community_bot.onboarding_invites import send_join_link
+
+    if not await private_allowed(db, settings, callback.from_user.id):
+        await callback.answer("Сначала дождись одобрения анкеты.", show_alert=True)
+        return
+    await callback.answer()
+    with standalone_rich_message():
+        await send_join_link(bot, settings, callback.from_user.id)
 
 
 @router.callback_query(F.data.startswith("application:approve:"))

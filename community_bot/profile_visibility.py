@@ -4,7 +4,7 @@ import json
 
 STATE_PREFIX = "profile_visibility:"
 FIELDS = (
-    "age", "bio", "avatar", "city", "hobbies", "channel",
+    "age", "bio", "avatar", "city", "channel",
     "presence", "track", "library", "music_activity", "cookies", "reputation", "gifts",
 )
 STATE_JOIN = f"LEFT JOIN bot_state v ON v.key='{STATE_PREFIX}' || u.user_id "

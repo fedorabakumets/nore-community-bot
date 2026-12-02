@@ -206,7 +206,7 @@ async def profile(request):
     )
     if "age" in fields:
         result["age"] = profile_age(target)
-    for field, column in (("bio", "profile_bio"), ("hobbies", "hobbies"), ("city", "city"),
+    for field, column in (("bio", "profile_bio"), ("city", "city"),
                           ("channel", "tg_channel_url")):
         if field in fields:
             result[column if field == "channel" else field] = target.get(column)

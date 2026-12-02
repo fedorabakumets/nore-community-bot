@@ -38,7 +38,7 @@ async def test_reset_keeps_only_confirmed_owner_and_queues_each_notice_once(tmp_
         await db.ensure_user(uid, username="examplebot" if uid == 10 else None)
         await db.set_role(uid, role)
         await db.execute(
-            "UPDATE users SET age=30,birth_date='1996-01-01',profile_name='Имя',hobbies='Кино',"
+            "UPDATE users SET age=30,birth_date='1996-01-01',profile_name='Имя',city='Москва',"
             "profile_bio='Описание',avatar_file_id='photo' WHERE user_id=?",
             (uid,),
         )

@@ -33,6 +33,8 @@ class TelegramSession(BaseSession):
         name = method.__api_method__
         if name == 'getMe':
             return User(id=bot.id, is_bot=True, first_name='Нора', username='nora_test_bot')
+        if name == 'createChatInviteLink':
+            return SimpleNamespace(invite_link='https://t.me/+request')
         if name == 'getChatMember':
             return self.members.get(method.user_id, SimpleNamespace(status='member'))
         if name == 'restrictChatMember':
@@ -415,14 +417,10 @@ async def test_publishing_event_with_rsvp_is_once_and_real_side_effects_use_comm
 
 
 async def test_queue_approval_is_once_and_notifies_applicant_not_the_admin_ui(env):
-    app_id = await env.db.create_application(8, {'name': 'Анна', 'age': '25', 'referral': 'Друг',
-                                                  'expectations': 'Общение', 'bio': 'Обо мне', 'interview': 'yes'})
+    app_id = await env.db.create_application(8, {'name': 'Анна', 'birth_date': '2000-01-01'})
     view = await click(env, await env.bridge.open(env.actor), 'Очередь')
     view = await click(env, view, 'Анкеты')
-    assert await env.db.attach_application_photo(app_id, 8, env.telegram.media)
-    view = await click(env, view, 'Фото анкеты')
-    card = next(c for c in view['cards'] if 'media' in c)
-    assert (await env.bridge.get_media(env.actor, card['media']['id'])).content_type == 'image/jpeg'
+    assert all('Фото анкеты' not in card['html'] for card in view['cards'])
     approve = button(view, 'Одобрить')
     await env.bridge.action(env.actor, approve)
     with pytest.raises(web.HTTPConflict):
@@ -707,7 +705,7 @@ async def test_seasonal_raffle_management_is_reachable_from_contest_panel(env):
 async def test_clear_profile_field_requires_confirmation_and_no_repeat_bonus(env, label, field):
     from community_bot.profile_fill import profile_fill_percent
 
-    await env.db.execute("UPDATE users SET profile_name='Имя',birth_date='2000-01-01',hobbies='Кино',"
+    await env.db.execute("UPDATE users SET profile_name='Имя',birth_date='2000-01-01',city='Москва',"
                          "profile_bio='Описание',avatar_file_id='avatar',reputation=95 WHERE user_id=8")
     await env.db.reward_complete_profile(8)
     before = await env.db.get_user(8)
@@ -721,7 +719,7 @@ async def test_clear_profile_field_requires_confirmation_and_no_repeat_bonus(env
     assert (await env.db.get_user(8))[field] == before[field]
     await text(env, view, 'ОЧИСТИТЬ')
     after = await env.db.get_user(8)
-    assert after[field] == '' and profile_fill_percent(after) == 80
+    assert after[field] == '' and profile_fill_percent(after) == 75
     assert after['cookies'] == before['cookies'] and after['reputation'] == before['reputation']
     await env.db.update_profile(8, field, before[field])
     assert profile_fill_percent(await env.db.get_user(8)) == 100

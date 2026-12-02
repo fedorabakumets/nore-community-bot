@@ -25,7 +25,7 @@ window.NoraHome=(()=>{
   function telegram(url){if(!/^https:\/\/t\.me\//.test(url))return;if(tg?.openTelegramLink)tg.openTelegramLink(url);else window.open(url,'_blank','noopener,noreferrer')}
   function event(id){const e=data.events.find(e=>e.id===id);if(!e)return;sheet(`<span class="eyebrow">${NoraI18n.html("Встреча Норы")}</span>${window.NoraEvents?.card(e)||''}`);window.NoraEvents?.mount()}
 
-  document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-home-news'))news();if(b.dataset.homeArticle)article(Number(b.dataset.homeArticle));if(b.hasAttribute('data-home-idea'))idea();if(b.hasAttribute('data-home-send-idea'))telegram('https://t.me/nora_community_bot?start=idea');if(b.hasAttribute('data-home-chat')){if(data.home?.community_url)telegram(data.home.community_url);else sheet(("<h2>" + NoraI18n.html("Чат сообщества") + "</h2><p class=\"sub\">" + NoraI18n.html("Ссылка на чат сейчас не настроена. Напиши команде Норы — поможем попасть к своим.") + "</p><button class=\"primary\" data-home-idea>" + NoraI18n.html("Связаться с командой") + "</button>"))}if(b.dataset.homeEvent)event(b.dataset.homeEvent);if(b.hasAttribute('data-home-season')){$('#sheet').close();tab='shop';NoraShop.tabChanged(tab);render();document.querySelector('.seasonal-drop')?.scrollIntoView({block:'start'})}});
+  document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-home-news'))news();if(b.dataset.homeArticle)article(Number(b.dataset.homeArticle));if(b.hasAttribute('data-home-idea'))idea();if(b.hasAttribute('data-home-send-idea'))telegram('https://t.me/nora_community_bot?start=idea');if(b.hasAttribute('data-home-chat')){if(data.home?.onboarding)showApplication(data.home.onboarding,true);else if(data.home?.community_url)telegram(data.home.community_url);else sheet(("<h2>" + NoraI18n.html("Чат сообщества") + "</h2><p class=\"sub\">" + NoraI18n.html("Ссылка на чат сейчас не настроена. Напиши команде Норы — поможем попасть к своим.") + "</p><button class=\"primary\" data-home-idea>" + NoraI18n.html("Связаться с командой") + "</button>"))}if(b.dataset.homeEvent)event(b.dataset.homeEvent);if(b.hasAttribute('data-home-season')){$('#sheet').close();tab='shop';NoraShop.tabChanged(tab);render();document.querySelector('.seasonal-drop')?.scrollIntoView({block:'start'})}});
 
   function render(app, html) {
     const logo = app.querySelector('.home-wordmark');
@@ -55,24 +55,24 @@ window.NoraHome=(()=>{
 })();
 
 function profileWizard(index){
-  const steps=[['profile_name',NoraI18n.t("Имя"),50],['birth_date',NoraI18n.t("Дата рождения"),0],['hobbies',NoraI18n.t("Увлечения"),500],['profile_bio',NoraI18n.t("Описание"),280],['avatar_file_id',NoraI18n.t("Аватар"),0]];
+  const steps=[['profile_name',NoraI18n.t("Имя"),50],['birth_date',NoraI18n.t("Дата рождения"),0],['city',NoraI18n.t("Город"),100],['profile_bio',NoraI18n.t("О себе"),280]];
   if(index===undefined)index=Math.max(0,data.profile.blocks.findIndex(b=>!b.filled));
   if(index>=steps.length){if(data.profile.fill_percent!==100){profileWizard();return}sheet(("<h2>" + NoraI18n.html("Профиль заполнен!") + "</h2><p>" + NoraI18n.html("Комьюнити, магазин, события и игры доступны. Добро пожаловать в Нору.") + "</p><button class=\"primary\" data-wizard-done>" + NoraI18n.html("Готово") + "</button>"));return}
-  const [key,label,max]=steps[index],photo=index===4,revision=data.revision;
-  sheet(`<span class="eyebrow">${NoraI18n.html("Шаг")} ${index+1} ${NoraI18n.html("из 5")}</span><h2>${label}</h2><progress max="5" value="${index}" aria-label="${NoraI18n.html("Прогресс заполнения")}"></progress><form id="wizard-form">${photo?`<p class="sub">${NoraI18n.html("Добавь фото до")} ${AVATAR_MAX_MB} ${NoraI18n.html("МБ. Нора уменьшит его автоматически.")}${data.has_avatar?NoraI18n.t(" Аватар уже установлен — можно продолжить."):''}</p><input aria-label="${NoraI18n.html("Фото профиля")}" type="file" accept="${AVATAR_ACCEPT}" ${data.has_avatar?'':'required'}>`:`<label>${label}${index>1?`<textarea required name="value" maxlength="${max}" rows="4">${esc(data.user[key]||'')}</textarea>`:`<input name="value" required ${index===1?'type="date"':`maxlength="${max}"`} value="${esc(data.user[key]||'')}">`}</label>`}<p class="sub">${NoraI18n.html("Каждый шаг сохраняется отдельно. Если закроешь окно, продолжишь с незаполненного поля.")}</p><button class="primary" type="submit">${photo?NoraI18n.t("Завершить"):NoraI18n.t("Сохранить и продолжить")}</button>${index?("<button class=\"secondary\" type=\"button\" data-wizard-back>" + NoraI18n.html("Назад") + "</button>"):''}</form>`);
+  const [key,label,max]=steps[index],revision=data.revision;
+  const value=esc(data.user[key]||'');
+  const input=key==='profile_bio'
+    ? `<textarea required name="profile_bio" maxlength="${max}" rows="4">${value}</textarea>`
+    : `<input name="${key}" required ${key==='birth_date'?'type="date"':`maxlength="${max}"`} value="${value}">`;
+  sheet(`<span class="eyebrow">${NoraI18n.html("Шаг")} ${index+1} ${NoraI18n.html("из 4")}</span><h2>${label}</h2><progress max="${steps.length}" value="${index}" aria-label="${NoraI18n.html("Прогресс заполнения")}"></progress><form id="wizard-form"><label>${label}${input}</label><p class="sub">${NoraI18n.html("Каждый шаг сохраняется отдельно. Если закроешь окно, продолжишь с незаполненного поля.")}</p><button class="primary" type="submit">${NoraI18n.html("Сохранить и продолжить")}</button>${index?("<button class=\"secondary\" type=\"button\" data-wizard-back>" + NoraI18n.html("Назад") + "</button>"):''}</form>`);
   const form=$('#wizard-form');form.querySelector('[data-wizard-back]')?.addEventListener('click',()=>profileWizard(index-1));
+  if(key==='city')window.NoraCity.mount(form,data.user.city||'');
   form.onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;const button=form.querySelector('[type=submit]');button.disabled=true;
     try{
-      if(photo){
-        const file=form.querySelector('input').files[0];
-        if(file){
-          button.textContent=NoraI18n.t("Загружаем фото…");
-          await uploadPhoto(file, 'profile/avatar', {'X-Profile-Revision': revision});
-        }
-      }
-      else {const value=form.elements.value.value.trim();await api('profile',{fields:{[key]:value},revision})}
+      const fields={[key]:form.elements[key].value.trim()};
+      const city_id=key==='city'?window.NoraCity.choice(form,data.user.city||''):null;
+      await api('profile',{fields,revision,...(city_id?{city_id}:{})});
       data=await api('me');render();if($('#sheet').open&&$('#wizard-form')===form)profileWizard(index+1);
-    }catch(err){toast(err.message);if(photo)button.textContent=NoraI18n.t("Завершить");button.disabled=false}finally{busy=false}
+    }catch(err){toast(err.message);button.disabled=false}finally{busy=false}
   };
 }
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-profile-wizard'))profileWizard();if(b.hasAttribute('data-wizard-done'))$('#sheet').close()});

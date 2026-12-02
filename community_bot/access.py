@@ -147,13 +147,9 @@ class PrivateAccessMiddleware(BaseMiddleware):
             action = event.data or ''
             allowed = action in {
                 'start:apply', 'menu:apply', 'menu:question', 'flow:cancel', 'flow:restart', 'ui:close',
-                'application:skip-photo',
             }
             allowed |= not ban and action.startswith('birthday:claim:')
             allowed |= action.startswith('updates:page:')
-            # City buttons are part of the application flow, before admission.
-            # Keep the exception limited to the active city step.
-            allowed |= current == 'ApplicationForm:city' and action.startswith('appcity:')
             if allowed:
                 return await handler(event, data)
             await event.answer('Сначала заполни анкету и дождись одобрения.', show_alert=True)
@@ -177,13 +173,6 @@ class PrivateAccessMiddleware(BaseMiddleware):
                 return
             if command in {'/start', '/apply'} or text in {'старт', 'анкета', '📝 заполнить анкету'}:
                 return await handler(event, data)
-            if event.photo and (not current or current.startswith('ApplicationForm:')):
-                pending = await db.pending_application_photo_status(uid)
-                if pending:
-                    if current:
-                        await state.clear()
-                    data['application_photo_target'] = pending
-                    return await handler(event, data)
             blocked_nav = text in {'📋 меню', '🛒 магазин', '💼 кошелёк', '🎫 тикет', '👤 мой профиль',
                                    'магазин', 'кошелек', 'кошелёк', 'профиль', 'меню'}
             if current.startswith(('ApplicationForm:', 'TicketForm:')) and not blocked_nav:
@@ -230,7 +219,7 @@ class ProfileAccessMiddleware(BaseMiddleware):
         if gated:
             user = await data['db'].get_user(event.from_user.id)
             if not user or not profile_is_complete(user):
-                text = ('Заполни профиль на 100%: имя, дата рождения, увлечения, описание и фото. '
+                text = ('Заполни профиль на 100%: имя, дата рождения, город и «О себе». '
                         'Затем откроются магазин и события.')
                 if isinstance(event, CallbackQuery):
                     await event.answer(text, show_alert=True)

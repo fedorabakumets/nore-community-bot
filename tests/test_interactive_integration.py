@@ -37,7 +37,7 @@ class Request(dict):
 
 
 async def complete_profile(db):
-    await db.execute("UPDATE users SET birth_date='2000-01-01',profile_name='Анна',hobbies='Кино',"
+    await db.execute("UPDATE users SET birth_date='2000-01-01',profile_name='Анна',city='Москва',"
                      "profile_bio='Петербург',avatar_file_id='photo' WHERE user_id=7")
 
 

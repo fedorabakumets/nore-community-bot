@@ -37,7 +37,7 @@ async def fixture(folder):
         with BytesIO() as output:
             icon.save(output, "JPEG")
             await db.execute("INSERT INTO bot_state(key,value) VALUES(?,?)", (f"nora-avatar:{uid}", output.getvalue()))
-        await db.execute("UPDATE users SET profile_name=?,birth_date='1996-02-01',hobbies='Игры',"
+        await db.execute("UPDATE users SET profile_name=?,birth_date='1996-02-01',city='Москва',"
                          "profile_bio='Играю в карты',avatar_file_id=?,role='moderator' WHERE user_id=?",
                          (name, f"nora-avatar:{uid}", uid))
         await db.add_cookies(uid, 20000, "fixture")

@@ -120,6 +120,24 @@ async def test_commands_remain_gated_until_city_button_is_confirmed(city_setup, 
     handler.assert_awaited_once()
 
 
+async def test_profile_city_can_be_replaced(city_setup, monkeypatch):
+    db, data = city_setup
+    await db.update_profile(7, "city", "Москва")
+    prompt = prompt_message()
+    reply = AsyncMock(return_value=prompt)
+    monkeypatch.setattr(Message, "reply", reply)
+    monkeypatch.setattr(Message, "edit_text", AsyncMock())
+    monkeypatch.setattr(CallbackQuery, "answer", AsyncMock())
+    gate = CityGateMiddleware()
+    handler = AsyncMock()
+
+    await gate(handler, city_callback("city:edit:7", member_message("Профиль")), data)
+    assert await db.get_bot_state("city_prompt:7:7") == str(prompt.message_id)
+    await gate(handler, city_callback("city:pick:7:p:1", prompt), data)
+    assert (await db.get_user(7))["city"] == "Санкт-Петербург"
+    handler.assert_not_awaited()
+
+
 async def test_group_conversation_does_not_trigger_repeated_prompt(city_setup, monkeypatch):
     _, data = city_setup
     reply = AsyncMock()

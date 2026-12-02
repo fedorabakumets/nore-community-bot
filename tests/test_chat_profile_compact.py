@@ -41,7 +41,7 @@ async def test_group_profile_card(tmp_path, fallback):
     send = bot.send_rich_message.await_args.kwargs
     assert send["message_thread_id"] == 5
     blocks = bot.send_rich_message.await_args_list[0].kwargs["rich_message"].blocks
-    photo, votes, name, details, about, hobbies, table, limits, actions = blocks
+    photo, votes, name, details, about, table, limits, actions = blocks
     assert photo.type == "photo" and photo.photo.media == "telegram-photo"
     assert name.type == "heading" and name.text == "Анна <3"
     like = next(part.button for part in details.text if getattr(part, "type", None) == "button")
@@ -70,8 +70,8 @@ async def test_group_profile_card(tmp_path, fallback):
         ("♻️ Восстановить", "gprofile:limits:restore:2"),
         ("🎁 Подарить", "gprofile:limits:gift:2"),
     ]
-    assert (about.summary, hobbies.summary) == ("О себе", "Увлечения")
-    assert not about.is_open and not hobbies.is_open
+    assert about.summary == "О себе"
+    assert not about.is_open
     assert about.blocks[0].text == "Люблю <музыку>"
     assert [button.callback_data for button in votes.buttons] == [
         "profile_action:rep_up:2", "profile_action:rep_down:2",

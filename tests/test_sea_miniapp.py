@@ -54,7 +54,7 @@ async def env(tmp_path):
     for uid in range(7, 11):
         await db.ensure_user(uid, username=f"user_{uid}", telegram_name=f"Игрок {uid}")
         await db.execute(
-            "UPDATE users SET profile_name=?,birth_date='2000-01-01',hobbies='Космос',"
+            "UPDATE users SET profile_name=?,birth_date='2000-01-01',city='Москва',"
             "profile_bio='Люблю гулять',role='moderator' WHERE user_id=?",
             (f"Игрок {uid}", uid),
         )

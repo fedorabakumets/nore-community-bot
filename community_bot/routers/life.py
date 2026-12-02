@@ -5,6 +5,7 @@ from contextlib import suppress
 from datetime import UTC, datetime
 
 from aiogram import Bot, F, Router
+from aiogram.dispatcher.event.bases import SkipHandler
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from aiogram.fsm.context import FSMContext
 from aiogram.types import (
@@ -559,7 +560,7 @@ async def event_pay_charge(callback: CallbackQuery, db: Database) -> None:
 @router.chat_join_request()
 async def captcha_join_request(event: ChatJoinRequest, db: Database, bot: Bot, settings: Settings) -> None:
     if event.chat.id == settings.community_chat_id:
-        return  # Community join requests are handled by admins in Telegram.
+        raise SkipHandler  # The community router records referrals without deciding the request.
     if not await db.feature_enabled("join_captcha"):
         await event.approve()
         return

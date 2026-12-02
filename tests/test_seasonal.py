@@ -30,7 +30,7 @@ async def env(tmp_path):
     for uid in (7, 8, 9):
         await db.ensure_user(uid, f"user_{uid}", f"Друг {uid}")
         await db.execute(
-            "UPDATE users SET birth_date='2000-01-01',profile_name=?,hobbies='Город',profile_bio='Люблю Нору',"
+            "UPDATE users SET birth_date='2000-01-01',profile_name=?,city='Москва',profile_bio='Люблю Нору',"
             "avatar_file_id='fake',cookies=100 WHERE user_id=?",
             (f"Друг {uid}", uid),
         )
@@ -73,7 +73,7 @@ async def test_join_is_concurrent_once_and_does_not_charge_or_expose_roster(env)
 
 
 async def test_full_profile_gate_and_foreign_admin_cannot_draw_or_read_members(env):
-    await env.db.execute("UPDATE users SET hobbies='' WHERE user_id=8")
+    await env.db.execute("UPDATE users SET city='' WHERE user_id=8")
     with pytest.raises(ValueError, match="100%"):
         await join(env.db, 8)
     for fn in (prepare_draw,):

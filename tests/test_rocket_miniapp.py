@@ -28,7 +28,7 @@ async def db(tmp_path):
     for uid in (7, 8):
         await db.ensure_user(uid, username=f'player{uid}', telegram_name=f'Игрок {uid}')
         await db.execute(
-            "UPDATE users SET profile_name=?,birth_date='2000-01-01',hobbies='Космос',profile_bio='Люблю гулять',"
+            "UPDATE users SET profile_name=?,birth_date='2000-01-01',city='Москва',profile_bio='Люблю гулять',"
             "avatar_file_id='isolated-avatar',role='moderator' WHERE user_id=?", (f'Игрок {uid}', uid),
         )
         await db.add_cookies(uid, 1000, 'fixture')

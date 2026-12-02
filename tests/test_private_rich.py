@@ -572,14 +572,16 @@ async def test_background_game_updates_respect_the_current_screen(setup, navigat
     assert len(session.calls) == before + (0 if navigate_away else 1)
 
 
-async def test_application_auto_approves_and_shows_join_button_and_interactive_menu(setup, monkeypatch):
+async def test_application_waits_for_review_and_restores_interactive_menu(setup, monkeypatch):
     from community_bot.routers import private
     from community_bot.states import ApplicationForm
 
     db, bot, session, _ = setup
     bot.community_settings.owner_id = 99
-    bot.community_settings.reviewers = frozenset()
-    bot.community_settings.community_invite_url = "https://t.me/+community"
+    bot.community_settings.reviewers = frozenset({99})
+    bot.community_settings.community_chat_id = -100123
+    create_invite = AsyncMock(return_value=SimpleNamespace(invite_link="https://t.me/+request"))
+    monkeypatch.setattr(Bot, "create_chat_invite_link", create_invite)
     monkeypatch.delenv("MINIAPP_URL", raising=False)
     dispatcher = Dispatcher()
     dispatcher.message.outer_middleware(PrivateRichContextMiddleware())
@@ -590,8 +592,7 @@ async def test_application_auto_approves_and_shows_join_button_and_interactive_m
     router.callback_query.register(private.begin_application_button, F.data == "start:apply")
     router.message.register(private.application_name, ApplicationForm.name)
     router.message.register(private.application_age, ApplicationForm.age)
-    router.message.register(private.application_city, ApplicationForm.city)
-    router.message.register(private.application_bio, ApplicationForm.bio)
+    router.callback_query.register(private.approve_application, F.data.startswith("application:approve:"))
     profile_click = AsyncMock()
 
     @router.callback_query(F.data == "menu:profile")
@@ -602,30 +603,36 @@ async def test_application_auto_approves_and_shows_join_button_and_interactive_m
     first = await show_panel(setup, bot.send_message, 8, "Добро пожаловать")
     actor = incoming(uid=8).from_user
 
-    async def callback(action, update_id, message):
-        event = CallbackQuery(id=str(update_id), from_user=actor, chat_instance="x", message=message, data=action)
+    async def callback(action, update_id, message, user=actor):
+        event = CallbackQuery(id=str(update_id), from_user=user, chat_instance="x", message=message, data=action)
         await dispatcher.feed_update(bot, Update(update_id=update_id, callback_query=event),
                                      db=db, settings=bot.community_settings)
 
     await callback("start:apply", 1, first)
-    for idx, text in enumerate(["Рома", "13", "24", "Москва", "Люблю музыку"], 2):
+    for idx, text in enumerate(["Рома", "13", "01.01.2000"], 2):
         await dispatcher.feed_update(bot, Update(update_id=idx, message=incoming(uid=8, text=text)),
                                      db=db, settings=bot.community_settings)
 
-    assert await db.has_approved_application(8)
-    assert not await db.has_pending_application(8)
-    record = await db.fetchone("SELECT id FROM applications WHERE user_id = 8")
+    assert await db.has_pending_application(8)
+    assert not await db.has_approved_application(8)
+    assert (await db.get_user(8))["birth_date"] is None
+    record = (await db.pending_applications())[0]
     saved = await db.get_application(record["id"])
-    assert saved["answers"] == {"name": "Рома", "age": 24, "city": "Москва", "bio": "Люблю музыку"}
-    assert not any("application:approve:" in str(call) for call in session.calls)
-    invites = [call for call in session.calls if isinstance(call, SendMessage) and call.chat_id == 8
-               and "Добро пожаловать в НОРУ" in call.text]
-    assert len(invites) == 1
-    assert invites[0].reply_markup.inline_keyboard[0][0].url == "https://t.me/+community"
+    assert saved["answers"] == {"name": "Рома", "birth_date": "2000-01-01"}
+    review = incoming(uid=99).as_(bot)
+    await callback(f'application:approve:{record["id"]}', 8, review, review.from_user)
+    assert await db.has_approved_application(8)
+    assert (await db.get_user(8))["birth_date"] == "2000-01-01"
+    create_invite.assert_awaited_once()
+    assert create_invite.await_args.kwargs["creates_join_request"] is True
+    assert not any(call.__api_method__ == "approveChatJoinRequest" for call in session.calls)
+    assert any(getattr(call, "chat_id", None) == 8 and "https://t.me/+request" in str(call)
+               for call in session.calls)
 
     menu = [call for call in session.calls if isinstance(call, SendRichMessage) and call.chat_id == 8][-1]
     assert "Выбери раздел" in menu.rich_message.model_dump_json()
-    assert {"menu:profile", "menu:wallet", "menu:shop", "menu:pet", "menu:notices", "menu:question"} == set(
+    assert {"menu:profile", "menu:wallet", "menu:shop", "menu:pet", "menu:notices", "menu:question",
+            "community:request-join"} == set(
         actions(menu)
     )
     menu_id = json.loads(await db.get_bot_state("private_rich_panel:8"))["message_id"]
@@ -951,9 +958,9 @@ async def test_private_profile_compacts_ornate_style_preserving_fields_and_escap
     db, bot, _, _ = setup
     bot.community_settings.restricted_reputation_threshold = 0
     user = await db.get_user(7)
-    user.update(profile_ornate=1, profile_name='<Рома>', hobbies='Чай & игры', profile_bio='<script>')
+    user.update(profile_ornate=1, profile_name='<Рома>', city='Город <7>', profile_bio='<script>')
     compact = await render_profile(db, bot.community_settings, user, compact=True)
-    assert '&lt;Рома&gt;' in compact and 'Чай &amp; игры' in compact and '&lt;script&gt;' in compact
+    assert '&lt;Рома&gt;' in compact and 'Город &lt;7&gt;' in compact and '&lt;script&gt;' in compact
     assert 'Репутация:' in compact and 'Варны:' in compact
     assert '━' not in compact and '<code>' not in compact and 'Ｎ Ｏ Ｒ Ａ' not in compact
     assert len(compact.splitlines()) <= 7

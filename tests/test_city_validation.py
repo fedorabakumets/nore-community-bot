@@ -97,23 +97,23 @@ async def test_miniapp_profile_rejects_mismatched_city_id(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_application_rejects_city_that_disagrees_with_choice(tmp_path):
+async def test_application_rejects_removed_fields(tmp_path):
     db = Database(tmp_path / "onboard-city.db")
     await db.initialize()
 
     class Request(dict):
-        app = {"db": db, "settings": SimpleNamespace(owner_id=99)}
+        app = {"db": db, "settings": SimpleNamespace(is_owner=lambda _: False, moderator_ids=frozenset())}
 
         async def json(self):
             return {
-                "name": "Анна", "age": 20, "city": "Казань", "city_id": "p:0",
+                "name": "Анна", "birth_date": "2000-01-01", "city": "Казань", "city_id": "p:0",
                 "bio": "Увлечения", "ban_version": None,
             }
 
     request = Request(actor={"id": 17, "first_name": "Анна"}, application_ban={})
     response = await submit_application(request)
     assert response.status == 400
-    assert "не совпадает" in json.loads(response.body)["error"]
+    assert "только имя и дата рождения" in json.loads(response.body)["error"]
     assert await db.get_user(17) is None
 
 

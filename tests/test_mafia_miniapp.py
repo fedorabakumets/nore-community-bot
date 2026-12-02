@@ -435,7 +435,7 @@ async def test_invite_notices_have_actor_bound_buttons_and_do_not_survive_respon
     callback.from_user.id = 8
     await respond(callback, env.db, env.settings)
     assert (await view(env, 8))["room"] is None
-    await env.db.execute("UPDATE users SET birth_date='2000-01-01',profile_name='Анна',hobbies='Кино',"
+    await env.db.execute("UPDATE users SET birth_date='2000-01-01',profile_name='Анна',city='Москва',"
                          "profile_bio='Описание',avatar_file_id='photo' WHERE user_id=8")
     await respond(callback, env.db, env.settings)
     assert (await view(env, 8))["room"]["id"] == room

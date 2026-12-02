@@ -9,16 +9,15 @@ from community_bot.profile_fields import profile_age
 PROFILE_BLOCKS: tuple[tuple[str, str], ...] = (
     ("profile_name", "Имя"),
     ("birth_date", "Дата рождения"),
-    ("hobbies", "Увлечения"),
-    ("profile_bio", "Описание"),
-    ("avatar_file_id", "Аватар"),
+    ("city", "Город"),
+    ("profile_bio", "О себе"),
 )
 
 
 def _filled(user: dict[str, Any], field: str) -> bool:
     value = user.get(field)
     if field == "birth_date":
-        return bool(value) and (profile_age(user) or 0) >= 14
+        return bool(value) and 14 <= (profile_age(user) or 0) <= 120
     return bool(str(value or "").strip())
 
 

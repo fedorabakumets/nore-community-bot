@@ -174,17 +174,25 @@ function showCitySetup(registration = {}) {
     <h1>${NoraI18n.html("Добро пожаловать в Нору")}</h1>
     <p class="sub">Создай профиль и сразу пользуйся приложением. Общий чат остаётся доступным по заявке.</p>
     <form id="city-setup-form">
-      <label>Имя<input name="name" autocomplete="given-name" maxlength="50" required value="${esc(registration.name || '')}"></label>
-      <label>Возраст<input name="age" type="number" inputmode="numeric" min="14" max="120" step="1" required value="${esc(registration.age ?? '')}"></label>
+      ${registration.name ? '' : `<label>${NoraI18n.html("Имя")}<input name="name" autocomplete="given-name" maxlength="50" required value="${esc(registration.suggested_name || '')}"></label>`}
+      ${registration.birth_date ? '' : `<label>${NoraI18n.html("Дата рождения")}<input name="birth_date" type="date" autocomplete="bday" required></label>`}
       <label>${NoraI18n.html("Город")}
         <input name="city" autocomplete="address-level2" minlength="2" maxlength="100"
           placeholder="${NoraI18n.html("Например, Санкт-Петербург")}" value="${esc(registration.city || '')}" required>
       </label>
-      <label>Фото (необязательно)<input name="photo" type="file" accept="${AVATAR_ACCEPT}"></label>
       <p class="application-error" id="city-setup-error" role="alert"></p>
       <button type="submit" class="primary">${NoraI18n.html("Продолжить")}</button>
     </form>
+    ${registration.onboarding ? `<button type="button" class="secondary" id="open-application">${NoraI18n.html("Анкета на вступление")}</button>` : ''}
+    ${registration.community_url ? `<button type="button" class="secondary" id="join-community">${NoraI18n.html("Чат сообщества")}</button>` : ''}
   </section>`;
+  const application = $('#open-application');
+  if (application) application.onclick = () => showApplication(registration.onboarding, true);
+  const community = $('#join-community');
+  if (community) community.onclick = () => {
+    if (tg?.openTelegramLink) tg.openTelegramLink(registration.community_url);
+    else window.open(registration.community_url, '_blank', 'noopener,noreferrer');
+  };
   const form = $('#city-setup-form');
   window.NoraCity.mount(form, registration.city || '');
   form.onsubmit = async event => {
@@ -196,17 +204,10 @@ function showCitySetup(registration = {}) {
     button.textContent = NoraI18n.t("Сохраняем…");
     error.textContent = '';
     try {
-      const {name, age, city, photo} = Object.fromEntries(new FormData(form));
+      const fields = Object.fromEntries(new FormData(form));
       const city_id = window.NoraCity.choice(form, registration.city || '');
-      const result = await api('register', {name, age, city, ...(city_id ? {city_id} : {})});
-      let photoError = '';
-      if (photo?.size) {
-        try { await uploadPhoto(photo, 'profile/avatar', {'X-Profile-Revision': result.revision}); }
-        catch (err) { photoError = err.message; }
-      }
+      await api('register', {...fields, ...(city_id ? {city_id} : {})});
       await openApp(await api('me'), true);
-      if (photoError) toast(photoError + ' · Фото можно добавить в профиле.');
-
     } catch (err) {
       error.textContent = err.message;
     } finally {
@@ -216,11 +217,11 @@ function showCitySetup(registration = {}) {
   };
 }
 
-function showApplication(application) {
+function showApplication(application, canGoBack = false) {
   window.NoraWinter?.mount(null);
   document.body.classList.remove('nora-desktop', 'nora-desktop-context');
   cancelPageSwipe?.();
-  applicationScreen = application;
+  applicationScreen = {...application, canGoBack};
   barricadeView?.unmount();
   unmountPoker?.();
   unmountPoker = pokerHost = pokerCode = null;
@@ -233,26 +234,31 @@ function showApplication(application) {
   app.dataset.screen = 'application';
   window.scrollTo(0, 0);
 
+  const backButton = canGoBack
+    ? `<button type="button" class="secondary" id="application-back">${NoraI18n.html("Назад")}</button>`
+    : '';
+  const bindBack = () => {
+    const back = $('#application-back');
+    if (back) back.onclick = async () => {
+      if (busy) return;
+      try { await openApp(await api('me')); }
+      catch (err) { $('#application-error').textContent = err.message; }
+    };
+  };
   if (application.status !== 'form') {
     const waiting = application.status === 'pending';
-    const canAttach = waiting && application.application_id && !application.has_photo;
     app.innerHTML = `<section class="application-panel card"><div class="application-language">${NoraI18n.button()}</div>
       <h1>${waiting ? NoraI18n.t("Анкета на проверке") : NoraI18n.t("Анкета пока недоступна")}</h1>
       <p>${waiting ? NoraI18n.t("Нора сообщит решение в Telegram.")
         : NoraI18n.t("Ты сможешь подать анкету после разбана.")}</p>
-      ${canAttach ? `<form id="application-photo-form">
-        <label>${NoraI18n.html("Фото (необязательно)")}
-          <input type="file" name="photo" accept="${AVATAR_ACCEPT}" required>
-        </label>
-        <button type="submit" class="primary">${NoraI18n.html("Прикрепить фото")}</button>
-      </form>` : application.has_photo ? ("<p role=\"status\">" + NoraI18n.html("Фото прикреплено.") + "</p>") : ''}
-      <button type="button" class="${canAttach ? 'secondary' : 'primary'}" id="application-close">${canAttach ? NoraI18n.t("Пропустить фото") : NoraI18n.t("Вернуться в чат")}</button>
+      ${canGoBack ? backButton : `<button type="button" class="primary" id="application-close">${NoraI18n.html("Вернуться в чат")}</button>`}
       <button type="button" class="secondary" id="application-check">${NoraI18n.html("Проверить статус")}</button>
       <p class="application-error" id="application-error" role="status"></p>
     </section>`;
-    $('#application-close').onclick = () => tg?.close?.();
+    const close = $('#application-close');
+    if (close) close.onclick = () => tg?.close?.();
+    bindBack();
     $('#application-check').onclick = event => refreshApplication(event.currentTarget);
-    if (canAttach) $('#application-photo-form').onsubmit = event => attachApplicationPhoto(event, application);
     return;
   }
 
@@ -262,21 +268,16 @@ function showApplication(application) {
       <label>${NoraI18n.html("Имя")}
         <input name="name" autocomplete="given-name" maxlength="50" required value="${esc(application.name)}">
       </label>
-      <label>${NoraI18n.html("Возраст")}
-        <input name="age" type="number" inputmode="numeric" min="14" max="120" step="1" required>
-      </label>
-      <label>${NoraI18n.html("Город")}
-        <input name="city" autocomplete="address-level2" maxlength="100" required>
-      </label>
-      <label>${NoraI18n.html("О себе")}
-        <textarea name="bio" rows="3" maxlength="1000" required></textarea>
+      <label>${NoraI18n.html("Дата рождения")}
+        <input name="birth_date" type="date" autocomplete="bday" required value="${esc(application.birth_date)}">
       </label>
       <p class="application-error" id="application-error" role="alert"></p>
       <button type="submit" class="primary">${NoraI18n.html("Отправить анкету")}</button>
     </form>
+    ${backButton}
   </section>`;
+  bindBack();
   const form = $('#application-form');
-  window.NoraCity.mount(form);
   form.onsubmit = async event => {
     event.preventDefault();
     if (busy) return;
@@ -287,10 +288,9 @@ function showApplication(application) {
     submit.textContent = NoraI18n.t("Отправляем…");
     error.textContent = '';
     try {
-      answers.city_id = window.NoraCity.choice(form);
       const result = await api('application', {...answers, ban_version: application.ban_version});
       if (result.status === 'admitted') await openApp(await api('me'));
-      else showApplication(result);
+      else showApplication(result, canGoBack);
     } catch (err) {
       error.textContent = err.message;
     } finally {
@@ -298,28 +298,6 @@ function showApplication(application) {
       submit.textContent = NoraI18n.t("Отправить анкету");
     }
   };
-}
-
-async function attachApplicationPhoto(event, application) {
-  event.preventDefault();
-  if (busy) return;
-  const form = event.currentTarget;
-  const file = form.elements.photo.files[0];
-  if (!file) return;
-  const submit = form.querySelector('[type="submit"]');
-  const error = $('#application-error');
-  busy = submit.disabled = true;
-  submit.textContent = NoraI18n.t("Загружаем фото…");
-  error.textContent = '';
-  try {
-    const result = await uploadPhoto(file, 'application/photo', {'X-Application-Id': application.application_id});
-    showApplication(result);
-  } catch (err) {
-    error.textContent = err.message;
-  } finally {
-    busy = submit.disabled = false;
-    submit.textContent = NoraI18n.t("Прикрепить фото");
-  }
 }
 
 async function refreshApplication(button) {
@@ -332,9 +310,13 @@ async function refreshApplication(button) {
   }
   try {
     const result = await api('me');
-    const next = result.onboarding;
-    if (next?.status !== applicationScreen.status || next?.application_id !== applicationScreen.application_id
-      || next?.has_photo !== applicationScreen.has_photo) await openApp(result);
+    const next = result.onboarding || (applicationScreen.canGoBack
+      ? result.home?.onboarding || result.registration_required?.onboarding
+      : null);
+    if (next?.status !== applicationScreen.status) {
+      if (next && applicationScreen.canGoBack && !result.onboarding) showApplication(next, true);
+      else await openApp(result);
+    }
     else if (button) message.textContent = applicationScreen.status === 'pending' ? NoraI18n.t("Модераторы ещё проверяют анкету.") : NoraI18n.t("Анкета пока недоступна.");
   } catch (err) {
     if (button) message.textContent = err.message;
@@ -907,8 +889,7 @@ function editProfile(){
       <label>${NoraI18n.html("Имя")}<input name="profile_name" maxlength="50" required value="${esc(u.profile_name||u.telegram_name||'')}"></label>
       <label>${NoraI18n.html("Дата рождения")}<input name="birth_date" type="date" required value="${esc(u.birth_date||'')}"></label>
       <label>${NoraI18n.html("Город")}<input name="city" minlength="2" maxlength="100" required value="${esc(u.city||'')}"></label>
-      <label>${NoraI18n.html("Увлечения")}<textarea name="hobbies" maxlength="500" required rows="3">${esc(u.hobbies||'')}</textarea></label>
-      <label>${NoraI18n.html("Описание")}<textarea name="profile_bio" maxlength="280" required rows="3">${esc(u.profile_bio||'')}</textarea></label>
+      <label>${NoraI18n.html("О себе")}<textarea name="profile_bio" maxlength="280" required rows="3">${esc(u.profile_bio||'')}</textarea></label>
       <p class="sub">${NoraI18n.html("Для изменения города выбери вариант из подсказок. Возраст — от 14 до 120.")}</p>
       <button class="primary" id="pay" type="submit">${NoraI18n.html("Сохранить профиль")}</button>
     </form>`);
@@ -1156,7 +1137,7 @@ document.addEventListener('click', event => {
   tg?.HapticFeedback?.impactOccurred?.('light');
 }, {capture: true});
 
-function showReputation(){const levels=data.levels||[];sheet(`<span class="eyebrow">${NoraI18n.html("Репутация в Норе")}</span><h2>${NoraI18n.html("Твой вклад —")}<br>${NoraI18n.html("твои возможности")}</h2><p class="sub">${NoraI18n.html("Сейчас у тебя")} ${number(data.user.reputation)} ${NoraI18n.html("/ 100. Поддержка участников даёт +5 репутации, отрицательная оценка — −5. Себе менять репутацию нельзя. Одного человека можно отметить до 10 раз в день в пределах общего лимита. Нора ИИ открывается со 2-го уровня питомца.")}</p>${levels.map(l=>`<section class="rep-level"><h3>${esc(NoraI18n.t(l.label))} · ${esc(NoraI18n.t(l.range))}</h3><p>${NoraI18n.html("Скидка")} ${number(l.discount)}% · ${number(l.daily_actions)} ${plural(l.daily_actions,NoraI18n.t("действие"),NoraI18n.t("действия"),NoraI18n.t("действий"))} ${NoraI18n.html("в день.")}<br>${NoraI18n.html("Нора ИИ · до")} ${number(l.ai_daily_requests)} ${NoraI18n.html("запросов в день.")}<br>${l.can_minus?NoraI18n.t("Можно поддерживать и понижать репутацию."):NoraI18n.t("Можно только поддерживать участников.")}</p></section>`).join('')}<p class="sub">${NoraI18n.html("Серебро — от 70, золото — от 90. Чтобы расти выше 69, заполни все пять блоков профиля. Автоматический рост за активность ограничен 89; до золота помогает поддержка участников. Ниже порога ограничений взаимодействия недоступны.")}</p><h2>${NoraI18n.html("Для твоей репутации")}</h2>${products(data.products.filter(p=>p.category==='reputation'))}`)}
+function showReputation(){const levels=data.levels||[];sheet(`<span class="eyebrow">${NoraI18n.html("Репутация в Норе")}</span><h2>${NoraI18n.html("Твой вклад —")}<br>${NoraI18n.html("твои возможности")}</h2><p class="sub">${NoraI18n.html("Сейчас у тебя")} ${number(data.user.reputation)} ${NoraI18n.html("/ 100. Поддержка участников даёт +5 репутации, отрицательная оценка — −5. Себе менять репутацию нельзя. Одного человека можно отметить до 10 раз в день в пределах общего лимита. Нора ИИ открывается со 2-го уровня питомца.")}</p>${levels.map(l=>`<section class="rep-level"><h3>${esc(NoraI18n.t(l.label))} · ${esc(NoraI18n.t(l.range))}</h3><p>${NoraI18n.html("Скидка")} ${number(l.discount)}% · ${number(l.daily_actions)} ${plural(l.daily_actions,NoraI18n.t("действие"),NoraI18n.t("действия"),NoraI18n.t("действий"))} ${NoraI18n.html("в день.")}<br>${NoraI18n.html("Нора ИИ · до")} ${number(l.ai_daily_requests)} ${NoraI18n.html("запросов в день.")}<br>${l.can_minus?NoraI18n.t("Можно поддерживать и понижать репутацию."):NoraI18n.t("Можно только поддерживать участников.")}</p></section>`).join('')}<p class="sub">${NoraI18n.html("Серебро — от 70, золото — от 90. Чтобы расти выше 69, заполни все четыре поля профиля. Автоматический рост за активность ограничен 89; до золота помогает поддержка участников. Ниже порога ограничений взаимодействия недоступны.")}</p><h2>${NoraI18n.html("Для твоей репутации")}</h2>${products(data.products.filter(p=>p.category==='reputation'))}`)}
 // Floating scroll toggle: jumps to the very bottom of the page and back to the top.
 (() => {
   const btn = $('#scroll-jump');

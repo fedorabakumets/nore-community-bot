@@ -23,7 +23,7 @@ async def db(tmp_path):
 
 
 async def fill(db):
-    for field, value in {'profile_name':'Анна','birth_date': '2000-01-01','hobbies':'Музыка','profile_bio':'Петербург',
+    for field, value in {'profile_name':'Анна','birth_date': '2000-01-01','city':'Москва','profile_bio':'Петербург',
                          'avatar_file_id':'photo'}.items():
         await db.update_profile(7, field, value)
 
@@ -46,7 +46,7 @@ async def test_reward_once_across_concurrent_edits_and_database_restart(db):
 async def test_first_completion_through_atomic_miniapp_editor(db):
     await db.update_profile(7, 'avatar_file_id', 'photo')
     revision = profile_revision(await db.get_user(7))
-    assert await db.save_self_profile(7, {'profile_name':'Анна','birth_date': '2000-01-01','hobbies':'Музыка',
+    assert await db.save_self_profile(7, {'profile_name':'Анна','birth_date': '2000-01-01','city':'Москва',
                                         'profile_bio':'Описание'}, revision)
     assert (await db.get_user(7))['cookies'] == 10
     assert not await db.save_self_profile(7, {'birth_date': '1999-01-01'}, revision)
@@ -54,7 +54,7 @@ async def test_first_completion_through_atomic_miniapp_editor(db):
 
 
 async def test_existing_full_profile_rewarded_only_when_user_returns(db):
-    await db.execute("UPDATE users SET profile_name='Анна', birth_date='2000-01-01', hobbies='Музыка', "
+    await db.execute("UPDATE users SET profile_name='Анна', birth_date='2000-01-01', city='Москва', "
                      "profile_bio='Описание', avatar_file_id='photo' WHERE user_id=7")
     await db.initialize()
     assert (await db.get_user(7))['cookies'] == 0

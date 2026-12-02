@@ -1040,9 +1040,7 @@ class Database:
                 WHERE reputation > ?
                   AND (
                     TRIM(COALESCE(profile_name, '')) = ''
-                    OR TRIM(COALESCE(hobbies, '')) = ''
                     OR TRIM(COALESCE(profile_bio, '')) = ''
-                    OR TRIM(COALESCE(avatar_file_id, '')) = ''
                   )
                 """,
                 (AUTO_REPUTATION_CAP, now, AUTO_REPUTATION_CAP),
@@ -1676,7 +1674,7 @@ class Database:
                 await connection.commit()
         else:
             await self.execute(sql, params)
-        if field in {"profile_bio", "profile_name", "birth_date", "hobbies", "avatar_file_id"}:
+        if field in {"profile_bio", "profile_name", "birth_date", "city"}:
             if field == "profile_bio":
                 await self.sync_bio_auto_warn(user_id)
             user = await self.get_user(user_id)
@@ -1897,26 +1895,6 @@ class Database:
                 "INSERT INTO applications(user_id, answers_json, created_at) VALUES (?, ?, ?)",
                 (user_id, json.dumps(answers, ensure_ascii=False), now),
             )
-            if "birth_date" in answers:
-                from community_bot.profile_fields import validate_profile_fields
-
-                fields = validate_profile_fields({"profile_name": answers["name"], "birth_date": answers["birth_date"]})
-                await db.execute(
-                    "UPDATE users SET profile_name=?, birth_date=?, age=NULL, updated_at=? WHERE user_id=?",
-                    (fields["profile_name"], fields["birth_date"], now, user_id),
-                )
-            elif "age" in answers:
-                await db.execute(
-                    "UPDATE users SET profile_name=?, updated_at=? WHERE user_id=?",
-                    (answers["name"], now, user_id),
-                )
-            if "city" in answers:
-                from community_bot.application_form import validate_city
-
-                await db.execute(
-                    "UPDATE users SET city=?, updated_at=? WHERE user_id=?",
-                    (validate_city(answers["city"]), now, user_id),
-                )
             await db.commit()
             return int(cursor.lastrowid)
 
@@ -1933,31 +1911,6 @@ class Database:
             (user_id,),
         )
         return bool(row)
-
-    async def pending_application_photo_status(self, user_id: int) -> dict[str, Any] | None:
-        return await self.fetchone(
-            """SELECT a.id, p.key IS NOT NULL AS has_photo
-               FROM applications a LEFT JOIN bot_state p ON p.key = 'application-photo:' || a.id
-               WHERE a.user_id = ? AND a.status = 'pending' LIMIT 1""",
-            (user_id,),
-        )
-
-    async def attach_application_photo(self, application_id: int, user_id: int, photo: bytes | str) -> bool:
-        async with self.connect() as db:
-            cursor = await db.execute(
-                """INSERT OR IGNORE INTO bot_state(key, value)
-                   SELECT 'application-photo:' || id, ? FROM applications
-                   WHERE id = ? AND user_id = ? AND status = 'pending'""",
-                (photo, application_id, user_id),
-            )
-            await db.commit()
-            return cursor.rowcount == 1
-
-    async def application_photo(self, application_id: int) -> bytes | str | None:
-        row = await self.fetchone(
-            "SELECT value FROM bot_state WHERE key = ?", (f"application-photo:{application_id}",),
-        )
-        return row["value"] if row else None
 
     async def get_application(self, application_id: int) -> dict[str, Any] | None:
         row = await self.fetchone(
@@ -1983,17 +1936,36 @@ class Database:
         )
 
     async def decide_application(self, application_id: int, moderator_id: int, status: str, reason: str | None) -> bool:
+        sync_profile_for = None
         async with self.connect() as db:
-            cursor = await db.execute(
+            row = await (await db.execute(
                 """
                 UPDATE applications
                 SET status = ?, moderator_id = ?, decision_reason = ?, reviewed_at = ?
                 WHERE id = ? AND status = 'pending'
+                RETURNING user_id, answers_json
                 """,
                 (status, moderator_id, reason, utcnow(), application_id),
-            )
+            )).fetchone()
+            if row and status == "approved":
+                answers = json.loads(row["answers_json"])
+                name, birth_date = answers.get("name"), answers.get("birth_date")
+                if name and birth_date:
+                    await db.execute(
+                        "UPDATE users SET profile_name=?, birth_date=?, age=NULL, updated_at=? WHERE user_id=?",
+                        (name, birth_date, utcnow(), row["user_id"]),
+                    )
+                    sync_profile_for = row["user_id"]
+                elif name:
+                    # Older applications stored an age rather than a birth date.
+                    await db.execute(
+                        "UPDATE users SET profile_name=COALESCE(profile_name, ?) WHERE user_id=?",
+                        (name, row["user_id"]),
+                    )
             await db.commit()
-            return cursor.rowcount == 1
+        if sync_profile_for is not None:
+            await self.reward_complete_profile(sync_profile_for)
+        return row is not None
 
     async def get_or_create_ticket(self, user_id: int) -> tuple[int, bool]:
         existing = await self.fetchone(

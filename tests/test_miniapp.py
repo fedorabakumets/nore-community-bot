@@ -114,7 +114,8 @@ async def test_overview_exposes_only_allowlisted_own_fields(db, monkeypatch):
     assert 'bot_token' not in response.text
     assert 'telegraph_token' not in response.text
     assert 'INTERNAL_ONLY_SENTINEL' not in response.text
-    assert data['home']['community_url'] == ''
+    assert 'community_url' not in data['home']
+    assert data['home']['onboarding']['status'] == 'form'
     assert data['home']['news'][0]['details'] == ['Возможности для участников']
 
 
@@ -151,11 +152,11 @@ async def test_miniapp_gate_accepts_users_without_chat_approval(db):
 async def test_web_application_for_returning_banned_user_requires_review(db):
     bot = SimpleNamespace(
         send_message=AsyncMock(),
+        create_chat_invite_link=AsyncMock(return_value=SimpleNamespace(invite_link='https://t.me/+review')),
         me=AsyncMock(return_value=SimpleNamespace(username='nora_community_bot')),
     )
     answers = {
-        'name': '  Ника ', 'age': '26', 'city': 'Москва',
-        'bio': 'Люблю музыку <3', 'user_id': 8, 'ban_version': None,
+        'name': '  Ника ', 'birth_date': '2000-01-01', 'ban_version': None,
     }
 
     async def call(path, handler, body=None, *, signed_in=True):
@@ -163,8 +164,8 @@ async def test_web_application_for_returning_banned_user_requires_review(db):
         req.path = path
         req.headers = {'Authorization': 'tma ' + signed(uid=42, date=int(time.time()))} if signed_in else {}
         req.app.update(
-            settings=SimpleNamespace(**vars(req.app['settings']), owner_id=99, reviewers={99},
-                                     community_invite_url='https://t.me/+NoraTest'),
+            settings=SimpleNamespace(**(vars(req.app['settings']) | {'community_chat_id': -100123}),
+                                     owner_id=99, reviewers={99}, community_invite_url='https://t.me/+legacy'),
             bot=bot,
         )
         response = await protection(req, handler)
@@ -172,11 +173,13 @@ async def test_web_application_for_returning_banned_user_requires_review(db):
 
     assert (await call('/api/application', submit_application, answers, signed_in=False))[0] == 401
     status, home = await call('/api/me', overview)
-    assert status == 200 and home['registration_required']['name'] == 'Анна'
+    assert status == 200 and home['registration_required']['suggested_name'] == 'Анна'
     assert await db.get_user(42) is not None
-    assert (await call('/api/application', submit_application, answers))[1] == {'status': 'admitted'}
-    assert not await db.has_approved_application(42)
-    assert await db.pending_applications() == []
+    assert home['registration_required']['onboarding']['status'] == 'form'
+    assert await call('/api/application', submit_application, answers) == (200, {'status': 'pending'})
+    assert await db.has_pending_application(42)
+    assert (await db.get_user(42))['profile_name'] is None
+    bot.send_message.reset_mock()
 
     await db.reset_banned_user(42, until=None)
     assert (await call('/api/me', overview))[1] == {'onboarding': {'status': 'blocked'}}
@@ -189,25 +192,41 @@ async def test_web_application_for_returning_banned_user_requires_review(db):
     answers['ban_version'] = home['onboarding']['ban_version']
 
     for invalid in (
-        {'name': ' '}, {'age': '2000-01-01'}, {'age': 13}, {'age': 121}, {'age': True},
-        {'city': ''}, {'bio': 'x' * 1001},
+        {'name': ' '}, {'birth_date': '31.01.2000'}, {'birth_date': '2000-02-31'},
+        {'birth_date': '2099-01-01'}, {'birth_date': True},
     ):
         assert (await call('/api/application', submit_application, answers | invalid))[0] == 400
 
     status, result = await call('/api/application', submit_application, answers)
     assert status == 200 and result['status'] == 'pending'
     assert not await db.has_approved_application(42)
-    assert (await db.get_user(42))['city'] == 'Москва'
-    application = await db.get_application(result['application_id'])
-    assert application['answers'] == {
-        'name': 'Ника', 'age': 26, 'city': 'Москва', 'bio': 'Люблю музыку <3',
-    }
+    user = await db.get_user(42)
+    assert user['city'] is None and user['profile_name'] is None and user['birth_date'] is None
+    application_id = (await db.pending_applications())[0]['id']
+    application = await db.get_application(application_id)
+    assert application['answers'] == {'name': 'Ника', 'birth_date': '2000-01-01'}
     review = bot.send_message.call_args
     assert bot.send_message.await_count == 1
     assert review.args[0] == 99
     assert review.kwargs['reply_markup'].inline_keyboard[0][0].callback_data.startswith('application:approve:')
     assert (await call('/api/application', submit_application, answers))[1] == result
     assert bot.send_message.await_count == 1
+    assert await db.decide_application(application_id, 99, 'rejected', 'Повтори')
+    assert (await db.get_user(42))['birth_date'] is None
+    assert (await call('/api/application', submit_application, answers))[1] == result
+    application_id = (await db.pending_applications())[0]['id']
+    assert await db.decide_application(application_id, 99, 'approved', None)
+    user = await db.get_user(42)
+    assert user['city'] is None and user['profile_name'] == 'Ника' and user['birth_date'] == '2000-01-01'
+    assert (await call('/api/application', submit_application, answers))[1] == {'status': 'admitted'}
+    status, home = await call('/api/me', overview)
+    assert status == 200 and home['registration_required']['community_url'] == 'https://t.me/+review'
+    assert bot.create_chat_invite_link.await_args.kwargs['creates_join_request'] is True
+    status, result = await call('/api/register', register_app, {'city': 'Москва', 'city_id': 'p:0'})
+    assert status == 200 and result['ok']
+    user = await db.get_user(42)
+    assert user['city'] == 'Москва' and user['profile_name'] == 'Ника' and user['birth_date'] == '2000-01-01'
+
 
 
 async def test_current_role_badges_enrich_game_views_without_changing_seasonal_catalog(db):
@@ -234,7 +253,7 @@ async def test_profile_save_is_atomic_validated_and_protects_bot_edits(db):
     from community_bot.profile_fields import profile_revision
 
     revision = profile_revision(await db.get_user(7))
-    fields = {'profile_name': 'Мария', 'birth_date': '2000-01-01', 'hobbies': 'Музыка', 'profile_bio': 'Петербург'}
+    fields = {'profile_name': 'Мария', 'birth_date': '2000-01-01', 'profile_bio': 'Петербург'}
     response = await save_profile(Request(db, body={'fields': fields, 'revision': revision}))
     assert response.status == 200
     user = await db.get_user(7)
@@ -253,12 +272,12 @@ async def test_profile_save_is_atomic_validated_and_protects_bot_edits(db):
                   {'profile_name': 'Хак', 'birth_date': '2099-01-01'}, {'hobbies': ' '}]:
         with pytest.raises(ValueError):
             await save_profile(Request(db, body={'fields': wrong, 'revision': current}))
-    assert (await db.get_user(7))['cookies'] == 100
+    assert (await db.get_user(7))['cookies'] == 110
     assert (await db.get_user(7))['profile_name'] == 'Изменено в боте'
 
 
 def avatar_request(
-    app, user, *chunks, content_type='application/octet-stream', content_length=None, application_id=None,
+    app, user, *chunks, content_type='application/octet-stream', content_length=None,
 ):
     from aiohttp.test_utils import make_mocked_request
 
@@ -277,43 +296,8 @@ def avatar_request(
     if content_length is not None:
         headers['Content-Length'] = str(content_length)
     path = '/api/profile/avatar'
-    if application_id is not None:
-        path = '/api/application/photo'
-        headers['X-Application-Id'] = str(application_id)
     return make_mocked_request('POST', path, headers=headers, app=app,
                                payload=SimpleNamespace(iter_chunked=iter_chunked))
-
-
-async def test_application_photo_is_optional_and_bound_to_the_pending_application(db):
-    from io import BytesIO
-
-    from PIL import Image
-
-    from community_bot.miniapp import create_app, upload_application_photo
-
-    raw = BytesIO()
-    Image.new('RGB', (32, 24), 'blue').save(raw, 'PNG')
-    app = create_app(db, Request(db).app['settings'], bot=None)
-    application_id = await db.create_application(7, {'name': 'Анна', 'age': 25})
-    user, other = await db.get_user(7), await db.get_user(8)
-
-    async def upload(actor, data, *, target=application_id):
-        request = avatar_request(app, actor, data, application_id=target)
-        return await protection(request, upload_application_photo)
-
-    assert (await upload(other, raw.getvalue())).status == 409
-    assert (await upload(user, raw.getvalue(), target=application_id + 1)).status == 409
-    assert (await upload(user, b'not an image')).status == 400
-    assert await db.application_photo(application_id) is None
-    first, second = await asyncio.gather(upload(user, raw.getvalue()), upload(user, raw.getvalue()))
-    assert first.status == second.status == 200
-    assert json.loads(first.body) == {'status': 'pending', 'application_id': application_id, 'has_photo': True}
-    photo = await db.application_photo(application_id)
-    assert Image.open(BytesIO(photo)).format == 'JPEG'
-    assert await db.pending_application_photo_status(7) == {'id': application_id, 'has_photo': 1}
-    assert (await db.get_user(7))['avatar_file_id'] is None
-    await db.decide_application(application_id, 99, 'rejected', None)
-    assert (await upload(user, raw.getvalue())).status == 409
 
 
 async def test_avatar_upload_works_without_bot_dm_and_is_visible_to_bot(db):
@@ -361,7 +345,7 @@ async def test_avatar_upload_works_without_bot_dm_and_is_visible_to_bot(db):
     assert bot.download.await_args.args == ('telegram-avatar-file-id',)
 
 
-async def test_avatar_upload_accepts_64_mb_and_48_megapixels_and_completes_profile(db):
+async def test_avatar_upload_accepts_64_mb_and_48_megapixels_independently_of_profile_completion(db):
     from io import BytesIO
 
     from PIL import Image
@@ -373,7 +357,7 @@ async def test_avatar_upload_accepts_64_mb_and_48_megapixels_and_completes_profi
     await db.execute("UPDATE users SET profile_name='Анна', birth_date='2000-01-01', "
                      "hobbies='Кино', profile_bio='Описание' WHERE user_id=7")
     user = await db.get_user(7)
-    assert profile_fill_percent(user) == 80
+    assert profile_fill_percent(user) == 100
 
     app = create_app(db, Request(db).app['settings'], bot=None)
     png = BytesIO()
@@ -434,12 +418,12 @@ async def test_miniapp_city_screen_and_api_gate(db):
     locked.assert_not_awaited()
 
     req.path = '/api/register'
-    req.body = {'name': 'Тест', 'age': 25, 'city': 'Новосибирск', 'city_id': 'bad-choice'}
+    req.body = {'name': 'Тест', 'birth_date': '2000-01-01', 'city': 'Новосибирск', 'city_id': 'bad-choice'}
     invalid = await protection(req, register_app)
     assert invalid.status == 400
     assert (await db.get_user(7))['city'] is None
 
-    req.body = {'name': 'Тест', 'age': 25, 'city': 'Новосибирск', 'city_id': 'p:2'}
+    req.body = {'name': 'Тест', 'birth_date': '2000-01-01', 'city': 'Новосибирск', 'city_id': 'p:2'}
     saved = await protection(req, register_app)
     assert saved.status == 200
     assert json.loads(saved.body)['ok'] is True
@@ -455,7 +439,7 @@ async def test_new_registration_does_not_create_or_approve_chat_application(db):
     req = Request(db, uid=42)
     req.headers = {'Authorization': 'tma ' + signed(uid=42, date=int(time.time()))}
     req.path = '/api/register'
-    req.body = {'name': 'Ника', 'age': 26, 'city': 'Новосибирск', 'city_id': 'p:2'}
+    req.body = {'name': 'Ника', 'birth_date': '2000-01-01', 'city': 'Новосибирск', 'city_id': 'p:2'}
     assert (await protection(req, register_app)).status == 200
     assert not await db.has_approved_application(42)
     assert not await db.has_pending_application(42)

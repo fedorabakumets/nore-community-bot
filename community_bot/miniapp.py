@@ -6,7 +6,6 @@ import hashlib
 import hmac
 import json
 import os
-import re
 import time
 from datetime import datetime
 from io import BytesIO
@@ -80,12 +79,12 @@ async def protection(request, handler):
             path = request.path
             ban = await db.ban_reset_state(uid)
             if ban and not await private_allowed(db, settings, uid, ban=ban):
-                if path not in {'/api/me', '/api/application', '/api/application/photo', '/api/cities'}:
+                if path not in {'/api/me', '/api/application', '/api/cities'}:
                     return web.json_response({'error': 'Раздел откроется после одобрения анкеты'},
                                              status=403, headers={'Cache-Control': 'no-store'})
                 request['application_ban'] = ban
             elif path not in {'/api/me', '/api/cities', '/api/register',
-                              '/api/application', '/api/application/photo'}:
+                              '/api/application'}:
                 from community_bot.profile_fields import app_profile_ready
 
                 registered = await db.get_user(uid)
@@ -107,7 +106,7 @@ async def protection(request, handler):
             payload = await decorate_game_people(request.app['db'], request.app['settings'], json.loads(response.body))
             response.body = json.dumps(payload, ensure_ascii=False).encode('utf-8')
     except web.HTTPRequestEntityTooLarge:
-        if request.path in {'/api/profile/avatar', '/api/application/photo'}:
+        if request.path == '/api/profile/avatar':
             limit = f'Фотография должна быть не больше {AVATAR_MAX_MB} МБ'
         elif request.path.startswith(('/api/admin', '/api/events/upload')):
             limit = 'Файл должен быть не больше 20 МБ'
@@ -155,48 +154,37 @@ async def actor(request):
 async def application_onboarding(db, uid, ban):
     if db.ban_is_active(ban):
         return {'status': 'blocked'}
-    pending = await db.pending_application_photo_status(uid)
-    if pending:
-        return {'status': 'pending', 'application_id': pending['id'], 'has_photo': bool(pending['has_photo'])}
-    return {'status': 'form'}
+    if await db.has_pending_application(uid):
+        return {'status': 'pending'}
+    user = await db.get_user(uid) or {}
+    return {'status': 'form', 'ban_version': ban.get('version'),
+            'name': user.get('profile_name') or '', 'birth_date': user.get('birth_date') or ''}
 
 
 async def submit_application(request):
-    from community_bot.application_form import validate_application_age
-    from community_bot.city_lookup import city_label_matches, resolve_city_id, resolve_city_text
+    from community_bot.access import private_allowed
+    from community_bot.profile_fields import validate_profile_fields
     from community_bot.routers.private import notify_application_reviewers
 
-    if 'application_ban' not in request:
-        return web.json_response({'status': 'admitted'})
     db, settings = request.app['db'], request.app['settings']
     uid = request['actor']['id']
-    ban = request['application_ban']
+    ban = request.get('application_ban')
+    if ban is None:
+        ban = await db.ban_reset_state(uid)
+    if await private_allowed(db, settings, uid, ban=ban):
+        return web.json_response({'status': 'admitted'})
     onboarding = await application_onboarding(db, uid, ban)
     if onboarding['status'] != 'form':
         return web.json_response(onboarding)
 
     try:
         body = await request.json()
-        if not isinstance(body, dict):
-            raise ValueError('Проверь ответы в анкете.')
+        if not isinstance(body, dict) or set(body) - {'name', 'birth_date', 'ban_version'}:
+            raise ValueError('В анкете нужны только имя и дата рождения. Открой форму заново.')
         if body.get('ban_version') != ban.get('version'):
             return web.json_response({'error': 'Условия доступа изменились. Открой анкету заново.'}, status=409)
-        answers = {}
-        for field, label, limit in (
-            ('name', 'Имя', 50),
-            ('city', 'Город', 100),
-            ('bio', 'О себе', 1000),
-        ):
-            value = body.get(field)
-            if not isinstance(value, str) or not 1 <= len(value.strip()) <= limit:
-                raise ValueError(f'Заполни поле «{label}» (до {limit} символов).')
-            answers[field] = value.strip()
-        chosen_city = (await resolve_city_id(body['city_id']) if isinstance(body.get('city_id'), str)
-                       else await resolve_city_text(answers['city']))
-        if isinstance(body.get('city_id'), str) and not city_label_matches(answers['city'], chosen_city):
-            raise ValueError('Выбранный город не совпадает с введённым. Выбери город заново.')
-        answers['city'] = chosen_city
-        answers['age'] = validate_application_age(body.get('age'))
+        fields = validate_profile_fields({'profile_name': body.get('name'), 'birth_date': body.get('birth_date')})
+        answers = {'name': fields['profile_name'], 'birth_date': fields['birth_date']}
     except (ValueError, TypeError) as error:
         message = str(error) if not isinstance(error, (json.JSONDecodeError, TypeError)) else 'Проверь ответы в анкете.'
         return web.json_response({'error': message}, status=400)
@@ -214,7 +202,7 @@ async def submit_application(request):
     await notify_application_reviewers(
         request.app['bot'], settings, application_id, uid, request['actor'].get('username'), answers,
     )
-    return web.json_response({'status': 'pending', 'application_id': application_id, 'has_photo': False})
+    return web.json_response({'status': 'pending'})
 
 
 async def app_tour(request):
@@ -228,25 +216,35 @@ async def app_tour(request):
 
 
 async def overview(request):
+    from community_bot.access import private_allowed
+    from community_bot.onboarding_invites import request_link
+
     db, settings = request.app['db'], request.app['settings']
     if 'application_ban' in request:
         uid, ban = request['actor']['id'], request['application_ban']
-        onboarding = await application_onboarding(db, uid, ban)
-        if onboarding['status'] == 'form':
-            user = await db.get_user(uid) or {}
-            onboarding.update(ban_version=ban.get('version'), name=user.get('profile_name') or '')
-        return web.json_response({'onboarding': onboarding})
+        return web.json_response({'onboarding': await application_onboarding(db, uid, ban)})
     from community_bot.cabinet_api import pet_data, wallet_data
     from community_bot.shop_api import shop_data
 
     user = await actor(request)
     from community_bot.profile_fields import app_profile_ready, profile_age
 
+    uid = user['user_id']
+    ban = await db.ban_reset_state(uid)
+    can_request_entry = await private_allowed(db, settings, uid, ban=ban)
+    if can_request_entry:
+        community_entry = {'community_url': await request_link(request.app.get('bot'), settings)}
+    else:
+        community_entry = {'onboarding': await application_onboarding(db, uid, ban)}
     if not app_profile_ready(user):
-        return web.json_response({'registration_required': {
-            'name': user.get('profile_name') or user.get('telegram_name') or '',
-            'age': profile_age(user), 'city': user.get('city') or '',
-        }})
+        registration = {
+            'name': user.get('profile_name') or '',
+            'suggested_name': user.get('telegram_name') or '',
+            'birth_date': user.get('birth_date') or '',
+            'city': user.get('city') or '',
+            **community_entry,
+        }
+        return web.json_response({'registration_required': registration})
     pet = await pet_data(db, user, development=True)
     user = await db.get_user(user['user_id'])
     shop = await shop_data(db, user, settings)
@@ -306,13 +304,10 @@ async def overview(request):
                           for section in item.sections],
              'details': list(item.details) if not item.sections else []}
             for item in reversed(UPDATES[-5:])]
-    community_url = str(getattr(settings, 'community_invite_url', '') or '').strip()
-    if not re.fullmatch(r'https://t\.me/[A-Za-z0-9_+/-]+', community_url):
-        community_url = ''
     return web.json_response({
         'user': {k: user.get(k) for k in ('user_id', 'telegram_name', 'profile_name', 'username',
                                         'cookies', 'cookie_debt', 'reputation', 'profile_bio',
-                                        'birth_date', 'hobbies', 'city', 'tg_channel_url',
+                                        'birth_date', 'city', 'tg_channel_url',
                                         'warnings', 'profile_private',
                                         'hate_shields', 'hate_immunity_until')} | {'age': profile_age(user)},
         'staff_chat_available': role in {'owner', 'admin', 'moderator'},
@@ -328,7 +323,7 @@ async def overview(request):
         **shop, 'pet': pet, 'wallet': await wallet_data(db, settings, user),
         'unread_notices': await db.notify_unread_count(user['user_id']), 'events': events,
         'events_admin': await allowed(db, settings, user['user_id']),
-        'home': {'community_url': community_url, 'news': news},
+        'home': {'news': news, **community_entry},
         'history': await describe_transactions(db, history),
     })
 
@@ -351,23 +346,22 @@ async def city_suggestions(request):
 
 async def register_app(request):
     """Self-registration never creates, approves or changes a chat application."""
-    from community_bot.application_form import validate_application_age
     from community_bot.city_lookup import city_label_matches, resolve_city_id
     from community_bot.database import utcnow
-    from community_bot.profile_fields import app_profile_ready, profile_revision
+    from community_bot.profile_fields import app_profile_ready, profile_revision, validate_birth_date
 
     db = request.app['db']
     user = await actor(request)
     if app_profile_ready(user):
         return web.json_response({'ok': True, 'revision': profile_revision(user)})
     body = await request.json()
-    if not isinstance(body, dict) or set(body) - {'name', 'age', 'city', 'city_id'}:
+    if not isinstance(body, dict) or set(body) - {'name', 'birth_date', 'city', 'city_id'}:
         raise ValueError('Проверь поля регистрации')
-    name = body.get('name')
+    name = user.get('profile_name') or body.get('name')
     if not isinstance(name, str) or not 1 <= len(name.strip()) <= 50:
         return web.json_response({'error': 'Укажи имя (до 50 символов)'}, status=400)
     try:
-        age = validate_application_age(body.get('age'))
+        birth_date = validate_birth_date(user.get('birth_date') or body.get('birth_date'))
         if isinstance(body.get('city_id'), str):
             city = await resolve_city_id(body['city_id'])
             if not city_label_matches(body.get('city', ''), city):
@@ -380,8 +374,9 @@ async def register_app(request):
         return web.json_response({'error': str(error)}, status=400)
     # Preserve existing identity, balance, roles, moderation and application state.
     await db.execute(
-        'UPDATE users SET profile_name=?, age=?, city=?, updated_at=? WHERE user_id=?',
-        (name.strip(), age, city, utcnow(), user['user_id']),
+        '''UPDATE users SET profile_name=COALESCE(NULLIF(TRIM(profile_name), ''), ?),
+                  birth_date=COALESCE(NULLIF(birth_date, ''), ?), age=NULL, city=?, updated_at=? WHERE user_id=?''',
+        (name.strip(), birth_date, city, utcnow(), user['user_id']),
     )
     updated = await db.get_user(user['user_id'])
     return web.json_response({'ok': True, 'revision': profile_revision(updated)})
@@ -593,23 +588,6 @@ async def read_profile_photo(request):
             return await images(request).normalize(source, profile=True)
 
 
-async def upload_application_photo(request):
-    db, uid = request.app['db'], request['actor']['id']
-    pending = await db.pending_application_photo_status(uid)
-    if not pending or request.headers.get('X-Application-Id') != str(pending['id']):
-        return web.json_response({'error': 'Анкета изменилась. Проверь её статус.'}, status=409)
-    if not pending['has_photo']:
-        try:
-            photo = await read_profile_photo(request)
-        except ValueError as error:
-            return web.json_response({'error': str(error)}, status=400)
-        if not await db.attach_application_photo(pending['id'], uid, photo):
-            current = await db.pending_application_photo_status(uid)
-            if not current or current['id'] != pending['id'] or not current['has_photo']:
-                return web.json_response({'error': 'Анкета изменилась. Проверь её статус.'}, status=409)
-    return web.json_response({'status': 'pending', 'application_id': pending['id'], 'has_photo': True})
-
-
 async def upload_avatar(request):
     from community_bot.profile_fields import profile_revision
 
@@ -720,7 +698,6 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
     app.router.add_post('/api/city', set_city)
     app.router.add_post('/api/register', register_app)
     app.router.add_post('/api/application', submit_application)
-    app.router.add_post('/api/application/photo', upload_application_photo)
     app.router.add_post('/api/profile', save_profile)
     app.router.add_get('/api/profile/privacy', profile_privacy)
     app.router.add_post('/api/profile/privacy', profile_privacy)

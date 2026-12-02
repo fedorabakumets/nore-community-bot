@@ -304,7 +304,7 @@ async def test_profile_completion_removes_only_its_invite(runtime, monkeypatch, 
     # The reminder must still disappear for a profile that already earned its bonus before the reset.
     await db.execute("INSERT INTO profile_completion_rewards(user_id,awarded_at) VALUES(7,'previous')")
     await db.execute(
-        "UPDATE users SET profile_name='Имя',profile_bio='Описание',hobbies='Кино',"
+        "UPDATE users SET profile_name='Имя',profile_bio='Описание',city='Москва',"
         "avatar_file_id='photo' WHERE user_id=7"
     )
     row = await queue_profile_invite(db, clock, monkeypatch)

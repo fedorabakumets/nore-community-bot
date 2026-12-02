@@ -181,20 +181,33 @@ async def community_membership_changed(event: ChatMemberUpdated, db: Database, s
             return
         if event.old_chat_member.status == ChatMemberStatus.KICKED:
             await db.release_ban_reset(uid)
-    joined = member.status in {ChatMemberStatus.MEMBER, ChatMemberStatus.ADMINISTRATOR} or (
+    joined = member.status in {ChatMemberStatus.MEMBER, ChatMemberStatus.ADMINISTRATOR, ChatMemberStatus.CREATOR} or (
         member.status == ChatMemberStatus.RESTRICTED and member.is_member
     )
-    if joined and await needs_reapplication(db, uid):
-        if db.ban_is_active(await db.ban_reset_state(uid)):
-            return
-        with contextlib.suppress(TelegramBadRequest, TelegramForbiddenError):
-            await bot.ban_chat_member(event.chat.id, uid, until_date=datetime.now(UTC) + timedelta(minutes=1))
-            await bot.unban_chat_member(event.chat.id, uid, only_if_banned=True)
-        return
     previous = event.old_chat_member
     was_outside = previous.status in {ChatMemberStatus.LEFT, ChatMemberStatus.KICKED} or (
         previous.status == ChatMemberStatus.RESTRICTED and not previous.is_member
     )
+    if joined and was_outside:
+        invite = event.invite_link
+        approved_request = not event.from_user.is_bot and (
+            event.via_join_request or (invite and invite.creates_join_request)
+        )
+        if not approved_request or await needs_reapplication(db, uid):
+            ban = await db.ban_reset_state(uid)
+            try:
+                if db.ban_is_active(ban):
+                    until = ban["until"]
+                    if until is None:
+                        await bot.ban_chat_member(event.chat.id, uid)
+                    else:
+                        expiry = max(datetime.fromtimestamp(until, UTC), datetime.now(UTC) + timedelta(minutes=1))
+                        await bot.ban_chat_member(event.chat.id, uid, until_date=expiry)
+                else:
+                    await kick_chat_member(bot, event.chat.id, uid)
+            except TelegramAPIError as error:
+                logging.getLogger(__name__).warning("Could not remove unapproved member (%s)", type(error).__name__)
+            return
     if joined and (was_outside or isinstance(member, ChatMemberRestricted) and not member.can_send_messages):
         await register_telegram_user(db, member.user)
     if joined and was_outside:

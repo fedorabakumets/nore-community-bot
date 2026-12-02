@@ -11,7 +11,7 @@ def test_empty_profile_is_capped_at_silver() -> None:
     user = {
         "profile_name": "",
         "birth_date": None,
-        "hobbies": "",
+        "city": "",
         "profile_bio": "",
         "avatar_file_id": "",
         "bio_warning": 1,
@@ -26,9 +26,8 @@ def test_full_profile_unlocks_gold_and_shows_blocks() -> None:
     user = {
         "profile_name": "Нора",
         "birth_date": '2003-01-01',
-        "hobbies": "кино",
+        "city": "Москва",
         "profile_bio": "живу в чате",
-        "avatar_file_id": "file",
         "bio_warning": 1,
     }
     assert profile_fill_percent(user) == 100
@@ -36,8 +35,8 @@ def test_full_profile_unlocks_gold_and_shows_blocks() -> None:
     text = verification_text(user)
     assert "100%" in text
     assert "Имя" in text
-    assert "Описание" in text
-    assert "20%" in text
+    assert "О себе" in text
+    assert "25%" in text
     notices = profile_notices(user)
     assert notices == []
 
@@ -85,7 +84,7 @@ async def test_reputation_plus_stops_at_silver_until_profile_complete(tmp_path) 
     assert int(gold["bio_auto_warn"]) == 1
     await db.update_profile(2, "profile_name", "Маша")
     await db.update_profile(2, "birth_date", "2005-01-01")
-    await db.update_profile(2, "hobbies", "игры")
+    await db.update_profile(2, "city", "Москва")
     await db.update_profile(2, "profile_bio", "описание")
     await db.update_profile(2, "avatar_file_id", "photo")
     nxt = await db.apply_reputation(1, 2, 5, date(2026, 9, 15))
@@ -137,7 +136,6 @@ async def test_compact_wallet_lists_balance_debt_and_fee() -> None:
 
 def test_private_copy_describes_blocks_not_button_colors() -> None:
     from community_bot.texts import (
-        APPLICATION_PHOTO_PROMPT,
         GROUP_COMMANDS_TEXT,
         STORE_HELP_TEXT,
         WELCOME_MEMBER_TEXT,
@@ -150,8 +148,7 @@ def test_private_copy_describes_blocks_not_button_colors() -> None:
             WELCOME_TEXT,
             WELCOME_PENDING_TEXT,
             WELCOME_MEMBER_TEXT,
-            APPLICATION_PHOTO_PROMPT,
-            GROUP_COMMANDS_TEXT,
+                GROUP_COMMANDS_TEXT,
             STORE_HELP_TEXT,
         ]
     ).casefold()

@@ -147,11 +147,8 @@ async def group_profile_body(
             RichMessageButton(**button.model_dump(exclude_none=True)) for button in row
         ]) for row in keyboard.inline_keyboard
     ]
-    details = [
-        InputRichBlockDetails(summary=label, blocks=[InputRichBlockParagraph(text=value)])
-        for label, field in (("О себе", "profile_bio"), ("Увлечения", "hobbies"))
-        if (value := str(user.get(field) or "").strip())
-    ]
+    bio = str(user.get("profile_bio") or "").strip()
+    details = [InputRichBlockDetails(summary="О себе", blocks=[InputRichBlockParagraph(text=bio)])] if bio else []
     track = await get_track(db, uid) if not user.get("profile_private") else None
     tgk = (
         RichMessageButton(text="ТГК", style="link", url=str(user["tg_channel_url"]))

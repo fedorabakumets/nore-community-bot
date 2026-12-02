@@ -145,7 +145,6 @@ def application_review_keyboard(application_id: int) -> InlineKeyboardMarkup:
                 ibtn("✅ Одобрить", f"application:approve:{application_id}", STYLE_GO),
                 ibtn("❌ Отклонить", f"application:reject:{application_id}", STYLE_CLOSE),
             ],
-            [ibtn("Фото анкеты", f"application:photo:{application_id}")],
         ]
     )
 
@@ -492,8 +491,8 @@ def profile_keyboard(
             ibtn("Дата рождения", f"profile:age:{user_id}"),
         ],
         [
-            ibtn("Увлечения", f"profile:hobbies:{user_id}"),
-            ibtn("Описание", f"profile:bio:{user_id}", STYLE_FUN),
+            ibtn("Город", f"city:edit:{user_id}"),
+            ibtn("О себе", f"profile:bio:{user_id}", STYLE_FUN),
         ],
         [ibtn("Аватар", f"profile:avatar:{user_id}")],
         [ibtn("⚠️ Варны", "p:warns")],
@@ -520,11 +519,11 @@ def compact_profile_keyboard(user: dict[str, object]) -> InlineKeyboardMarkup:
             mark("Дата рождения", "birth_date", f"profile:age:{user_id}"),
         ],
         [
-            mark("Увлечения", "hobbies", f"profile:hobbies:{user_id}"),
+            mark("Город", "city", f"city:edit:{user_id}"),
             mark("О себе", "profile_bio", f"profile:bio:{user_id}", STYLE_FUN),
         ],
         [
-            mark("Фото", "avatar_file_id", f"profile:avatar:{user_id}"),
+            ibtn("Аватар", f"profile:avatar:{user_id}"),
             ibtn("Правила", "p:rules"),
         ],
         [ibtn("⚠️ Варны", "p:warns")],

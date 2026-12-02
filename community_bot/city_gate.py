@@ -100,18 +100,27 @@ class CityGateMiddleware(BaseMiddleware):
         user = await db.get_user(actor.id)
         action = (event.data or "") if isinstance(event, CallbackQuery) else ""
 
-        if user and str(user.get("city") or "").strip():
-            if action.startswith("city:"):
-                await event.answer("Город уже указан.")
-                return None
-            return await handler(event, data)
         if not user:
             return await handler(event, data)
-        if action.startswith('appcity:'):
-            return await handler(event, data)
-
         source = event.message if isinstance(event, CallbackQuery) else event
         if not isinstance(source, Message):
+            return await handler(event, data)
+        command = (source.text or "").strip().casefold().partition(" ")[0].partition("@")[0]
+        if action == "community:request-join" or (
+            isinstance(event, Message) and source.chat.type == "private" and command in {"/start", "старт"}
+        ):
+            return await handler(event, data)
+        city_present = bool(str(user.get("city") or "").strip())
+        is_city_action = action.startswith("city:")
+        reply = event.reply_to_message if isinstance(event, Message) else None
+        bot_id = getattr(data.get("bot"), "id", None)
+        matching_reply = False
+        if reply and reply.from_user and bot_id is not None and reply.from_user.id == bot_id:
+            latest = await db.get_bot_state(_prompt_key(source.chat.id, actor.id))
+            matching_reply = str(reply.message_id) == str(latest) or (
+                not city_present and _is_city_prompt(reply)
+            )
+        if city_present and not (is_city_action or matching_reply):
             return await handler(event, data)
         if not await _can_request_city(db, settings, actor.id, source.chat.type):
             return await handler(event, data)
@@ -119,7 +128,11 @@ class CityGateMiddleware(BaseMiddleware):
         if isinstance(event, CallbackQuery):
             if action in {"ui:close", "flow:cancel"}:
                 return await handler(event, data)
-            if action.startswith("city:"):
+            if action == f"city:edit:{actor.id}":
+                await event.answer()
+                await _ask_city(source, db, actor.id)
+                return None
+            if is_city_action:
                 parts = action.split(":")
                 try:
                     if len(parts) < 4 or int(parts[2]) != actor.id:
@@ -160,15 +173,7 @@ class CityGateMiddleware(BaseMiddleware):
             await _ask_city(source, db, actor.id)
             return None
 
-        reply = event.reply_to_message
-        bot_id = getattr(data.get("bot"), "id", None)
-        if (
-            event.text and reply and reply.from_user and bot_id is not None
-            and reply.from_user.id == bot_id and (
-                _is_city_prompt(reply)
-                or str(reply.message_id) == str(await db.get_bot_state(_prompt_key(event.chat.id, actor.id)))
-            )
-        ):
+        if event.text and matching_reply:
             try:
                 suggestions = await search_cities(event.text)
             except ValueError as error:

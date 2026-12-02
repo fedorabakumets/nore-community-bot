@@ -278,7 +278,6 @@ def profile_text(user: dict[str, Any], settings: Settings, role_name: str | None
     role = str(user["role"])
     role_icons = {"owner": "👑", "admin": "🛡", "moderator": "🔨", "member": "👤"}
     label = role_display_name(role, role_name)
-    hobbies = user["hobbies"] or "не указаны"
     age = profile_age(user) or "не указан"
     reputation = int(user["reputation"])
     filled = round(max(0, min(100, reputation)) / 10)
@@ -300,7 +299,6 @@ def profile_text(user: dict[str, Any], settings: Settings, role_name: str | None
             "",
             f"🎂 <b>Возраст:</b> {age}",
             f"📍 <b>Город:</b> {html.escape(str(user.get('city') or 'не указан'))}",
-            f"🎯 <b>Увлечения:</b> {html.escape(str(hobbies))}",
             "",
             "━━━━━━━━━━━━━━",
             f"{tier.emoji} <b>Репутация:</b> {reputation}/100 · {tier.label}",
@@ -320,7 +318,6 @@ def ornate_profile_text(user: dict[str, Any], settings: Settings, role_name: str
     username = f"@{user['username']}" if user["username"] else "без юзернейма"
     role = str(user["role"])
     label = role_display_name(role, role_name)
-    hobbies = html.escape(str(user["hobbies"] or "пока тайна"))
     age = profile_age(user) or "—"
     reputation = int(user["reputation"])
     filled = round(max(0, min(100, reputation)) / 10)
@@ -343,7 +340,6 @@ def ornate_profile_text(user: dict[str, Any], settings: Settings, role_name: str
         "\n"
         f"  🎂  {age}     🍪  {user['cookies']}\n"
         f"  📍  {html.escape(str(user.get('city') or 'не указан'))}\n"
-        f"  🎯  {hobbies}\n"
         "\n"
         f"  {tier.emoji}  репутация  <b>{reputation}</b>/100\n"
         f"  <code>{progress}</code>\n"
@@ -373,8 +369,6 @@ def compact_profile_text(
         lines.append("🔒 Закрытый профиль")
     if user.get("profile_bio") and (fields is None or "bio" in fields):
         lines.append(html.escape(str(user["profile_bio"])))
-    if user.get("hobbies") and (fields is None or "hobbies" in fields):
-        lines.append(f"Увлечения: {html.escape(str(user['hobbies']))}")
     if fields is None or "reputation" in fields:
         tier = reputation_tier(int(user["reputation"]), settings.restricted_reputation_threshold)
         lines.append(f"Репутация: {int(user['reputation'])}/100 · {tier.label} · скидка {tier.discount}%")
