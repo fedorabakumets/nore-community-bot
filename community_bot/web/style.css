@@ -5834,6 +5834,10 @@ body:has(#app[data-screen="poker"]) :is(#nav,#nora-mini-player,#scroll-jump){dis
     overscroll-behavior-y:none;
     overflow-anchor:none;
   }
+  body:not(.nora-desktop) #app[data-screen="lk"] .lk-screen,
+  body:not(.nora-desktop) #sheet[open]:has(#person-profile) {
+    touch-action:none;
+  }
   body:not(.nora-desktop) #app[data-screen="lk"] :is(.profile-track,.profile-library-open),
   body:not(.nora-desktop) #sheet #person-profile :is(.profile-track,.profile-library-open) {
     touch-action:pan-y;

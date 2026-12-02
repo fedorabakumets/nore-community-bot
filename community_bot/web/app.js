@@ -1674,7 +1674,7 @@ window.NoraPortrait = (() => {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const portraitState=()=>({key:null,expanded:false,until:0,visual:0,motion:null,motionFrame:0});
   const own=portraitState(), other=portraitState();
-  let gesture = null, frame = 0, suppressTapUntil = 0;
+  let gesture = null, frame = 0, scrollFrame = 0, suppressTapUntil = 0;
   const app = () => document.getElementById('app');
   const dialog = () => document.getElementById('sheet');
   const enabled = () => mobile.matches && !document.body.classList.contains('nora-desktop');
@@ -1689,6 +1689,24 @@ window.NoraPortrait = (() => {
   function writeScroll(s,value) {
     const el=scrollOf(s);
     if(el&&Math.abs(rawPos(s)-value)>.5) el.scrollTop=value;
+  }
+  const clampScroll=(value,max)=>Math.min(max,Math.max(0,value));
+  function stopScroll() {
+    cancelAnimationFrame(scrollFrame);
+    scrollFrame=0;
+  }
+  function coastScroll(g) {
+    let last=performance.now(), speed=g.velocity, y=pos(g.state);
+    if(reduced.matches||last-g.sampleAt>80||Math.abs(speed)<.08) return;
+    function tick(now) {
+      const dt=Math.min(32,now-last), max=limit(g.state);
+      const next=clampScroll(y+speed*dt,max);
+      writeScroll(g.state,next);
+      speed*=Math.exp(-dt/145);
+      y=next;last=now;
+      scrollFrame=next>0&&next<max&&Math.abs(speed)>=.04?requestAnimationFrame(tick):0;
+    }
+    scrollFrame=requestAnimationFrame(tick);
   }
   const revealDistance=200, collapseDistance=200;
   const clamp01=n=>Math.max(0,Math.min(1,n));
@@ -1777,8 +1795,12 @@ window.NoraPortrait = (() => {
   }
   function sync() {
     const a=app(), d=dialog(), p=d?.querySelector('#person-profile');
-    syncOne(own,a,a?.dataset.screen==='lk'?'own':null);
-    syncOne(other,d,d?.open&&p?'person:'+p.dataset.personId:null);
+    const ownKey=a?.dataset.screen==='lk'?'own':null;
+    const otherKey=d?.open&&p?'person:'+p.dataset.personId:null;
+    if(scrollFrame&&(!enabled()||own.key!==ownKey||other.key!==otherKey||
+        (!otherKey&&document.querySelector('dialog[open]')))) stopScroll();
+    syncOne(own,a,ownKey);
+    syncOne(other,d,otherKey);
   }
   function photoOf(s) {
     return s===own?app()?.querySelector('#profile-photo'):dialog()?.querySelector('#person-profile .person-photo');
@@ -1837,13 +1859,13 @@ window.NoraPortrait = (() => {
   }
   function queue() { if(!frame) frame=requestAnimationFrame(check); }
   function touchStart(e) {
-    sync(); endGesture();
+    sync(); endGesture(); stopScroll();
     if(e.touches.length!==1) return;
     const s=active(e.target), p=e.touches[0];
     if(!s||e.target.closest('input,textarea,select,[contenteditable]')) return;
     gesture={state:s,id:p.identifier,x:p.clientX,y:p.clientY,lastY:p.clientY,
       guardOnly:!!e.target.closest('.profile-track,.profile-library-open'),
-      anchor:null,edge:null,locked:false,progress:0};
+      atTop:pos(s)<=2,anchor:p.clientY,edge:null,locked:false,progress:0,sampleAt:performance.now()};
   }
   function touchMove(e) {
     const g=gesture;
@@ -1851,35 +1873,38 @@ window.NoraPortrait = (() => {
     const p=Array.from(e.touches).find(t=>t.identifier===g.id);
     if(!p) {endGesture();return;}
     const dy=p.clientY-g.y,dx=p.clientX-g.x,step=p.clientY-g.lastY;
-    if(!g.locked&&Math.abs(dx)>Math.max(12,Math.abs(dy)*1.2)) {endGesture();return;}
+    let scrollStep=step;
     if(!g.locked) {
-      const y=pos(g.state),max=limit(g.state);
-      const edge=step>0&&y<=2?(g.guardOnly||!photoOf(g.state)?.querySelector('img')?'guard-top':'top'):
-        step<0&&y<=2&&!g.guardOnly&&g.state.expanded&&photoOf(g.state)?.querySelector('img')?'collapse':
-        step<0&&y>=max-2?'bottom':
-        g.guardOnly&&step>0&&step>=y?'guard-top':
-        step<0&&-step>=max-y?'bottom':null;
-      if(!edge) {g.edge=null;g.anchor=null;g.lastY=p.clientY;return;}
-      if(g.edge!==edge) {g.edge=edge;g.anchor=g.lastY;}
-      const distance=(p.clientY-g.anchor)*(edge==='top'||edge==='guard-top'?1:-1);
-      if(distance<3) {g.lastY=p.clientY;return;}
-      if(!e.cancelable) {endGesture();return;}
+      if(Math.abs(dx)>Math.max(6,Math.abs(dy)*1.2)) {endGesture();return;}
+      if(Math.abs(dy)<3||Math.abs(dy)<=Math.abs(dx)) return;
+      if(!e.cancelable||e.defaultPrevented) {endGesture();return;}
+      // Own the vertical pan before the WebView starts native scrolling. Once
+      // it does, later touchmoves at the boundary may no longer be cancelable.
+      const photo=g.atTop&&!g.guardOnly&&photoOf(g.state)?.querySelector('img');
+      g.edge=photo&&dy>0?'top':photo&&g.state.expanded?'collapse':'scroll';
       g.locked=true;
-      g.startVisual=reduced.matches?Number(g.state.expanded):g.state.visual;
-      if((edge==='top'||edge==='collapse')&&photoOf(g.state)?.querySelector('img')) stopReveal(g.state);
-      // Clamp only when the boundary is first reached; do not repeatedly force
-      // scrollTop while native scrolling is settling.
-      writeScroll(g.state,edge==='bottom'?max:0);
-      if(edge==='bottom'||edge==='guard-top') g.boundaryY=edge==='bottom'?max:0;
+      scrollStep=dy;
+      if(g.edge==='scroll') {
+        g.scrollY=pos(g.state);
+        g.velocity=0;
+      } else {
+        g.startVisual=reduced.matches?Number(g.state.expanded):g.state.visual;
+        stopReveal(g.state);
+        writeScroll(g.state,0);
+      }
     }
     g.lastY=p.clientY;
     if(e.cancelable) e.preventDefault();
-    if(g.edge==='bottom'||g.edge==='guard-top') {
-      // Reversing direction resumes scroll immediately, without a rubber-band
-      // dead zone. Outward motion is consumed without layout or style writes.
-      const y=pos(g.state),max=limit(g.state);
-      const next=Math.min(max,Math.max(0,y-step));
-      if(Math.abs(next-y)>.5) writeScroll(g.state,next);
+    if(g.edge==='scroll') {
+      const next=clampScroll(g.scrollY-scrollStep,limit(g.state));
+      const now=performance.now(), dt=now-g.sampleAt;
+      if(next===g.scrollY) g.velocity=0;
+      else if(dt>0) {
+        const speed=Math.max(-3,Math.min(3,(next-g.scrollY)/dt));
+        g.velocity=dt>80||speed*g.velocity<=0?speed:g.velocity*.35+speed*.65;
+      }
+      g.scrollY=next;g.sampleAt=now;
+      writeScroll(g.state,next);
       return;
     }
     const distance=Math.max(0,(p.clientY-g.anchor)*(g.edge==='top'?1:-1));
@@ -1929,6 +1954,7 @@ window.NoraPortrait = (() => {
       suppressTapUntil=performance.now()+650;
       if(g.edge==='top'&&g.startVisual<1&&!g.revealed&&photoOf(g.state)?.querySelector('img')) setStage(g.state,g.progress>=.55);
       if(g.edge==='collapse'&&!g.collapsed) setStage(g.state,g.progress<.45);
+      if(g.edge==='scroll') coastScroll(g);
     }
     endGesture();
   }
@@ -1940,7 +1966,7 @@ window.NoraPortrait = (() => {
     if(d) {
       observer.observe(d,{attributes:true,attributeFilter:['open']});
       d.addEventListener('scroll',queue,{passive:true});
-      d.addEventListener('close',()=>{if(gesture?.state===other)endGesture();clearEdge(other);other.key=null;other.expanded=false;other.until=0;cancelReveal(other);delete d.dataset.noraPortrait;});
+      d.addEventListener('close',()=>{stopScroll();if(gesture?.state===other)endGesture();clearEdge(other);other.key=null;other.expanded=false;other.until=0;cancelReveal(other);delete d.dataset.noraPortrait;});
     }
     window.addEventListener('scroll',queue,{passive:true});
     window.addEventListener('resize',queue,{passive:true});
@@ -1948,7 +1974,8 @@ window.NoraPortrait = (() => {
     document.addEventListener('touchmove',touchMove,{capture:true,passive:false});
     document.addEventListener('touchend',touchEnd,{capture:true,passive:false});
     document.addEventListener('touchcancel',endGesture,{capture:true,passive:true});
-    window.addEventListener('blur',endGesture);
+    document.addEventListener('wheel',stopScroll,{passive:true});
+    window.addEventListener('blur',()=>{endGesture();stopScroll();});
     queue();
   }
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',init,{once:true});
