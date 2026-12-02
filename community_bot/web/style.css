@@ -5768,8 +5768,6 @@ body:has(#app[data-screen="poker"]) :is(#nav,#nora-mini-player,#scroll-jump){dis
     height:auto;aspect-ratio:1;box-sizing:content-box;
     border-radius:calc(50% * (1 - var(--nora-reveal)));transform:none;
     --nora-cover-fade:calc(1 - var(--nora-reveal));
-    padding-bottom:calc(var(--nora-edge-stretch,0px) * var(--nora-reveal));
-    transition:padding-bottom .48s cubic-bezier(.22,.75,.25,1);
   }
   body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-photo-wrap .profile-photo img,
   body:not(.nora-desktop) #sheet #person-profile .person-photo img {
@@ -5819,34 +5817,35 @@ body:has(#app[data-screen="poker"]) :is(#nav,#nora-mini-player,#scroll-jump){dis
   body:not(.nora-desktop) #sheet #person-profile :is(.profile-heading,.person-photo,.profile-heading > div) {transition:none!important;}
 }
 
-/* Bound profile edges; keep the theme canvas fixed while the content springs. */
+/* Keep the theme canvas and navigation fixed during an elastic pull. */
 @media (max-width:767px) {
-  html:has(body:not(.nora-desktop) #app[data-screen="lk"]),
-  html:has(body:not(.nora-desktop) #sheet[open]:has(#person-profile)),
-  body:not(.nora-desktop):has(#app[data-screen="lk"]),
-  body:not(.nora-desktop):has(#sheet[open] #person-profile),
+  html:has(body:not(.nora-desktop) #app[data-nora-edge-scroll]),
+  html:has(body:not(.nora-desktop) #sheet[open] #person-profile),
+  body:not(.nora-desktop):has(#app[data-nora-edge-scroll],#sheet[open] #person-profile),
   body:not(.nora-desktop) #sheet[open]:has(#person-profile) {
     overscroll-behavior:none;
   }
-  body:not(.nora-desktop) #app[data-screen="lk"],
-  body:not(.nora-desktop) #sheet[open]:has(#person-profile),
-  body:not(.nora-desktop) #sheet[open]:has(#person-profile) #sheet-content {
-    overscroll-behavior-y:none;
-    overflow-anchor:none;
-  }
-  body:not(.nora-desktop) #app[data-screen="lk"] .lk-screen,
+  body:not(.nora-desktop) #app[data-nora-edge-scroll],
   body:not(.nora-desktop) #sheet[open]:has(#person-profile) {
     touch-action:none;
+    overflow-anchor:none;
+  }
+  body:not(.nora-desktop) #app[data-nora-scroll-pulling],
+  body:not(.nora-desktop) #sheet[data-nora-scroll-pulling] #sheet-content {
+    /* Keep translated children out of the measured scroll extent. */
+    overflow:clip;
+    overflow-clip-margin:12px;
+  }
+  body:not(.nora-desktop) #app[data-nora-scroll-pulling] > *,
+  body:not(.nora-desktop) #sheet[data-nora-scroll-pulling] #person-profile {
+    translate:0 var(--nora-scroll-pull,0px);
   }
   body:not(.nora-desktop) #app[data-screen="lk"] :is(.profile-track,.profile-library-open),
   body:not(.nora-desktop) #sheet #person-profile :is(.profile-track,.profile-library-open) {
-    touch-action:pan-y;
     -webkit-user-drag:none;
   }
-  body:not(.nora-desktop) #app[data-nora-edge-dragging] .lk-photo-wrap .profile-photo:has(img),
-  body:not(.nora-desktop) #sheet[data-nora-edge-dragging] #person-profile .person-photo:has(img) {transition:none;}
 }
- 
+
 /* Mobile WebView: keep one viewport scale, without blocking native scrolling. */
 html.nora-no-viewport-zoom,
 html.nora-no-viewport-zoom body {
