@@ -144,5 +144,40 @@ for(let a=0;a<15;a++)for(let b=0;b<15;b++){const action=mergeAction(p,a,b);if(ac
 summon(g,p)}
 function tick(g,dt){if(g.done)return;g.time+=dt;if(g.time>=g.nextBoss){spawn(g,g.you,true);if(g.opp)spawn(g,g.opp,true);emit(g,"boss",g.you,-1);g.wave++;g.nextBoss+=45}update(g,g.you,dt);if(g.opp){update(g,g.opp,dt);bot(g,g.opp,dt)}
 g.shots=g.shots.filter(s=>{if(s.e.dead||s.e.h<=0)return false;s.age+=dt;const [a,b]=path(s.e.pos),t=Math.min(1,s.age/s.dur),ox=s.x,oy=s.y;s.x=s.sx+(a-s.sx)*t;s.y=s.sy+(b-s.sy)*t-Math.sin(t*Math.PI)*s.arc;s.angle=Math.atan2(s.y-oy,s.x-ox);if(t>=1){hit(g,s,a,b);return false}return true});settle(g,g.you);if(g.opp)settle(g,g.opp);g.done=g.you.hp===0||g.opp?.hp===0;}
-global.NoraDiceCore={dice,pips,skins,bossSkins,costs,bosses,enemyTypes,tactics,canTactic,tactic,waveStats,create,add,summon,power,mergeAction,merge,tick,spawn,pos,path};
+// Fixed 64-unit artwork, shared by collection icons and cached Pixi textures.
+const faceInks=["#058eaa","#d43841","#2686cc","#e68312","#566174","#449927","#c42a77","#b98906","#398650","#7949bb","#177c80","#c37018","#a72e55","#3b61b1","#6654ae","#9c2858","#8640a1","#343442"];
+const faceMarks=[
+  "M7 22Q14 8 34 12Q22 13 13 25ZM8 37Q18 19 41 22Q24 24 11 42ZM29 51Q41 52 56 34Q53 51 35 55Z",
+  "M8 44Q15 38 14 28Q20 32 19 39Q27 33 25 20Q38 35 25 48Q36 46 41 35Q43 48 34 55H18Q9 55 8 44ZM42 16Q47 15 50 9Q56 19 46 26Z",
+  "M29 9H35V17L42 13L44 17L35 23V28L41 25L44 16L48 18L46 23L53 19L56 24L48 29L54 31L53 35L42 32L35 36V42L44 47L42 51L35 47V55H29V47L22 51L20 47L29 41V35L23 32L13 35L11 31L17 29L9 24L12 19L19 23L17 17L21 16L24 25L29 28V23L20 17L22 13L29 17Z",
+  "M36 8L13 37H28L20 57L52 26H36L46 8Z",
+  "M24 9H40L41 15L47 18L53 16L57 25L52 30V35L56 41L50 49L44 47L39 50L38 56H25L23 50L17 47L12 48L8 38L13 34V28L8 23L14 15L21 17L24 15ZM32 21A11 11 0 1 0 32.1 21Z",
+  "M32 9C31 21 15 29 15 40A17 15 0 0 0 49 40C49 30 39 22 32 9ZM21 38Q22 47 30 49Q17 50 21 38ZM46 11A4 4 0 1 0 46.1 11Z",
+  "M31 8L37 22L49 14L43 28L56 32L43 38L49 49L36 42L30 56L26 42L13 49L20 36L8 32L22 26L17 14L28 21Z",
+  "M32 8L38 25L55 32L38 38L32 56L26 39L9 32L26 25ZM48 10L50 15L55 17L50 19L48 24L46 19L41 17L46 15Z",
+  "M28 52Q32 37 25 31Q12 32 10 16Q27 13 31 30Q33 12 52 10Q54 30 36 34L34 52ZM15 54Q31 45 49 54Z",
+  "M10 19L23 24L32 11L40 24L53 17L47 41Q32 55 17 42ZM17 29L28 32L23 35ZM36 32L47 27L42 35ZM24 41Q33 45 41 39Q36 50 24 41Z",
+  "M32 25C14 3 2 32 15 40Q23 47 32 36C51 58 62 32 51 24Q41 17 32 25ZM28 30Q17 42 15 32Q14 22 22 25ZM37 31Q48 22 49 32Q49 41 42 37Z",
+  "M26 10H38V25H53V38H38V53H26V38H11V25H26Z",
+  "M32 8L51 31L32 56L12 31ZM32 18L20 31L32 44L43 31Z",
+  "M12 14H52V52H12ZM17 19V47H47V19ZM32 20L44 33L32 46L20 33Z",
+  "M9 22H40V13L55 25L40 37V29H9ZM55 42H24V51L9 39L24 28V35H55Z",
+  "M12 12L29 20L46 46L40 49L20 28ZM43 12L52 16L31 43L24 39ZM14 38L32 50L29 55L11 43ZM36 42L54 34L56 39L39 48Z",
+  "M9 35L23 20L32 29L45 14L55 23L45 20L33 38L24 29L14 41ZM15 48L26 36L34 44L49 29L55 35L34 55L26 46L20 53Z",
+  "M32 8A24 24 0 1 0 32 56A12 12 0 0 0 32 32A12 12 0 0 1 32 8ZM32 15A4 4 0 1 0 32.1 15ZM32 39A4 4 0 1 1 31.9 39Z"
+];
+function faceSvg(i,rank=1){
+  const ink=faceInks[i], legendary=dice[i].rarity===3;
+  // Explicit vertices keep the four corner ornaments identical in SVG and Pixi.
+  const corner=(points,turn)=>points.map(([x,y])=>{
+    for(let n=0;n<turn;n++)[x,y]=[64-y,x];
+    return x+","+y;
+  }).join(" ");
+  const claws=[[2,23],[5,10],[2,12],[8,5],[18,4],[24,1],[21,5],[34,3],[29,8],[17,9],[11,14],[7,12]];
+  const facets=[[5,18],[10,8],[19,6],[14,10],[23,7],[28,6],[22,9],[13,12],[10,16],[9,12]];
+  const frame=legendary ? [0,1,2,3].map(turn=>`<polygon points="${corner(claws,turn)}" fill="#352839"/><polygon points="${corner(facets,turn)}" fill="${ink}"/><polygon points="${corner([[9,8],[17,5],[14,8]],turn)}" fill="#fff4dd"/>`).join("") : "";
+  const dots=pips[rank].map(([x,y])=>`<circle cx="${32+x*13}" cy="${32+y*13}" r="5.1" fill="#fff"/><circle cx="${32+x*13}" cy="${32+y*13}" r="3.9" fill="${ink}"/>`).join("");
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><rect x="5" y="7" width="54" height="54" rx="11" fill="#abb0b5"/><rect x="5" y="4" width="54" height="54" rx="11" fill="${ink}"/><rect x="8" y="7" width="48" height="48" rx="8" fill="#fff"/><path d="${faceMarks[i]}" fill="${ink}" fill-opacity=".42"/>${frame}${dots}</svg>`;
+}
+global.NoraDiceCore={faceSvg,dice,pips,skins,bossSkins,costs,bosses,enemyTypes,tactics,canTactic,tactic,waveStats,create,add,summon,power,mergeAction,merge,tick,spawn,pos,path};
 })(typeof window==="undefined"?globalThis:window);
