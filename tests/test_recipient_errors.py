@@ -1,0 +1,130 @@
+"""Recipient errors stay private and repeat only after the cooldown."""
+import asyncio
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+from aiogram import Bot
+from aiogram.client.session.base import BaseSession
+from aiogram.exceptions import TelegramBadRequest, TelegramNetworkError
+from aiogram.methods import SendMessage
+from aiogram.types import Chat, EphemeralMessageParameters, Message, ReplyParameters, User
+
+from community_bot import recipient_errors
+from community_bot.ephemeral import EphemeralSendMiddleware
+from community_bot.group_message_close import GroupCloseSendMiddleware
+from community_bot.pet_video import PetVideoQueue
+from community_bot.reply_rich import ReplyRichMiddleware
+from community_bot.routers.nora import nora_video
+from community_bot.staff_chat import StaffChatOutgoingMiddleware, capture
+
+CHAT = -10012345
+
+
+class Session(BaseSession):
+    def __init__(self):
+        super().__init__()
+        self.sent = []
+
+    async def close(self):
+        pass
+
+    async def make_request(self, bot, method, **kwargs):
+        self.sent.append(method)
+        assert isinstance(method, SendMessage)
+        return Message(
+            message_id=100, ephemeral_message_id=25, text=method.text,
+            date=datetime.now(UTC), chat=Chat(id=CHAT, type="supergroup"),
+            from_user=User(id=bot.id, first_name="Nora", is_bot=True),
+        )
+
+    async def stream_content(self, *args, **kwargs):
+        raise AssertionError("Unexpected network")
+        yield b""
+
+
+def event(bot, mid, uid):
+    return Message.model_validate({
+        "message_id": mid, "date": datetime.now(UTC), "chat": {"id": CHAT, "type": "supergroup"},
+        "from": {"id": uid, "first_name": "Guest", "is_bot": False},
+        "text": "Нора https://example.com/not-a-video",
+    }, context={"bot": bot})
+
+
+async def test_repeated_video_hint_is_one_recipient_only_send_without_archive(monkeypatch):
+    now = [30.0]
+    monkeypatch.setattr(recipient_errors, "monotonic", lambda: now[0])
+    session = Session()
+    bot = Bot("987:fake-token", session=session)
+    bot.community_settings = SimpleNamespace(community_chat_id=CHAT)
+    db = bot.community_db = SimpleNamespace(remember_bot_message=AsyncMock(), execute=AsyncMock())
+    for middleware in (
+        EphemeralSendMiddleware(), ReplyRichMiddleware(), GroupCloseSendMiddleware(), StaffChatOutgoingMiddleware(),
+    ):
+        session.middleware.register(middleware)
+    queue = PetVideoQueue(db)
+    for mid, uid in ((1, 21), (2, 21), (3, 22)):
+        await nora_video(event(bot, mid, uid), bot.community_settings, queue)
+    assert [m.ephemeral_message_parameters.receiver_user_id for m in session.sent] == [21, 22]
+    assert all("Пришли ссылку на TikTok" in m.text for m in session.sent)
+    now[0] += recipient_errors.REPEAT_WINDOW + 1
+    await nora_video(event(bot, 4, 21), bot.community_settings, queue)
+    assert [m.ephemeral_message_parameters.receiver_user_id for m in session.sent] == [21, 22, 21]
+    db.remember_bot_message.assert_not_awaited()
+    db.execute.assert_not_awaited()
+
+
+async def test_concurrent_repeats_and_other_errors_or_topics():
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def deliver(*args, **kwargs):
+        started.set()
+        await release.wait()
+
+    bot = SimpleNamespace(send_message=AsyncMock(side_effect=deliver))
+    first = asyncio.create_task(recipient_errors.send_error(bot, CHAT, 21, "Ошибка", message_thread_id=11))
+    await started.wait()
+    await recipient_errors.send_error(bot, CHAT, 21, "Ошибка", message_thread_id=11)
+    assert bot.send_message.await_count == 1
+    release.set()
+    await first
+    await recipient_errors.send_error(bot, CHAT, 21, "Ошибка", message_thread_id=12)
+    await recipient_errors.send_error(bot, CHAT, 21, "Другая ошибка", message_thread_id=11)
+    await recipient_errors.send_error(bot, CHAT, 21, "Ошибка", message_thread_id=11)
+    assert bot.send_message.await_count == 3
+
+
+async def test_ambiguous_network_failure_is_not_retried_or_sent_publicly():
+    method = SendMessage(chat_id=CHAT, text="Ошибка")
+    bot = SimpleNamespace(send_message=AsyncMock(side_effect=[
+        TelegramBadRequest(method, "definitive rejection"),
+        TelegramNetworkError(method, "response timeout"),
+    ]))
+    for _ in range(3):
+        await recipient_errors.send_error(bot, CHAT, 21, "Ошибка")
+    assert bot.send_message.await_count == 2
+    assert all(
+        call.kwargs["ephemeral_message_parameters"].receiver_user_id == 21
+        for call in bot.send_message.await_args_list
+    )
+
+
+async def test_native_ephemeral_bypasses_rich_conversion_and_staff_capture():
+    session = Session()
+    bot = Bot("987:fake-token", session=session)
+    db = bot.community_db = SimpleNamespace(remember_bot_message=AsyncMock(), execute=AsyncMock())
+    bot.community_settings = SimpleNamespace(community_chat_id=CHAT)
+    for middleware in (
+        EphemeralSendMiddleware(), ReplyRichMiddleware(), GroupCloseSendMiddleware(), StaffChatOutgoingMiddleware(),
+    ):
+        session.middleware.register(middleware)
+    method = SendMessage(
+        chat_id=CHAT, text="Сообщение", reply_parameters=ReplyParameters(message_id=5),
+        ephemeral_message_parameters=EphemeralMessageParameters(receiver_user_id=21),
+    )
+    result = await bot(method)
+    assert session.sent == [method]
+    await capture(db, bot.community_settings, result)
+    db.execute.assert_not_awaited()
+    db.remember_bot_message.assert_not_awaited()

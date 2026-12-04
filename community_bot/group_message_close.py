@@ -366,6 +366,7 @@ class GroupCloseSendMiddleware(BaseRequestMiddleware):
         name = method.__api_method__
         chat_id = getattr(method, "chat_id", None)
         if (_SKIP_GROUP_CLOSE.get() or not chat_id or not settings
+                or getattr(method, "ephemeral_message_parameters", None) is not None
                 or chat_id != getattr(settings, "community_chat_id", 0)):
             return await make_request(bot, method)
         db = bot.community_db

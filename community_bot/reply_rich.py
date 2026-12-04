@@ -115,7 +115,8 @@ class ReplyRichMiddleware(BaseRequestMiddleware):
     async def __call__(self, make_request, bot, method):
         name = method.__api_method__
         chat_id = getattr(method, "chat_id", None)
-        if _PUBLICATION.get() or not isinstance(chat_id, int) or not chat_id:
+        if (_PUBLICATION.get() or not isinstance(chat_id, int) or not chat_id
+                or getattr(method, "ephemeral_message_parameters", None) is not None):
             return await make_request(bot, method)
         context = _CONTEXT.get()
         if context and (not context.active or chat_id not in (context.message.chat.id, context.private_recipient)):

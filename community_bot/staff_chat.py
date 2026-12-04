@@ -284,6 +284,8 @@ def _iso_telegram_date(value) -> str | None:
 
 
 async def capture(db, settings, message: Message) -> None:
+    if getattr(message, "ephemeral_message_id", None) is not None:
+        return
     if not settings.community_chat_id or message.chat.id != settings.community_chat_id:
         return
     if message.chat.type not in {"group", "supergroup"}:
@@ -602,6 +604,8 @@ class StaffChatOutgoingMiddleware(BaseRequestMiddleware):
 
     async def __call__(self, make_request, bot, method):
         result = await make_request(bot, method)
+        if getattr(method, "ephemeral_message_parameters", None) is not None:
+            return result
         db = getattr(bot, "community_db", None)
         settings = getattr(bot, "community_settings", None)
         if db is None or settings is None:

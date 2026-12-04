@@ -10,8 +10,11 @@ from typing import Any, Iterator
 from aiogram import BaseMiddleware, Bot
 from aiogram.client.session.middlewares.base import BaseRequestMiddleware
 from aiogram.exceptions import (
-    TelegramBadRequest, TelegramForbiddenError, TelegramNetworkError,
-    TelegramRetryAfter, TelegramServerError,
+    TelegramBadRequest,
+    TelegramForbiddenError,
+    TelegramNetworkError,
+    TelegramRetryAfter,
+    TelegramServerError,
 )
 from aiogram.methods.base import TelegramMethod, TelegramType
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message, TelegramObject
@@ -127,6 +130,8 @@ class EphemeralSendMiddleware(BaseRequestMiddleware):
                 "reply_parameters": reply.model_copy(update={"allow_sending_without_reply": True}),
             })
         result = await make_request(bot, method)
+        if getattr(method, "ephemeral_message_parameters", None) is not None:
+            return result
         _schedule(result)
         if (isinstance(result, Message) and result.message_id > 0
                 and result.chat.type in {"group", "supergroup"}):
