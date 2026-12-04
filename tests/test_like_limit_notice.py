@@ -95,11 +95,10 @@ async def test_rich_rejection_falls_back_to_colored_buttons(clock, monkeypatch):
     expiry.assert_called_once_with(bot, bot.send_message.return_value, actor.id)
     kwargs = bot.send_message.call_args.kwargs
     assert [[b.style for b in row] for row in kwargs["reply_markup"].inline_keyboard] == [
-        ["primary", "success"], ["primary", "success"], ["primary"], ["danger"],
+        ["primary", "success"], ["primary", "success"], ["primary"],
     ]
     assert kwargs["reply_parameters"].message_id == 44
     assert kwargs["message_thread_id"] == 7
-    assert kwargs["reply_markup"].inline_keyboard[-1][0].callback_data == "recipient-error:close:1"
 
 
 async def test_reaction_duplicates_for_different_targets_share_a_cooldown(clock, monkeypatch):

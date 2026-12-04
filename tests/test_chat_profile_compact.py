@@ -249,7 +249,7 @@ async def test_reputation_button_pings_target_only_on_success(tmp_path, monkeypa
     bot = SimpleNamespace(
         get_chat_member=AsyncMock(return_value=SimpleNamespace(status="member")),
         restrict_chat_member=AsyncMock(),
-        send_message=AsyncMock(),
+        send_rich_message=AsyncMock(),
     )
     await group.profile_action(callback, db, settings, bot)
     post.assert_awaited_once()
@@ -264,12 +264,13 @@ async def test_reputation_button_pings_target_only_on_success(tmp_path, monkeypa
     callback.id = "over-limit"
     await group.profile_action(callback, db, settings, bot)
     post.assert_awaited_once()
-    bot.send_message.assert_awaited_once()
-    error = bot.send_message.await_args
-    assert "Дневной лимит исчерпан" in error.args[1]
+    bot.send_rich_message.assert_awaited_once()
+    error = bot.send_rich_message.await_args
+    assert "Дневной лимит исчерпан" in error.kwargs["rich_message"].blocks[0].text
     assert error.kwargs["ephemeral_message_parameters"].receiver_user_id == 1
     assert error.kwargs["message_thread_id"] == 3
-    assert error.kwargs["reply_markup"].inline_keyboard[-1][0].text == "❌"
+    assert error.kwargs["rich_message"].blocks[-1].buttons[0].text == "❌"
+    assert error.kwargs["reply_markup"] is None
     callback.answer.assert_awaited_with()
 
     announce = AsyncMock()
@@ -277,7 +278,7 @@ async def test_reputation_button_pings_target_only_on_success(tmp_path, monkeypa
         db, bot, settings, chat.id, callback.from_user, await db.get_user(3), 5, announce, thread_id=4,
     )
     announce.assert_not_awaited()
-    bot.send_message.assert_awaited_once()
+    bot.send_rich_message.assert_awaited_once()
     assert (await db.get_user(2))["reputation"] == value
 
 

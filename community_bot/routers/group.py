@@ -571,9 +571,9 @@ async def _send_like_limit_notice(
                 RichMessageButton(text="🏠 Нора", url=f"https://t.me/{username}?startapp=nora_lobby", style="primary"),
             ]
         rows = [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
-        rows.append([dismiss_button(actor.id)])
+        close_row = [dismiss_button(actor.id)]
         blocks = [InputRichBlockParagraph(text=text)]
-        blocks.extend(InputRichBlockButtons(align="center", buttons=row) for row in rows)
+        blocks.extend(InputRichBlockButtons(align="center", buttons=row) for row in [*rows, close_row])
         reply = ReplyParameters(message_id=message_id, allow_sending_without_reply=True)
         ephemeral = EphemeralMessageParameters(receiver_user_id=actor.id)
         with bot_publication(), without_group_close(), reply_ttl(None):
@@ -586,7 +586,7 @@ async def _send_like_limit_notice(
                 markup = InlineKeyboardMarkup(inline_keyboard=[
                     [InlineKeyboardButton(**button.model_dump(exclude_none=True)) for button in row]
                     for row in rows
-                ])
+                ]) if rows else None
                 sent = await bot.send_message(
                     chat_id, text, reply_markup=markup, reply_parameters=reply, message_thread_id=thread_id,
                     ephemeral_message_parameters=ephemeral,

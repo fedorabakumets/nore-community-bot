@@ -4,11 +4,12 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import pytest
 from aiogram import Bot
 from aiogram.client.session.base import BaseSession
 from aiogram.exceptions import TelegramBadRequest, TelegramNetworkError
-from aiogram.methods import SendMessage
-from aiogram.types import Chat, EphemeralMessageParameters, Message, ReplyParameters, User
+from aiogram.methods import SendMessage, SendRichMessage
+from aiogram.types import Chat, EphemeralMessageParameters, Message, ReplyParameters, RichMessage, User
 
 from community_bot import recipient_errors
 from community_bot.ephemeral import EphemeralSendMiddleware
@@ -31,9 +32,9 @@ class Session(BaseSession):
 
     async def make_request(self, bot, method, **kwargs):
         self.sent.append(method)
-        assert isinstance(method, SendMessage)
+        assert isinstance(method, (SendMessage, SendRichMessage))
         return Message(
-            message_id=100, ephemeral_message_id=25, text=method.text,
+            message_id=100, ephemeral_message_id=25, text=getattr(method, "text", None),
             date=datetime.now(UTC), chat=Chat(id=CHAT, type="supergroup"),
             from_user=User(id=bot.id, first_name="Nora", is_bot=True),
         )
@@ -137,14 +138,18 @@ async def test_pet_care_notice_can_only_be_closed_by_its_recipient():
     bot = Bot("987:fake-token", session=session)
     await recipient_errors.message_error(event(bot, 1, 21), PET_CARE_ERROR)
     method = session.sent[0]
-    button = method.reply_markup.inline_keyboard[-1][0]
+    assert isinstance(method, SendRichMessage)
+    assert method.reply_markup is None
+    assert method.rich_message.blocks[0].text == PET_CARE_ERROR
+    button = method.rich_message.blocks[-1].buttons[0]
     assert button.text == "❌"
     assert method.ephemeral_message_parameters.receiver_user_id == 21
 
     message = Message(
-        message_id=0, ephemeral_message_id=25, text=method.text,
+        message_id=0, ephemeral_message_id=25,
         date=datetime.now(UTC), chat=Chat(id=CHAT, type="supergroup"),
-        receiver_user=User(id=21, first_name="Guest", is_bot=False), reply_markup=method.reply_markup,
+        receiver_user=User(id=21, first_name="Guest", is_bot=False),
+        rich_message=RichMessage.model_validate(method.rich_message.model_dump(exclude_none=True)),
     )
     deleter = SimpleNamespace(delete_ephemeral_message=AsyncMock(), delete_message=AsyncMock())
     callback = SimpleNamespace(
@@ -220,7 +225,7 @@ async def test_manual_dismiss_cancels_the_scheduled_deletion():
 async def test_reputation_warnings_share_one_window_per_voter_across_chats(monkeypatch):
     now = [30.0]
     monkeypatch.setattr(recipient_errors, "monotonic", lambda: now[0])
-    bot = SimpleNamespace(send_message=AsyncMock())
+    bot = SimpleNamespace(send_message=AsyncMock(), send_rich_message=AsyncMock())
     await recipient_errors.send_reputation_error(bot, CHAT, 21, "Максимум", message_thread_id=1)
     await recipient_errors.send_reputation_error(bot, CHAT, 21, "Минимум", message_thread_id=2)
     await recipient_errors.send_reputation_error(bot, CHAT - 1, 21, "Дневной лимит")
@@ -228,10 +233,34 @@ async def test_reputation_warnings_share_one_window_per_voter_across_chats(monke
     await recipient_errors.send_error(bot, CHAT, 21, "Другая ошибка")
     now[0] += 1799
     await recipient_errors.send_reputation_error(bot, CHAT, 21, "Дневной лимит")
-    assert [call.args[1] for call in bot.send_message.await_args_list] == [
-        "Максимум", "Максимум", "Другая ошибка",
+    bot.send_message.assert_awaited_once()
+    assert bot.send_message.await_args.args[1] == "Другая ошибка"
+    assert [call.kwargs["rich_message"].blocks[0].text for call in bot.send_rich_message.await_args_list] == [
+        "Максимум", "Максимум",
     ]
     now[0] += 1
     await recipient_errors.send_reputation_error(bot, CHAT, 21, "Дневной лимит")
-    assert bot.send_message.await_args.args[1] == "Дневной лимит"
-    assert bot.send_message.await_count == 4
+    assert bot.send_rich_message.await_args.kwargs["rich_message"].blocks[0].text == "Дневной лимит"
+    assert bot.send_rich_message.await_count == 3
+
+
+@pytest.mark.parametrize("reputation", [True, False])
+async def test_rich_rejection_keeps_the_warning_ephemeral_without_a_separate_close_button(reputation, monkeypatch):
+    from community_bot.pet_care import PET_CARE_ERROR
+
+    sent = Message(message_id=0, ephemeral_message_id=41, chat=Chat(id=CHAT, type="supergroup"), date=1000)
+    bot = SimpleNamespace(
+        send_rich_message=AsyncMock(side_effect=TelegramBadRequest(
+            SendMessage(chat_id=CHAT, text="Ошибка"), "Rich messages unsupported",
+        )),
+        send_message=AsyncMock(return_value=sent),
+    )
+    expired = []
+    monkeypatch.setattr(recipient_errors, "expire_error", lambda *args: expired.append(args))
+    text = "Дневной лимит" if reputation else PET_CARE_ERROR
+    result = await recipient_errors.send_error(bot, CHAT, 21, text, reputation=reputation, message_thread_id=7)
+    bot.send_message.assert_awaited_once_with(
+        CHAT, text, ephemeral_message_parameters=EphemeralMessageParameters(receiver_user_id=21), message_thread_id=7,
+    )
+    assert result is sent
+    assert expired == [(bot, sent, 21)]

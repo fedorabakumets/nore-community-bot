@@ -5,12 +5,19 @@ from contextlib import suppress
 from time import monotonic
 
 from aiogram import F, Router
-from aiogram.exceptions import TelegramAPIError, TelegramNetworkError, TelegramServerError
+from aiogram.exceptions import (
+    TelegramAPIError,
+    TelegramBadRequest,
+    TelegramNetworkError,
+    TelegramNotFound,
+    TelegramServerError,
+)
+from aiogram.methods import SendRichMessage
 from aiogram.types import (
     CallbackQuery,
     EphemeralMessageParameters,
-    InlineKeyboardButton,
-    InlineKeyboardMarkup,
+    InputRichBlockButtons,
+    InputRichMessage,
     Message,
     RichMessageButton,
 )
@@ -18,7 +25,8 @@ from aiogram.types import (
 from community_bot.ephemeral import reply_ttl
 from community_bot.group_message_close import has_button, without_group_close
 from community_bot.pet_care import PET_CARE_ERROR
-from community_bot.reply_rich import bot_publication
+from community_bot.private_rich import text_blocks
+from community_bot.reply_rich import bot_publication, split_buttons
 
 router = Router(name="recipient_errors")
 _DISMISS = "recipient-error:close:"
@@ -95,6 +103,27 @@ def _fingerprint(value):
     return repr(value)
 
 
+async def _send_ephemeral_error(bot, chat_id, user_id, text, *, dismissible, **kwargs):
+    ephemeral = EphemeralMessageParameters(receiver_user_id=user_id)
+    if dismissible:
+        buttons, remaining_markup, _ = split_buttons(kwargs.get("reply_markup"))
+        blocks = text_blocks(text, kwargs.get("parse_mode"), kwargs.get("entities"), compact=False)
+        close = InputRichBlockButtons(align="center", buttons=[dismiss_button(user_id)])
+        rich_options = {name: value for name, value in kwargs.items() if name in SendRichMessage.model_fields}
+        rich_options["reply_markup"] = remaining_markup
+        try:
+            return await bot.send_rich_message(
+                chat_id, rich_message=InputRichMessage(
+                    blocks=[*blocks, *buttons, close], skip_entity_detection=True,
+                ),
+                ephemeral_message_parameters=ephemeral, **rich_options,
+            )
+        except (TelegramBadRequest, TelegramNotFound):
+            # The plain warning still expires automatically.
+            pass
+    return await bot.send_message(chat_id, text, ephemeral_message_parameters=ephemeral, **kwargs)
+
+
 async def send_reputation_error(bot, chat_id, user_id, text, **kwargs):
     return await send_error(bot, chat_id, user_id, text, reputation=True, **kwargs)
 
@@ -104,12 +133,6 @@ async def send_error(bot, chat_id, user_id, text, *, reputation=False, **kwargs)
         return await bot.send_message(chat_id, text, **kwargs)
     if not user_id or user_id < 0:
         return None
-
-    if reputation or text == PET_CARE_ERROR:
-        close = InlineKeyboardButton(**dismiss_button(user_id).model_dump(exclude_none=True))
-        markup = kwargs.get("reply_markup")
-        rows = markup.inline_keyboard if isinstance(markup, InlineKeyboardMarkup) else []
-        kwargs["reply_markup"] = InlineKeyboardMarkup(inline_keyboard=[*rows, [close]])
 
     # A reputation warning is shared across entry points and targets.
     # Other errors keep topics, recipients, action buttons and formatting distinct,
@@ -136,10 +159,8 @@ async def send_error(bot, chat_id, user_id, text, *, reputation=False, **kwargs)
     maybe_delivered = False
     try:
         with without_group_close(), bot_publication(), reply_ttl(None):
-            result = await bot.send_message(
-                chat_id, text, ephemeral_message_parameters=EphemeralMessageParameters(
-                    receiver_user_id=user_id,
-                ), **kwargs,
+            result = await _send_ephemeral_error(
+                bot, chat_id, user_id, text, dismissible=reputation or text == PET_CARE_ERROR, **kwargs,
             )
         maybe_delivered = True
         expire_error(bot, result, user_id)
