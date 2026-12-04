@@ -235,6 +235,7 @@ async def test_reputation_button_pings_target_only_on_success(tmp_path, monkeypa
     await db.initialize()
     await db.ensure_user(1, telegram_name="Пётр")
     await db.ensure_user(2, telegram_name="Анна")
+    await db.ensure_user(3, telegram_name="Другой участник")
     await db.execute("UPDATE users SET reputation=CASE WHEN user_id=1 THEN 80 ELSE 60 END")
     settings = SimpleNamespace(restricted_reputation_threshold=15, community_chat_id=-100123, timezone="UTC")
     chat = Chat(id=-100123, type="supergroup")
@@ -248,6 +249,7 @@ async def test_reputation_button_pings_target_only_on_success(tmp_path, monkeypa
     bot = SimpleNamespace(
         get_chat_member=AsyncMock(return_value=SimpleNamespace(status="member")),
         restrict_chat_member=AsyncMock(),
+        send_message=AsyncMock(),
     )
     await group.profile_action(callback, db, settings, bot)
     post.assert_awaited_once()
@@ -262,8 +264,20 @@ async def test_reputation_button_pings_target_only_on_success(tmp_path, monkeypa
     callback.id = "over-limit"
     await group.profile_action(callback, db, settings, bot)
     post.assert_awaited_once()
-    assert "Дневной лимит исчерпан" in callback.answer.await_args.args[0]
-    assert callback.answer.await_args.kwargs["show_alert"]
+    bot.send_message.assert_awaited_once()
+    error = bot.send_message.await_args
+    assert "Дневной лимит исчерпан" in error.args[1]
+    assert error.kwargs["ephemeral_message_parameters"].receiver_user_id == 1
+    assert error.kwargs["message_thread_id"] == 3
+    assert error.kwargs["reply_markup"].inline_keyboard[-1][0].text == "❌"
+    callback.answer.assert_awaited_with()
+
+    announce = AsyncMock()
+    assert not await group._apply_chat_reputation(
+        db, bot, settings, chat.id, callback.from_user, await db.get_user(3), 5, announce, thread_id=4,
+    )
+    announce.assert_not_awaited()
+    bot.send_message.assert_awaited_once()
     assert (await db.get_user(2))["reputation"] == value
 
 

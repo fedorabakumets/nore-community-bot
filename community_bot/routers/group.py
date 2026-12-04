@@ -131,7 +131,13 @@ from community_bot.permissions import (
 )
 from community_bot.profile_fields import normalize_tg_channel_url
 from community_bot.reaction_authors import ReactionAuthors
-from community_bot.recipient_errors import dismiss_button, expire_error, message_error, send_error
+from community_bot.recipient_errors import (
+    dismiss_button,
+    expire_error,
+    message_error,
+    send_error,
+    send_reputation_error,
+)
 from community_bot.reply_rich import bot_publication
 from community_bot.reputation_chat_access import sync_reputation_chat_access
 from community_bot.shop_catalog import (
@@ -907,9 +913,21 @@ async def profile_action(callback: CallbackQuery, db: Database, settings: Settin
         return
     _, action, raw_target_id = callback.data.split(":")
     target_id = int(raw_target_id)
+    is_reputation = action in {"rep_up", "rep_down"}
+
+    async def action_error(text):
+        if not is_reputation:
+            await callback.answer(text, show_alert=True)
+            return
+        await callback.answer()
+        await send_reputation_error(
+            bot, callback.message.chat.id, callback.from_user.id, text,
+            message_thread_id=callback.message.message_thread_id if callback.message.is_topic_message else None,
+        )
+
     target = await db.get_user(target_id)
     if not target:
-        await callback.answer("Пользователь не найден.", show_alert=True)
+        await action_error("Пользователь не найден.")
         return
     if action == "transfer":
         if callback.from_user.id == target_id:
@@ -924,7 +942,7 @@ async def profile_action(callback: CallbackQuery, db: Database, settings: Settin
         return
     actor = await register_telegram_user(db, callback.from_user)
     if callback.from_user.id == target_id:
-        await callback.answer("С собой это действие выполнить нельзя.", show_alert=True)
+        await action_error("С собой это действие выполнить нельзя.")
         return
     if action == "hug":
         tier = reputation_tier(int(actor["reputation"]), settings.restricted_reputation_threshold)
@@ -941,28 +959,21 @@ async def profile_action(callback: CallbackQuery, db: Database, settings: Settin
             parse_mode="HTML",
         )
         return
-    if action not in {"rep_up", "rep_down"}:
+    if not is_reputation:
         return
     if await is_bot(db, target):
-        await callback.answer("Репутация ботов не меняется.", show_alert=True)
+        await action_error("Репутация ботов не меняется.")
         return
     delta = REPUTATION_UP_DELTA if action == "rep_up" else REPUTATION_DOWN_DELTA
     timezone = ZoneInfo(settings.timezone)
     local_date = datetime.now(timezone).date()
-    from community_bot.reputation import REPUTATION_BOUNDARY_NOTICES, change_community_reputation
+    from community_bot.reputation import change_community_reputation
 
     ok, text, new_value, pet_line = await change_community_reputation(
         db, settings, actor, target, delta, local_date
     )
     if not ok or new_value is None:
-        if text in REPUTATION_BOUNDARY_NOTICES:
-            await callback.answer()
-            await send_error(
-                bot, callback.message.chat.id, callback.from_user.id, text,
-                message_thread_id=getattr(callback.message, "message_thread_id", None),
-            )
-        else:
-            await callback.answer(text, show_alert=True)
+        await action_error(text)
         return
     access = None
     if callback.message.chat.id == settings.community_chat_id:
@@ -2455,12 +2466,19 @@ async def group_reply_actions(message: Message, db: Database, settings: Settings
         return
     assert interaction is not None
     phrase, mention = interaction
+    thread_id = message.message_thread_id if message.is_topic_message else None
     target = (
         await resolve_member_mention(db, mention) if mention is not None else await resolve_reply_target(message, db)
     )
     if not target:
         if mention is not None:
-            await message_error(message, "Не нашла участника по @имени. Попробуйте ответить на его сообщение.")
+            text = "Не нашла участника по @имени. Попробуйте ответить на его сообщение."
+            if like:
+                await message_error(message, text)
+            else:
+                await send_reputation_error(
+                    bot, message.chat.id, message.from_user.id, text, message_thread_id=thread_id,
+                )
         return
     if like:
         if settings.community_chat_id and message.chat.id != settings.community_chat_id:
@@ -2469,7 +2487,7 @@ async def group_reply_actions(message: Message, db: Database, settings: Settings
         if error == social_likes.ALREADY_PROFILE_LIKED:
             await _send_like_limit_notice(
                 bot, message.from_user, message.chat.id, message.message_id,
-                message.message_thread_id if message.is_topic_message else None,
+                thread_id,
             )
         elif error:
             await message_error(message, error)
@@ -2478,14 +2496,20 @@ async def group_reply_actions(message: Message, db: Database, settings: Settings
         return
     delta = reputation_delta(phrase)
     assert delta is not None
-    await _apply_chat_reputation(db, bot, settings, message.chat.id, message.from_user, target, delta, message.reply,
-                                 phrase=phrase)
+    await _apply_chat_reputation(
+        db, bot, settings, message.chat.id, message.from_user, target, delta, message.reply,
+        phrase=phrase, thread_id=thread_id,
+    )
 
 
-async def _apply_chat_reputation(db, bot, settings, chat_id, user, target, delta, send, *, phrase=None) -> bool:
+async def _apply_chat_reputation(
+    db, bot, settings, chat_id, user, target, delta, send, *, phrase=None, thread_id=None,
+) -> bool:
     if await is_bot(db, target, getattr(bot, "id", None)):
         if phrase:
-            await send_error(bot, chat_id, user.id, "Репутация ботов не меняется.")
+            await send_reputation_error(
+                bot, chat_id, user.id, "Репутация ботов не меняется.", message_thread_id=thread_id,
+            )
         return False
     actor = await register_telegram_user(db, user)
     timezone = ZoneInfo(settings.timezone)
@@ -2496,7 +2520,7 @@ async def _apply_chat_reputation(db, bot, settings, chat_id, user, target, delta
         db, settings, actor, target, delta, local_date
     )
     if not ok or new_value is None:
-        await send_error(bot, chat_id, user.id, text)
+        await send_reputation_error(bot, chat_id, user.id, text, message_thread_id=thread_id)
         return False
     access = None
     if chat_id == getattr(settings, "community_chat_id", None):
@@ -2562,7 +2586,7 @@ async def group_reaction(
         vote = votes.pop()
         if await _apply_chat_reputation(
             db, bot, settings, chat_id, user, target,
-            REPUTATION_UP_DELTA if vote == "plus" else REPUTATION_DOWN_DELTA, send,
+            REPUTATION_UP_DELTA if vote == "plus" else REPUTATION_DOWN_DELTA, send, thread_id=thread,
         ):
             from community_bot.pet_progress import record_telegram_event
 

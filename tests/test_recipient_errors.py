@@ -215,3 +215,23 @@ async def test_manual_dismiss_cancels_the_scheduled_deletion():
     bot.delete_ephemeral_message.assert_awaited_once_with(
         chat_id=CHAT, receiver_user_id=21, ephemeral_message_id=41,
     )
+
+
+async def test_reputation_warnings_share_one_window_per_voter_across_chats(monkeypatch):
+    now = [30.0]
+    monkeypatch.setattr(recipient_errors, "monotonic", lambda: now[0])
+    bot = SimpleNamespace(send_message=AsyncMock())
+    await recipient_errors.send_reputation_error(bot, CHAT, 21, "Максимум", message_thread_id=1)
+    await recipient_errors.send_reputation_error(bot, CHAT, 21, "Минимум", message_thread_id=2)
+    await recipient_errors.send_reputation_error(bot, CHAT - 1, 21, "Дневной лимит")
+    await recipient_errors.send_reputation_error(bot, CHAT, 22, "Максимум")
+    await recipient_errors.send_error(bot, CHAT, 21, "Другая ошибка")
+    now[0] += 1799
+    await recipient_errors.send_reputation_error(bot, CHAT, 21, "Дневной лимит")
+    assert [call.args[1] for call in bot.send_message.await_args_list] == [
+        "Максимум", "Максимум", "Другая ошибка",
+    ]
+    now[0] += 1
+    await recipient_errors.send_reputation_error(bot, CHAT, 21, "Дневной лимит")
+    assert bot.send_message.await_args.args[1] == "Дневной лимит"
+    assert bot.send_message.await_count == 4

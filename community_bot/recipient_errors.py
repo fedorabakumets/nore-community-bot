@@ -25,6 +25,7 @@ _DISMISS = "recipient-error:close:"
 
 ERROR_TTL = 15.0
 REPEAT_WINDOW = 120.0
+REPUTATION_REPEAT_WINDOW = 1800.0
 MAX_RECENT = 1024
 _expirations: dict[tuple[int, int, int, int], Task[None]] = {}
 
@@ -94,27 +95,35 @@ def _fingerprint(value):
     return repr(value)
 
 
-async def send_error(bot, chat_id, user_id, text, **kwargs):
+async def send_reputation_error(bot, chat_id, user_id, text, **kwargs):
+    return await send_error(bot, chat_id, user_id, text, reputation=True, **kwargs)
+
+
+async def send_error(bot, chat_id, user_id, text, *, reputation=False, **kwargs):
     if chat_id >= 0:
         return await bot.send_message(chat_id, text, **kwargs)
     if not user_id or user_id < 0:
         return None
 
-    if text == PET_CARE_ERROR:
+    if reputation or text == PET_CARE_ERROR:
         close = InlineKeyboardButton(**dismiss_button(user_id).model_dump(exclude_none=True))
         markup = kwargs.get("reply_markup")
         rows = markup.inline_keyboard if isinstance(markup, InlineKeyboardMarkup) else []
         kwargs["reply_markup"] = InlineKeyboardMarkup(inline_keyboard=[*rows, [close]])
 
-    # Ignore reply targets: a repeated command has a new message ID but the
-    # same hint. Keep topics, recipients, action buttons and formatting distinct.
-    key = (
+    # A reputation warning is shared across entry points and targets.
+    # Other errors keep topics, recipients, action buttons and formatting distinct,
+    # while ignoring the message ID of the triggering command.
+    key = user_id if reputation else (
         chat_id, user_id, kwargs.get("message_thread_id"), text,
         tuple(_fingerprint(kwargs.get(name)) for name in ("parse_mode", "entities", "reply_markup")),
     )
-    recent = getattr(bot, "_nora_recipient_errors_recent", None)
+    recent_attr = "_nora_reputation_errors_recent" if reputation else "_nora_recipient_errors_recent"
+    recent = getattr(bot, recent_attr, None)
     if recent is None:
-        recent = bot._nora_recipient_errors_recent = OrderedDict()
+        recent = OrderedDict()
+        setattr(bot, recent_attr, recent)
+    repeat_window = REPUTATION_REPEAT_WINDOW if reputation else REPEAT_WINDOW
     pending = getattr(bot, "_nora_recipient_errors_pending", None)
     if pending is None:
         pending = bot._nora_recipient_errors_pending = set()
@@ -146,9 +155,9 @@ async def send_error(bot, chat_id, user_id, text, **kwargs):
     finally:
         pending.discard(key)
         if maybe_delivered:
-            recent[key] = monotonic() + REPEAT_WINDOW
+            recent[key] = monotonic() + repeat_window
             recent.move_to_end(key)
-            while len(recent) > MAX_RECENT:
+            while not reputation and len(recent) > MAX_RECENT:
                 recent.popitem(last=False)
 
 
