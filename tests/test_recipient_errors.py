@@ -160,3 +160,58 @@ async def test_pet_care_notice_can_only_be_closed_by_its_recipient():
         chat_id=CHAT, receiver_user_id=21, ephemeral_message_id=25,
     )
     deleter.delete_message.assert_not_awaited()
+
+
+async def test_group_errors_expire_after_15_seconds_using_native_deletion(monkeypatch):
+    started = asyncio.Event()
+    release = asyncio.Event()
+    delays = []
+
+    async def sleep(seconds):
+        delays.append(seconds)
+        started.set()
+        await release.wait()
+
+    monkeypatch.setattr(recipient_errors, "sleep", sleep)
+    message = Message(
+        message_id=0, ephemeral_message_id=41, chat=Chat(id=CHAT, type="supergroup"),
+        date=datetime.now(UTC),
+    )
+    bot = SimpleNamespace(
+        send_message=AsyncMock(return_value=message),
+        delete_ephemeral_message=AsyncMock(), delete_message=AsyncMock(),
+    )
+    await recipient_errors.send_error(bot, CHAT, 21, "Ошибка")
+    await started.wait()
+    assert delays == [15]
+    bot.delete_ephemeral_message.assert_not_awaited()
+    task = recipient_errors._expirations[(id(bot), CHAT, 21, 41)]
+    release.set()
+    await task
+    bot.delete_ephemeral_message.assert_awaited_once_with(
+        chat_id=CHAT, receiver_user_id=21, ephemeral_message_id=41,
+    )
+    bot.delete_message.assert_not_awaited()
+
+
+async def test_manual_dismiss_cancels_the_scheduled_deletion():
+    button = recipient_errors.dismiss_button(21)
+    message = Message.model_validate({
+        "message_id": 0, "ephemeral_message_id": 41, "date": 1000,
+        "chat": {"id": CHAT, "type": "supergroup"},
+        "receiver_user": {"id": 21, "first_name": "Guest", "is_bot": False},
+        "reply_markup": {"inline_keyboard": [[button.model_dump(exclude_none=True)]]},
+    })
+    bot = SimpleNamespace(delete_ephemeral_message=AsyncMock())
+    callback = SimpleNamespace(
+        message=message, from_user=SimpleNamespace(id=21), data=button.callback_data,
+        answer=AsyncMock(), bot=bot,
+    )
+    recipient_errors.expire_error(bot, message, 21)
+    task = recipient_errors._expirations[(id(bot), CHAT, 21, 41)]
+    await recipient_errors.dismiss_error(callback)
+    await asyncio.gather(task, return_exceptions=True)
+    assert task.cancelled()
+    bot.delete_ephemeral_message.assert_awaited_once_with(
+        chat_id=CHAT, receiver_user_id=21, ephemeral_message_id=41,
+    )

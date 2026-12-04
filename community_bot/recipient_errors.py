@@ -1,5 +1,7 @@
 """Recipient-only error responses in Telegram groups, never public fallbacks."""
+from asyncio import Task, create_task, sleep
 from collections import OrderedDict
+from contextlib import suppress
 from time import monotonic
 
 from aiogram import F, Router
@@ -21,8 +23,34 @@ from community_bot.reply_rich import bot_publication
 router = Router(name="recipient_errors")
 _DISMISS = "recipient-error:close:"
 
+ERROR_TTL = 15.0
 REPEAT_WINDOW = 120.0
 MAX_RECENT = 1024
+_expirations: dict[tuple[int, int, int, int], Task[None]] = {}
+
+
+async def _delete_error_later(bot, chat_id: int, user_id: int, ephemeral_id: int) -> None:
+    await sleep(ERROR_TTL)
+    with suppress(TelegramAPIError, OSError, TimeoutError):
+        await bot.delete_ephemeral_message(
+            chat_id=chat_id, receiver_user_id=user_id, ephemeral_message_id=ephemeral_id,
+        )
+
+
+def expire_error(bot, message: Message, user_id: int) -> None:
+    if not isinstance(message, Message) or message.ephemeral_message_id is None:
+        return
+    chat_id, ephemeral_id = message.chat.id, message.ephemeral_message_id
+    key = (id(bot), chat_id, user_id, ephemeral_id)
+    if previous := _expirations.get(key):
+        previous.cancel()
+    task = _expirations[key] = create_task(_delete_error_later(bot, chat_id, user_id, ephemeral_id))
+
+    def forget(finished: Task[None]) -> None:
+        if _expirations.get(key) is finished:
+            _expirations.pop(key)
+
+    task.add_done_callback(forget)
 
 
 def dismiss_button(user_id: int) -> RichMessageButton:
@@ -45,6 +73,8 @@ async def dismiss_error(callback: CallbackQuery) -> None:
     ):
         await callback.answer("Подсказка уже недоступна.", show_alert=True)
         return
+    key = (id(callback.bot), message.chat.id, user_id, message.ephemeral_message_id)
+    expiry = _expirations.get(key)
     try:
         await callback.bot.delete_ephemeral_message(
             chat_id=message.chat.id, receiver_user_id=user_id,
@@ -53,6 +83,8 @@ async def dismiss_error(callback: CallbackQuery) -> None:
     except TelegramAPIError:
         await callback.answer("Telegram не смог закрыть подсказку.", show_alert=True)
         return
+    if expiry is not None:
+        expiry.cancel()
     await callback.answer()
 
 
@@ -101,6 +133,7 @@ async def send_error(bot, chat_id, user_id, text, **kwargs):
                 ), **kwargs,
             )
         maybe_delivered = True
+        expire_error(bot, result, user_id)
         return result
     except (TelegramNetworkError, TelegramServerError, OSError, TimeoutError):
         # The request may have made it to Telegram. Never retry as public or

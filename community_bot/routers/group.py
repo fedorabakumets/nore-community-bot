@@ -131,7 +131,7 @@ from community_bot.permissions import (
 )
 from community_bot.profile_fields import normalize_tg_channel_url
 from community_bot.reaction_authors import ReactionAuthors
-from community_bot.recipient_errors import dismiss_button, message_error, send_error
+from community_bot.recipient_errors import dismiss_button, expire_error, message_error, send_error
 from community_bot.reply_rich import bot_publication
 from community_bot.reputation_chat_access import sync_reputation_chat_access
 from community_bot.shop_catalog import (
@@ -572,7 +572,7 @@ async def _send_like_limit_notice(
         ephemeral = EphemeralMessageParameters(receiver_user_id=actor.id)
         with bot_publication(), without_group_close(), reply_ttl(None):
             try:
-                await bot.send_rich_message(
+                sent = await bot.send_rich_message(
                     chat_id, rich_message=InputRichMessage(blocks=blocks, skip_entity_detection=True),
                     reply_parameters=reply, message_thread_id=thread_id, ephemeral_message_parameters=ephemeral,
                 )
@@ -581,10 +581,11 @@ async def _send_like_limit_notice(
                     [InlineKeyboardButton(**button.model_dump(exclude_none=True)) for button in row]
                     for row in rows
                 ])
-                await bot.send_message(
+                sent = await bot.send_message(
                     chat_id, text, reply_markup=markup, reply_parameters=reply, message_thread_id=thread_id,
                     ephemeral_message_parameters=ephemeral,
                 )
+        expire_error(bot, sent, actor.id)
     except (TelegramNetworkError, TelegramServerError, OSError, TimeoutError):
         # The warning may already be visible even when the response is lost.
         return

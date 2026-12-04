@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from aiogram.types import User
@@ -26,7 +26,9 @@ def test_notice_cooldown_is_per_actor(clock):
     assert len(group._like_limit_notices) == 1
 
 
-async def test_notice_contains_colored_rich_game_buttons_and_is_throttled(clock):
+async def test_notice_contains_colored_rich_game_buttons_and_is_throttled(clock, monkeypatch):
+    expiry = Mock()
+    monkeypatch.setattr(group, "expire_error", expiry)
     bot = SimpleNamespace(
         me=AsyncMock(return_value=SimpleNamespace(username="nora_test_bot")),
         send_rich_message=AsyncMock(),
@@ -41,6 +43,7 @@ async def test_notice_contains_colored_rich_game_buttons_and_is_throttled(clock)
     for _ in range(2):
         await group._send_like_limit_notice(bot, actor, -100123, 44, 7)
     bot.send_rich_message.assert_awaited_once()
+    expiry.assert_called_once_with(bot, None, actor.id)
     kwargs = bot.send_rich_message.call_args.kwargs
     blocks = kwargs["rich_message"].blocks
     assert len(blocks) == 5
@@ -74,10 +77,12 @@ async def test_failed_notice_can_retry(clock):
     assert bot.send_rich_message.await_count == 2
 
 
-async def test_rich_rejection_falls_back_to_colored_buttons(clock):
+async def test_rich_rejection_falls_back_to_colored_buttons(clock, monkeypatch):
     from aiogram.exceptions import TelegramBadRequest
     from aiogram.methods import SendMessage
 
+    expiry = Mock()
+    monkeypatch.setattr(group, "expire_error", expiry)
     bot = SimpleNamespace(
         me=AsyncMock(return_value=SimpleNamespace(username="nora_test_bot")),
         send_rich_message=AsyncMock(side_effect=TelegramBadRequest(
@@ -87,6 +92,7 @@ async def test_rich_rejection_falls_back_to_colored_buttons(clock):
     )
     actor = User(id=1, is_bot=False, first_name="Test")
     await group._send_like_limit_notice(bot, actor, -100123, 44, 7)
+    expiry.assert_called_once_with(bot, bot.send_message.return_value, actor.id)
     kwargs = bot.send_message.call_args.kwargs
     assert [[b.style for b in row] for row in kwargs["reply_markup"].inline_keyboard] == [
         ["primary", "success"], ["primary", "success"], ["primary"], ["danger"],
