@@ -232,7 +232,7 @@ async def test_existing_eight_invites_show_only_chat_members(setup):
     bot = membership_bot({
         201: ChatMemberStatus.KICKED,
         202: ChatMemberStatus.KICKED,
-        203: ChatMemberStatus.LEFT,
+        203: TelegramBadRequest(GetChatMember(chat_id=CHAT, user_id=203), "Bad Request: member not found"),
         204: (ChatMemberStatus.RESTRICTED, False),
         205: (ChatMemberStatus.RESTRICTED, True),
     })
@@ -279,7 +279,7 @@ async def test_existing_eight_invites_show_only_chat_members(setup):
     partial_bot = membership_bot({
         201: ChatMemberStatus.KICKED,
         202: TelegramBadRequest(GetChatMember(chat_id=CHAT, user_id=202), "USER_NOT_PARTICIPANT"),
-        203: ChatMemberStatus.LEFT,
+        203: TelegramBadRequest(GetChatMember(chat_id=CHAT, user_id=203), "Bad Request: member not found"),
         204: (ChatMemberStatus.RESTRICTED, False),
         205: TelegramForbiddenError(GetChatMember(chat_id=CHAT, user_id=205), "test"),
     })

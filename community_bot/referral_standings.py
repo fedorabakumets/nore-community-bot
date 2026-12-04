@@ -11,8 +11,8 @@ from aiogram.enums import ChatMemberStatus
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramRetryAfter
 
 _MEMBER = {ChatMemberStatus.MEMBER, ChatMemberStatus.ADMINISTRATOR, ChatMemberStatus.CREATOR}
-_ABSENT = {"user not participant", "user is not a member of the chat"}
-_UNRESOLVED_USER = {"user not found", "member not found", "participant id invalid", "user id invalid"}
+_ABSENT = {"member not found", "user_not_participant", "user not participant", "user is not a member of the chat"}
+_UNRESOLVED_USER = {"user not found", "participant id invalid", "user id invalid"}
 REFRESH_SECONDS = 180
 MAX_STATUS_AGE = 600
 LOOKUP_TIMEOUT = 8
@@ -85,10 +85,14 @@ async def _check_members(db, bot, chat_id: int, ids: set[int], *, fresh: bool = 
                     failures["rate_limited"] += 1
                     return
                 except TelegramBadRequest as error:
-                    reason = error.message.casefold().replace("_", " ").removeprefix("bad request: ").strip()
+                    reason = error.message.casefold().removeprefix("bad request: ").strip()
                     if reason in _ABSENT:
+                        # For a user ID in the community group, TDLib can report
+                        # "Member not found" when it cannot serialize a left member.
                         present = False
-                    elif reason in _UNRESOLVED_USER and db.ban_is_active(await db.ban_reset_state(user_id)):
+                    elif (reason := reason.replace("_", " ")) in _UNRESOLVED_USER and db.ban_is_active(
+                        await db.ban_reset_state(user_id),
+                    ):
                         # The entry is created after a successful Telegram ban and released on unban.
                         present = False
                     else:
