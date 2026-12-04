@@ -2,15 +2,58 @@
 from collections import OrderedDict
 from time import monotonic
 
+from aiogram import F, Router
 from aiogram.exceptions import TelegramAPIError, TelegramNetworkError, TelegramServerError
-from aiogram.types import EphemeralMessageParameters
+from aiogram.types import (
+    CallbackQuery,
+    EphemeralMessageParameters,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
+    RichMessageButton,
+)
 
 from community_bot.ephemeral import reply_ttl
-from community_bot.group_message_close import without_group_close
+from community_bot.group_message_close import has_button, without_group_close
+from community_bot.pet_care import PET_CARE_ERROR
 from community_bot.reply_rich import bot_publication
+
+router = Router(name="recipient_errors")
+_DISMISS = "recipient-error:close:"
 
 REPEAT_WINDOW = 120.0
 MAX_RECENT = 1024
+
+
+def dismiss_button(user_id: int) -> RichMessageButton:
+    return RichMessageButton(text="❌", style="danger", callback_data=f"{_DISMISS}{user_id}")
+
+
+@router.callback_query(F.data.startswith(_DISMISS))
+async def dismiss_error(callback: CallbackQuery) -> None:
+    message = callback.message
+    user_id = callback.from_user.id
+    if callback.data != f"{_DISMISS}{user_id}":
+        await callback.answer("Подсказка адресована другому участнику.", show_alert=True)
+        return
+    if (
+        not isinstance(message, Message)
+        or message.ephemeral_message_id is None
+        or not message.receiver_user
+        or message.receiver_user.id != user_id
+        or not has_button(message, callback.data)
+    ):
+        await callback.answer("Подсказка уже недоступна.", show_alert=True)
+        return
+    try:
+        await callback.bot.delete_ephemeral_message(
+            chat_id=message.chat.id, receiver_user_id=user_id,
+            ephemeral_message_id=message.ephemeral_message_id,
+        )
+    except TelegramAPIError:
+        await callback.answer("Telegram не смог закрыть подсказку.", show_alert=True)
+        return
+    await callback.answer()
 
 
 def _fingerprint(value):
@@ -24,6 +67,12 @@ async def send_error(bot, chat_id, user_id, text, **kwargs):
         return await bot.send_message(chat_id, text, **kwargs)
     if not user_id or user_id < 0:
         return None
+
+    if text == PET_CARE_ERROR:
+        close = InlineKeyboardButton(**dismiss_button(user_id).model_dump(exclude_none=True))
+        markup = kwargs.get("reply_markup")
+        rows = markup.inline_keyboard if isinstance(markup, InlineKeyboardMarkup) else []
+        kwargs["reply_markup"] = InlineKeyboardMarkup(inline_keyboard=[*rows, [close]])
 
     # Ignore reply targets: a repeated command has a new message ID but the
     # same hint. Keep topics, recipients, action buttons and formatting distinct.

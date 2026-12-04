@@ -323,7 +323,8 @@ async def use_supply(callback: CallbackQuery, db: Database, settings: Settings) 
         return
     await callback.answer("Готово!")
     await refresh_pet_card(callback.message, pet, db, settings)
-    await callback.message.answer(aftercare_line(pet, kind))
+    if callback.message.chat.type == "private":
+        await callback.message.answer(aftercare_line(pet, kind))
 
 
 @router.callback_query(F.data == "pet:rename")

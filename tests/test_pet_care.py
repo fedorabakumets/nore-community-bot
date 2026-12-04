@@ -1,6 +1,8 @@
 """Pet hunger and thirst should gate abilities, never the recovery path."""
 
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from test_nora_game import content, request
@@ -8,6 +10,7 @@ from test_nora_game import content, request
 from community_bot import cabinet_api, pet_video
 from community_bot.database import Database
 from community_bot.pet_care import HUNGER_DECAY_PER_HOUR, THIRST_DECAY_PER_HOUR, care_error, needs_care
+from community_bot.routers import pets
 from community_bot.routers.nora import assistant_access_error
 
 
@@ -83,3 +86,22 @@ async def test_old_pet_intent_cannot_bypass_care_threshold(tmp_path):
     assert reply.status == 409
     assert "50" in content(reply)["message"]
     assert (await db.get_pet(1, settle=False))["name"] == "Кот"
+
+
+@pytest.mark.parametrize("kind", ["food", "water"])
+@pytest.mark.parametrize("chat_type", ["supergroup", "private"])
+async def test_supply_refreshes_card_without_posting_in_group(kind, chat_type, monkeypatch):
+    pet = {"name": "Кот", "species": "cat"}
+    db = SimpleNamespace(use_pet_supply=AsyncMock(return_value=(True, None, pet)))
+    message = SimpleNamespace(chat=SimpleNamespace(type=chat_type), answer=AsyncMock())
+    callback = SimpleNamespace(
+        data=f"pet:use:{kind}", message=message, from_user=SimpleNamespace(id=21), answer=AsyncMock(),
+    )
+    refresh = AsyncMock()
+    monkeypatch.setattr(pets, "refresh_pet_card", refresh)
+    settings = SimpleNamespace()
+    await pets.use_supply(callback, db, settings)
+    db.use_pet_supply.assert_awaited_once_with(21, kind)
+    callback.answer.assert_awaited_once_with("Готово!")
+    refresh.assert_awaited_once_with(message, pet, db, settings)
+    assert message.answer.await_count == (1 if chat_type == "private" else 0)

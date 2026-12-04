@@ -128,3 +128,35 @@ async def test_native_ephemeral_bypasses_rich_conversion_and_staff_capture():
     await capture(db, bot.community_settings, result)
     db.execute.assert_not_awaited()
     db.remember_bot_message.assert_not_awaited()
+
+
+async def test_pet_care_notice_can_only_be_closed_by_its_recipient():
+    from community_bot.pet_care import PET_CARE_ERROR
+
+    session = Session()
+    bot = Bot("987:fake-token", session=session)
+    await recipient_errors.message_error(event(bot, 1, 21), PET_CARE_ERROR)
+    method = session.sent[0]
+    button = method.reply_markup.inline_keyboard[-1][0]
+    assert button.text == "❌"
+    assert method.ephemeral_message_parameters.receiver_user_id == 21
+
+    message = Message(
+        message_id=0, ephemeral_message_id=25, text=method.text,
+        date=datetime.now(UTC), chat=Chat(id=CHAT, type="supergroup"),
+        receiver_user=User(id=21, first_name="Guest", is_bot=False), reply_markup=method.reply_markup,
+    )
+    deleter = SimpleNamespace(delete_ephemeral_message=AsyncMock(), delete_message=AsyncMock())
+    callback = SimpleNamespace(
+        message=message, from_user=SimpleNamespace(id=22), data=button.callback_data,
+        answer=AsyncMock(), bot=deleter,
+    )
+    await recipient_errors.dismiss_error(callback)
+    deleter.delete_ephemeral_message.assert_not_awaited()
+
+    callback.from_user.id = 21
+    await recipient_errors.dismiss_error(callback)
+    deleter.delete_ephemeral_message.assert_awaited_once_with(
+        chat_id=CHAT, receiver_user_id=21, ephemeral_message_id=25,
+    )
+    deleter.delete_message.assert_not_awaited()

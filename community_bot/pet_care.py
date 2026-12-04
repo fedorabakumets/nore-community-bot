@@ -7,6 +7,10 @@ from typing import Mapping
 MIN_PET_NEEDS = 50
 HUNGER_DECAY_PER_HOUR = 4
 THIRST_DECAY_PER_HOUR = 6
+PET_CARE_ERROR = (
+    "Питомцу нужен уход: сытость и вода должны быть не ниже "
+    f"{MIN_PET_NEEDS}/100. Покорми и напои питомца через «Питомец»."
+)
 
 
 def needs_care(pet: Mapping[str, object]) -> bool:
@@ -14,9 +18,4 @@ def needs_care(pet: Mapping[str, object]) -> bool:
 
 
 def care_error(pet: Mapping[str, object]) -> str | None:
-    if not needs_care(pet):
-        return None
-    return (
-        "Питомцу нужен уход: сытость и вода должны быть не ниже "
-        f"{MIN_PET_NEEDS}/100. Покорми и напои питомца через «Питомец»."
-    )
+    return PET_CARE_ERROR if needs_care(pet) else None

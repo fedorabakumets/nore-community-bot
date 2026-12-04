@@ -509,11 +509,13 @@ def create_dispatcher() -> Dispatcher:
     from community_bot.event_access import router as event_router
     from community_bot.game_invitations import router as game_invitations_router
     from community_bot.mafia_notifications import router as mafia_notifications_router
+    from community_bot.recipient_errors import router as recipient_errors_router
     from community_bot.routers.member_stats import router as member_stats_router
     from community_bot.routers.song_requests import router as song_requests_router
     from community_bot.sea_notifications import router as sea_notifications_router
 
     dispatcher.include_router(game_invitations_router)
+    dispatcher.include_router(recipient_errors_router)
     dispatcher.include_router(mafia_notifications_router)
     dispatcher.include_router(sea_notifications_router)
     dispatcher.include_router(birthday_router)

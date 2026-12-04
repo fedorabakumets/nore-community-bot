@@ -478,7 +478,7 @@ class GroupCloseSendMiddleware(BaseRequestMiddleware):
             schedule_group_reply(result, ttl)
 
 
-def _has_button(message, data):
+def has_button(message, data):
     markup = message.reply_markup
     if markup and any(button.callback_data == data for row in markup.inline_keyboard for button in row):
         return True
@@ -511,7 +511,7 @@ class GroupCloseCallbackMiddleware(BaseMiddleware):
         # Telegram can omit the sender or markup of the originating Rich message.
         known = saved and saved.data == event.data
         visible = (isinstance(message, Message) and message.from_user and message.from_user.id == bot.id
-                   and _has_button(message, event.data))
+                   and has_button(message, event.data))
         legacy_public = event.data == _callback_data(()) and not saved and not visible and await db.fetchone(
             "SELECT 1 FROM bot_chat_messages WHERE chat_id=? AND message_id=?",
             (message.chat.id, message.message_id),

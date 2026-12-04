@@ -131,7 +131,7 @@ from community_bot.permissions import (
 )
 from community_bot.profile_fields import normalize_tg_channel_url
 from community_bot.reaction_authors import ReactionAuthors
-from community_bot.recipient_errors import message_error, send_error
+from community_bot.recipient_errors import dismiss_button, message_error, send_error
 from community_bot.reply_rich import bot_publication
 from community_bot.reputation_chat_access import sync_reputation_chat_access
 from community_bot.shop_catalog import (
@@ -154,7 +154,7 @@ moderation_router = Router(name="community_moderation")
 _bulk_unmute_lock = asyncio.Lock()
 _rule_sanction_lock = asyncio.Lock()
 _RULE_PERMISSIONS = {"warn": (PERM_WARN,), "mute": (PERM_WARN, PERM_MUTE), "ban": (PERM_BAN,)}
-_like_limit_notices: dict[tuple[int, int], float] = {}
+_like_limit_notices: dict[int, float] = {}
 _LIKE_NOTICE_COOLDOWN = 1800
 
 
@@ -528,31 +528,32 @@ async def _announce_like(message: Message, actor: User, target) -> None:
         await message.answer(_like_notice(actor, target), parse_mode="HTML")
 
 
-def _claim_like_limit_notice(actor_id: int, target_id: int) -> float | None:
+def _claim_like_limit_notice(actor_id: int) -> float | None:
     now = time.monotonic()
-    # Insertion order lets us discard expired pairs without scanning all active ones.
+    # Insertion order lets us discard expired entries without scanning all active ones.
     while _like_limit_notices:
         oldest = next(iter(_like_limit_notices))
         if now - _like_limit_notices[oldest] < _LIKE_NOTICE_COOLDOWN:
             break
         del _like_limit_notices[oldest]
-    pair = (actor_id, target_id)
-    if pair in _like_limit_notices:
+    if actor_id in _like_limit_notices:
         return None
-    _like_limit_notices[pair] = now
+    _like_limit_notices[actor_id] = now
     return now
 
 
 async def _send_like_limit_notice(
-    bot: Bot, actor: User, target, chat_id: int, message_id: int, thread_id: int | None = None,
+    bot: Bot, actor: User, chat_id: int, message_id: int, thread_id: int | None = None,
 ) -> None:
-    pair = (actor.id, int(target["user_id"]))
-    claimed = _claim_like_limit_notice(*pair)
+    claimed = _claim_like_limit_notice(actor.id)
     if claimed is None:
         return
     try:
         username = (await bot.me()).username
-        text = "💔 Лайк этому участнику уже поставлен. Сыграй в одну из игр, чтобы восстановить только лимит лайков, или сбрось все лимиты в магазине:"
+        text = (
+            "💔 Лайк этому участнику уже поставлен. Сыграй в одну из игр, чтобы восстановить только лимит лайков, "
+            "или сбрось все лимиты в магазине:"
+        )
         buttons = []
         if username:
             base = f"https://t.me/{username}?startapp=nora_to_"
@@ -563,10 +564,10 @@ async def _send_like_limit_notice(
                 RichMessageButton(text="♠️ Покер", url=f"{base}poker", style="success"),
                 RichMessageButton(text="🏠 Нора", url=f"https://t.me/{username}?startapp=nora_lobby", style="primary"),
             ]
+        rows = [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
+        rows.append([dismiss_button(actor.id)])
         blocks = [InputRichBlockParagraph(text=text)]
-        if buttons:
-            blocks.extend(InputRichBlockButtons(align="center", buttons=buttons[i:i+2])
-                          for i in range(0, len(buttons), 2))
+        blocks.extend(InputRichBlockButtons(align="center", buttons=row) for row in rows)
         reply = ReplyParameters(message_id=message_id, allow_sending_without_reply=True)
         ephemeral = EphemeralMessageParameters(receiver_user_id=actor.id)
         with bot_publication(), without_group_close(), reply_ttl(None):
@@ -577,16 +578,19 @@ async def _send_like_limit_notice(
                 )
             except (TelegramBadRequest, TelegramNotFound):
                 markup = InlineKeyboardMarkup(inline_keyboard=[
-                    [InlineKeyboardButton(text=b.text, url=b.url, style=b.style) for b in buttons[i:i+2]]
-                    for i in range(0, len(buttons), 2)
-                ]) if buttons else None
+                    [InlineKeyboardButton(**button.model_dump(exclude_none=True)) for button in row]
+                    for row in rows
+                ])
                 await bot.send_message(
                     chat_id, text, reply_markup=markup, reply_parameters=reply, message_thread_id=thread_id,
                     ephemeral_message_parameters=ephemeral,
                 )
+    except (TelegramNetworkError, TelegramServerError, OSError, TimeoutError):
+        # The warning may already be visible even when the response is lost.
+        return
     except BaseException:
-        if _like_limit_notices.get(pair) == claimed:
-            _like_limit_notices.pop(pair, None)
+        if _like_limit_notices.get(actor.id) == claimed:
+            _like_limit_notices.pop(actor.id, None)
         raise
 
 
@@ -2463,7 +2467,7 @@ async def group_reply_actions(message: Message, db: Database, settings: Settings
         error = await _give_like(db, bot, message.from_user, target)
         if error == social_likes.ALREADY_PROFILE_LIKED:
             await _send_like_limit_notice(
-                bot, message.from_user, target, message.chat.id, message.message_id,
+                bot, message.from_user, message.chat.id, message.message_id,
                 message.message_thread_id if message.is_topic_message else None,
             )
         elif error:
@@ -2549,7 +2553,7 @@ async def group_reaction(
         if error is None:
             await send(_like_notice(user, target), parse_mode="HTML")
         elif error == social_likes.ALREADY_PROFILE_LIKED:
-            await _send_like_limit_notice(bot, user, target, chat_id, event.message_id, thread)
+            await _send_like_limit_notice(bot, user, chat_id, event.message_id, thread)
         else:
             await send_error(bot, chat_id, user.id, error, message_thread_id=thread)
     votes = added & {"plus", "minus"}
