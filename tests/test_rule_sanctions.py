@@ -12,6 +12,7 @@ from aiogram.types import ChatMemberRestricted, User
 from community_bot import rule_sanctions as rules
 from community_bot.aliases import command_or_alias
 from community_bot.database import Database
+from community_bot.routers import group
 from community_bot.routers.group import punish_by_rule, void_rule_case
 from community_bot.routers.nora import _rules_html_chapters
 
@@ -226,3 +227,72 @@ async def test_manual_ban_restoration_is_once_and_preserves_other_settings(tmp_p
         assert not get_command("ban").enabled
     finally:
         restore_defaults()
+
+@pytest.mark.parametrize(("handler", "text", "action"), [
+    (group.mute_member, "Нора мут", "mute"),
+    (group.ban_member, "Нора бан", "ban"),
+    (group.warn_member, "Нора варн", "warn"),
+])
+async def test_manual_sanctions_allow_bare_commands_only_for_owner(env, monkeypatch, handler, text, action):
+    db, settings, bot = env
+    errors = AsyncMock()
+    monkeypatch.setattr(group, "message_error", errors)
+    initial_warnings = (await db.get_user(7))["warnings"]
+    await handler(command(text), db, settings, bot)
+    errors.assert_awaited_once()
+    bot.restrict_chat_member.assert_not_awaited()
+    bot.ban_chat_member.assert_not_awaited()
+    assert (await db.get_user(7))["warnings"] == initial_warnings
+
+    errors.reset_mock()
+    now = datetime.now(UTC)
+    await handler(command(text, actor=22), db, settings, bot)
+    errors.assert_not_awaited()
+    entry = await db.fetchone("SELECT reason FROM admin_audit_log WHERE action=? AND actor_id=22", (action,))
+    assert entry is not None and not entry["reason"]
+    if action == "mute":
+        assert bot.restrict_chat_member.await_args.args == (GROUP, 7)
+        assert now + timedelta(hours=1) <= bot.restrict_chat_member.await_args.kwargs["until_date"]
+    elif action == "ban":
+        assert bot.ban_chat_member.await_args.args == (GROUP, 7)
+        assert now + timedelta(days=1) <= bot.ban_chat_member.await_args.kwargs["until_date"]
+    else:
+        assert (await db.get_user(7))["warnings"] == initial_warnings + 1
+        bot.restrict_chat_member.assert_not_awaited()
+
+
+@pytest.mark.parametrize(("handler", "text"), [
+    (group.mute_member, "Нора мут"),
+    (group.ban_member, "Нора бан"),
+    (group.warn_member, "Нора варн"),
+])
+@pytest.mark.parametrize(("target", "status", "error"), [
+    (99, ChatMemberStatus.MEMBER, "Нора не может"),
+    (20, ChatMemberStatus.MEMBER, "администраторам"),
+    (7, ChatMemberStatus.ADMINISTRATOR, "администраторам"),
+    (7, ChatMemberStatus.CREATOR, "администраторам"),
+])
+async def test_manual_sanctions_do_not_touch_protected_targets(
+    env, monkeypatch, handler, text, target, status, error,
+):
+    db, settings, bot = env
+    errors = AsyncMock()
+    monkeypatch.setattr(group, "message_error", errors)
+    bot.get_chat_member.return_value = SimpleNamespace(status=status)
+
+    await handler(command(text, actor=22, target=target), db, settings, bot)
+
+    errors.assert_awaited_once()
+    assert error in errors.await_args.args[1]
+    bot.restrict_chat_member.assert_not_awaited()
+    bot.ban_chat_member.assert_not_awaited()
+    assert await db.fetchone("SELECT id FROM admin_audit_log WHERE actor_id=22 AND action IN ('ban', 'mute', 'warn')") is None
+
+
+async def test_staff_can_still_warn_without_rule_code_when_reason_is_given(env):
+    db, settings, bot = env
+    initial_warnings = (await db.get_user(7))["warnings"]
+    await group.warn_member(command("Нора варн спам"), db, settings, bot)
+    assert (await db.get_user(7))["warnings"] == initial_warnings + 1
+    entry = await db.fetchone("SELECT reason FROM admin_audit_log WHERE action='warn' AND actor_id=20")
+    assert entry["reason"] == "спам"

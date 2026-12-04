@@ -74,6 +74,8 @@ from community_bot.domain import (
     cookies_phrase,
     discounted_price,
     is_permanent_duration,
+    parse_duration,
+    parse_duration_or_permanent,
     reputation_delta,
     reputation_tier,
     transfer_amount,
@@ -613,6 +615,43 @@ async def _take_target(
     return target, args
 
 
+async def _manual_sanction_target(
+    message: Message, db: Database, settings: Settings, bot: Bot, hint: str,
+) -> tuple[dict[str, Any] | None, list[str]]:
+    target, args = await _take_target(message, db, settings, hint)
+    if not target:
+        return None, args
+    target_id = int(target["user_id"])
+    if target_id == bot.id:
+        await message_error(message, "Нора не может применить эту команду к себе. Выбери сообщение участника.")
+        return None, args
+    if settings.is_owner(target_id) or target.get("role") in {"admin", "owner"}:
+        await message_error(message, "Эта команда не применяется к администраторам или владельцу.")
+        return None, args
+    try:
+        member = await bot.get_chat_member(message.chat.id, target_id)
+    except TelegramAPIError:
+        await message_error(message, "Не удалось проверить статус участника в Telegram. Попробуйте позже.")
+        return None, args
+    if member.status in {ChatMemberStatus.ADMINISTRATOR, ChatMemberStatus.CREATOR}:
+        await message_error(message, "Эта команда не применяется к администраторам или владельцу.")
+        return None, args
+    return target, args
+
+
+def _owner_manual_sanction_args(args: list[str], action: str) -> tuple[timedelta | None, str, bool]:
+    parse = parse_duration_or_permanent if action == "ban" else parse_duration
+    if args and (duration := parse(args[0])) is not None:
+        return duration, " ".join(args[1:]), False
+    # Keep bare sanctions finite; a permanent ban must be explicit.
+    default = {"mute": timedelta(hours=1), "ban": timedelta(days=1)}.get(action)
+    return default, " ".join(args), default is not None
+
+
+def _sanction_reason_text(reason: str) -> str:
+    return f" · {html.escape(reason)}" if reason else ""
+
+
 async def restrict_mute(bot: Bot, chat_id: int, user_id: int, duration: timedelta) -> None:
     kwargs: dict[str, Any] = {"permissions": ChatPermissions(can_send_messages=False)}
     if not is_permanent_duration(duration):
@@ -788,12 +827,17 @@ async def show_identifiers(message: Message, bot: Bot) -> None:
 async def mute_member(message: Message, db: Database, settings: Settings, bot: Bot) -> None:
     if not await _require_perm(message, db, settings, PERM_MUTE) or not message.from_user:
         return
-    target, args = await _take_target(
-        message, db, settings, "Ответьте «Нора мут 30m флуд» или напишите «Нора мут @имя 30m флуд».",
+    target, args = await _manual_sanction_target(
+        message, db, settings, bot, "Ответьте «Нора мут 30m флуд» или напишите «Нора мут @имя 30m флуд».",
     )
     if not target:
         return
-    duration, reason, error = parse_punitive_args(args, need_duration=True)
+    if settings.is_owner(message.from_user.id):
+        duration, reason, used_default = _owner_manual_sanction_args(args, "mute")
+        error = None
+    else:
+        duration, reason, error = parse_punitive_args(args, need_duration=True)
+        used_default = False
     if error or duration is None:
         await message_error(message, error or "Нужны время и причина. Пример: /mute 30m флуд")
         return
@@ -811,11 +855,11 @@ async def mute_member(message: Message, db: Database, settings: Settings, bot: B
         reason=reason,
         actor_name=message.from_user.full_name,
         target_name=person_label(target),
-        default_duration=False,
+        default_duration=used_default,
     )
     await _respond(
         message,
-        f"🔇 {_target_display(target)} получает мут на {label} · {html.escape(reason)}.",
+        f"🔇 {_target_display(target)} получает мут на {label}{_sanction_reason_text(reason)}.",
         parse_mode="HTML",
     )
 
@@ -1150,12 +1194,17 @@ async def lift_chat_ban(bot: Bot, db: Database, settings: Settings, chat_id: int
 async def ban_member(message: Message, db: Database, settings: Settings, bot: Bot) -> None:
     if not await _require_perm(message, db, settings, PERM_BAN) or not message.from_user:
         return
-    target, args = await _take_target(
-        message, db, settings, "Ответьте «Нора бан 7d спам» или напишите «Нора бан @имя 7d спам».",
+    target, args = await _manual_sanction_target(
+        message, db, settings, bot, "Ответьте «Нора бан 7d спам» или напишите «Нора бан @имя 7d спам».",
     )
     if not target:
         return
-    duration, reason, error = parse_punitive_args(args, need_duration=True, allow_permanent=True)
+    if settings.is_owner(message.from_user.id):
+        duration, reason, used_default = _owner_manual_sanction_args(args, "ban")
+        error = None
+    else:
+        duration, reason, error = parse_punitive_args(args, need_duration=True, allow_permanent=True)
+        used_default = False
     if error or duration is None:
         await message_error(message, error or "Нужны время и причина. Пример: /ban 7d скам или /ban навсегда скам")
         return
@@ -1174,11 +1223,11 @@ async def ban_member(message: Message, db: Database, settings: Settings, bot: Bo
         actor_name=message.from_user.full_name,
         target_name=person_label(target),
         reason=reason,
-        default_duration=False,
+        default_duration=used_default,
     )
     await _respond(
         message,
-        f"⛔ {_target_display(target)} заблокирован на {label} · {html.escape(reason)}."
+        f"⛔ {_target_display(target)} заблокирован на {label}{_sanction_reason_text(reason)}."
         + (" Профиль и прогресс сброшены." if resets_account else ""),
         parse_mode="HTML",
     )
@@ -1429,12 +1478,16 @@ async def _void_rule_case(db: Database, settings: Settings, actor: User, audit_i
 async def warn_member(message: Message, db: Database, settings: Settings, bot: Bot) -> None:
     if not await _require_perm(message, db, settings, PERM_WARN) or not message.from_user:
         return
-    target, args = await _take_target(
-        message, db, settings, "Ответьте «Нора варн спам» или напишите «Нора варн @имя спам».",
+    target, args = await _manual_sanction_target(
+        message, db, settings, bot, "Ответьте «Нора варн спам» или напишите «Нора варн @имя спам».",
     )
     if not target:
         return
-    duration, reason, error = parse_warn_args(args)
+    if settings.is_owner(message.from_user.id):
+        duration, reason, _ = _owner_manual_sanction_args(args, "warn")
+        error = None
+    else:
+        duration, reason, error = parse_warn_args(args)
     if error:
         await message_error(message, error)
         return
@@ -1466,7 +1519,7 @@ async def warn_member(message: Message, db: Database, settings: Settings, bot: B
     await _respond(
         message,
         f"⚠️ {_target_display(target)} получает предупреждение. Всего: {warnings}."
-        f" · {html.escape(reason)}{html.escape(mute_note)}",
+        f"{_sanction_reason_text(reason)}{html.escape(mute_note)}",
         parse_mode="HTML",
     )
 
