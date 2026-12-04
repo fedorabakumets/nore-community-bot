@@ -28,7 +28,7 @@ from aiogram.types import (
 
 from community_bot.group_message_close import without_group_close
 from community_bot.private_rich import standalone_rich_message, text_blocks
-from community_bot.referral_standings import MembershipUnavailable, ranked_memberships
+from community_bot.referral_standings import ContestRanking, MembershipUnavailable, ranked_memberships
 
 logger = logging.getLogger(__name__)
 router = Router(name="referral_cookie_campaign")
@@ -336,10 +336,16 @@ async def record_join(db, event: ChatMemberUpdated) -> bool:
         return bool(current.rowcount)
 
 
-async def leaderboard(db, bot, chat_id: int, limit: int = 3) -> list[dict]:
-    """Use one ranking for the live board and the atomic payout."""
+async def leaderboard_status(db, bot, chat_id: int) -> ContestRanking:
+    """Return the confirmed rows and whether any checks are still unresolved."""
     final = await db.get_bot_state(FINAL_BOARD_KEY)
-    standings = json.loads(final) if final else await ranked_memberships(db, bot, chat_id, CAMPAIGN)
+    if final:
+        return ContestRanking(json.loads(final), verified=0, pending=0)
+    return await ranked_memberships(db, bot, chat_id, CAMPAIGN)
+
+
+async def leaderboard(db, bot, chat_id: int, limit: int = 3) -> list[dict]:
+    standings = (await leaderboard_status(db, bot, chat_id)).rows
     return standings if limit < 0 else standings[:limit]
 
 
@@ -447,7 +453,10 @@ async def award_finished_contest(bot: Bot, db, chat_id: int) -> list[tuple[int, 
         return []
     if await db.get_bot_state(AWARD_KEY):
         return []
-    standings = await ranked_memberships(db, bot, chat_id, CAMPAIGN, fresh=True)
+    ranking = await ranked_memberships(db, bot, chat_id, CAMPAIGN, fresh=True)
+    if ranking.pending:
+        raise MembershipUnavailable
+    standings = ranking.rows
     async with db.connect() as connection:
         await connection.execute("BEGIN IMMEDIATE")
         exists = await (await connection.execute("SELECT 1 FROM bot_state WHERE key=?", (AWARD_KEY,))).fetchone()

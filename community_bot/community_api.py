@@ -104,17 +104,11 @@ async def status(request):
         ]
     from community_bot.referral_campaign import END as referral_end
     from community_bot.referral_campaign import START as referral_start
-    from community_bot.referral_campaign import leaderboard
-    from community_bot.referral_standings import MembershipUnavailable
+    from community_bot.referral_campaign import leaderboard_status
 
-    invite_board_available = True
-    try:
-        invited = await leaderboard(db, request.app.get('bot'), chat)
-    except MembershipUnavailable:
-        invited = []
-        invite_board_available = False
+    ranking = await leaderboard_status(db, request.app.get('bot'), chat)
     boards['invites'] = []
-    for row in invited:
+    for row in ranking.rows[:3]:
         profile = by_id.get(row['user_id']) or await db.get_user(row['user_id'])
         if profile:
             boards['invites'].append({
@@ -150,7 +144,8 @@ async def status(request):
                               'boards': boards, 'staff': staff,
                                'referral_contest': {'starts_at': referral_start.isoformat(),
                                                     'ends_at': referral_end.isoformat(),
-                                                    'board_available': invite_board_available},
+                                                    'board_available': bool(ranking.verified or not ranking.pending),
+                                                    'board_partial': bool(ranking.pending)},
                               'winner': winner_card, 'awarded': bool(winner), 'sea_invites': sea_invites,
                               'sea_lobbies': sea_lobbies, 'sea_admin': sea_admin,
                               'updated_at': now.isoformat(timespec='seconds')})

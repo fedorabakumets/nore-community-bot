@@ -1,4 +1,5 @@
 """Contest links and confirmed unique memberships remain one source of truth."""
+import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -6,7 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from aiogram.enums import ChatMemberStatus
-from aiogram.exceptions import TelegramForbiddenError
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from aiogram.methods import GetChatMember
 
 from community_bot import referral_campaign as campaign
@@ -237,3 +238,52 @@ async def test_existing_eight_invites_show_only_chat_members(setup):
     assert result["referral_contest"]["board_available"] is True
     assert [(row["id"], row["invites"]) for row in result["boards"]["invites"]] == [(inviter, 4)]
     assert bot.send_message.await_count == 0
+    assert result["referral_contest"]["board_partial"] is False
+    partial_bot = membership_bot({
+        201: ChatMemberStatus.KICKED,
+        202: TelegramBadRequest(GetChatMember(chat_id=CHAT, user_id=202), "USER_NOT_PARTICIPANT"),
+        203: ChatMemberStatus.LEFT,
+        204: (ChatMemberStatus.RESTRICTED, False),
+        205: TelegramForbiddenError(GetChatMember(chat_id=CHAT, user_id=205), "test"),
+    })
+    request.app["bot"] = partial_bot
+    result = json.loads((await community_status(request)).body)
+    assert result["referral_contest"]["board_available"] is True
+    assert result["referral_contest"]["board_partial"] is True
+    assert [(row["id"], row["invites"]) for row in result["boards"]["invites"]] == [(inviter, 3)]
+
+    unavailable = membership_bot()
+    unavailable.get_chat_member.side_effect = TelegramForbiddenError(
+        GetChatMember(chat_id=CHAT, user_id=inviter), "test",
+    )
+    request.app["bot"] = unavailable
+    result = json.loads((await community_status(request)).body)
+    assert result["referral_contest"]["board_available"] is False
+    assert result["boards"]["invites"] == []
+
+
+async def test_display_deadline_keeps_only_completed_membership_lookups(setup, monkeypatch):
+    from community_bot import referral_standings
+
+    await seed_two_inviters(setup)
+    monkeypatch.setattr(referral_standings, "BOARD_DEADLINE", 0.1)
+    bot = membership_bot({
+        201: ChatMemberStatus.KICKED, 203: ChatMemberStatus.LEFT,
+    })
+    lookup = bot.get_chat_member.side_effect
+
+    async def one_request_hangs(chat_id, uid):
+        if uid == 204:
+            await asyncio.sleep(10)
+        return await lookup(chat_id, uid)
+
+    bot.get_chat_member.side_effect = one_request_hangs
+    partial = await campaign.leaderboard_status(setup, bot, CHAT)
+    assert partial.pending == 1
+    assert [(row["user_id"], row["invites"]) for row in partial.rows] == [(101, 1)]
+    bot.get_chat_member.side_effect = lookup
+    bot.get_chat_member.reset_mock()
+    complete = await campaign.leaderboard_status(setup, bot, CHAT)
+    assert complete.pending == 0
+    assert [(row["user_id"], row["invites"]) for row in complete.rows] == [(102, 1), (101, 1)]
+    bot.get_chat_member.assert_awaited_once_with(CHAT, 204)

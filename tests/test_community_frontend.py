@@ -69,3 +69,54 @@ assert.ok(context.NoraCommunity.screen().includes('Music'));
 assert.equal(context.NoraI18n.server('Не хватает печенек на ставку 7 🍪'), 'You need 7 🍪 to place this bet.');
 '''
     subprocess.run([node, '-e', script], cwd=root, check=True, capture_output=True, text=True, encoding='utf-8')
+
+
+def test_contest_shows_confirmed_counts_without_awarding_a_rank_on_partial_check():
+    node = shutil.which('node')
+    if node is None:
+        pytest.skip('Node.js is required for the frontend regression test')
+    root = Path(__file__).resolve().parents[1]
+    script = r'''
+const fs = require('fs'), vm = require('vm'), assert = require('assert');
+const results = {};
+const callbacks = {};
+const trophy = {dataset: {communityMetric: 'invites'}, setAttribute() {}};
+let current = {boards: {invites: [{id: 42, invites: 3, name: 'Катя'}]},
+               referral_contest: {board_available: true, board_partial: true}};
+const ctx = {
+  $: selector => selector === '#community-top-results' ? results : null,
+  api: async route => route === 'community' ? current : {},
+  NoraI18n: {t: String, html: String},
+  NoraPrefix: () => '', number: String, esc: String, tab: 'community',
+  setInterval() {}, clearTimeout() {},
+  document: {
+    getElementById: () => null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener(type, cb) { callbacks[type] = cb; },
+  },
+};
+ctx.window = ctx;
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync('community_bot/web/community.js', 'utf8'), ctx);
+const click = (key, value) => callbacks.click({target: {closest: selector => selector === key ? value : null}});
+const tick = () => new Promise(resolve => setImmediate(resolve));
+(async () => {
+  ctx.NoraCommunity.mount();
+  await tick();
+  click('[data-community-metric]', trophy);
+  assert.match(results.innerHTML, /Проверка ещё не завершена/);
+  assert.match(results.innerHTML, /Катя/);
+  assert.match(results.innerHTML, /≥3/);
+  assert.doesNotMatch(results.innerHTML, /community-rank|community-place-/);
+
+  current = {...current, referral_contest: {board_available: true, board_partial: false}};
+  click('[data-community-retry]', {});
+  await tick();
+  click('[data-community-metric]', {dataset: {communityMetric: 'likes'}});
+  click('[data-community-metric]', trophy);
+  assert.match(results.innerHTML, /community-rank/);
+  assert.doesNotMatch(results.innerHTML, /≥|Проверка ещё не завершена/);
+})().catch(err => { console.error(err); process.exitCode = 1; });
+'''
+    subprocess.run([node, '-e', script], cwd=root, check=True, capture_output=True, text=True, encoding='utf-8')
