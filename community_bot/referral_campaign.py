@@ -3,12 +3,18 @@ from __future__ import annotations
 
 import asyncio
 import html
+import json
 import logging
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from aiogram import Bot, F, Router
-from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramForbiddenError
+from aiogram.exceptions import (
+    TelegramAPIError,
+    TelegramBadRequest,
+    TelegramForbiddenError,
+    TelegramRetryAfter,
+)
 from aiogram.filters import Command
 from aiogram.types import (
     CallbackQuery,
@@ -22,6 +28,7 @@ from aiogram.types import (
 
 from community_bot.group_message_close import without_group_close
 from community_bot.private_rich import standalone_rich_message, text_blocks
+from community_bot.referral_standings import MembershipUnavailable, ranked_memberships
 
 logger = logging.getLogger(__name__)
 router = Router(name="referral_cookie_campaign")
@@ -32,6 +39,7 @@ END = datetime(2026, 12, 22, 0, 0, tzinfo=ZONE)
 PRIZES = (1000, 500, 100)
 POST_KEY = "referral_campaign:2026:post"
 AWARD_KEY = "referral_campaign:2026:awarded"
+FINAL_BOARD_KEY = "referral_campaign:2026:final_board"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS referral_campaign_links (
@@ -41,6 +49,16 @@ CREATE TABLE IF NOT EXISTS referral_campaign_links (
     invite_name TEXT NOT NULL,
     created_at TEXT NOT NULL,
     PRIMARY KEY(campaign, user_id)
+);
+CREATE TABLE IF NOT EXISTS referral_campaign_link_checks (
+    campaign TEXT NOT NULL,
+    user_id INTEGER NOT NULL,
+    chat_id INTEGER NOT NULL,
+    invite_link TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('join_request', 'uneditable')),
+    checked_at TEXT NOT NULL,
+    PRIMARY KEY(campaign, user_id, chat_id),
+    FOREIGN KEY(campaign, user_id) REFERENCES referral_campaign_links(campaign, user_id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS referral_campaign_pending (
     campaign TEXT NOT NULL,
@@ -69,14 +87,14 @@ POST_HTML = (
     "🥈 2 место — <b>500 🍪</b>\n"
     "🥉 3 место — <b>100 🍪</b>\n\n"
     "<blockquote>Победят три участника, которые пригласят больше всего "
-    "новых людей. Рейтинг обновляется в Mini App: Коммьюнити → ТОП → 🏆.</blockquote>\n\n"
+    "новых людей, которые останутся в чате. Рейтинг: Коммьюнити → ТОП → 🏆.</blockquote>\n\n"
     "<b>Условия</b>\n"
     "🗓 22 ноября 00:00 – 21 декабря 23:59, МСК (один месяц).\n"
     "🔗 Нажми «Получить ссылку» в этом сообщении. "
     "Персональная ссылка выдаётся <b>один раз</b>, повторно не создаётся. "
     "Ею можно пригласить сколько угодно людей.\n"
-    "✅ Засчитываются только новые участники, реально вступившие в чат. "
-    "Повторные вступления и боты не учитываются.\n"
+    "✅ По ссылке нужно подать заявку, последнее слово за админом Telegram. "
+    "Вышедшие, забаненные, боты и повторные вступления не учитываются.\n"
     "🏅 При равенстве приглашений выше тот, кто пригласил первого раньше.\n"
     "Итоги и начисление призов — после завершения конкурса."
 )
@@ -100,18 +118,135 @@ async def link_owner(db, invite_url: str | None) -> int | None:
 _link_locks: dict[int, asyncio.Lock] = {}
 
 
+_LINK_EDIT_UNAVAILABLE = (
+    "invite_hash_expired",
+    "invite_hash_invalid",
+    "invite_hash_revoked",
+    "edit_bot_invite_forbidden",
+    "invite link has expired",
+    "invite link is expired",
+    "invite link is revoked",
+    "invite link not found",
+)
+
+
+async def _contest_link_status(db, chat_id: int, user_id: int, url: str) -> str | None:
+    row = await db.fetchone(
+        "SELECT status FROM referral_campaign_link_checks "
+        "WHERE campaign=? AND user_id=? AND chat_id=? AND invite_link=?",
+        (CAMPAIGN, user_id, chat_id, url),
+    )
+    return str(row["status"]) if row else None
+
+
+async def _save_contest_link_status(connection, chat_id: int, user_id: int, url: str, status: str) -> None:
+    await connection.execute(
+        "INSERT INTO referral_campaign_link_checks(campaign,user_id,chat_id,invite_link,status,checked_at) "
+        "VALUES(?,?,?,?,?,?) ON CONFLICT(campaign,user_id,chat_id) DO UPDATE SET "
+        "invite_link=excluded.invite_link,status=excluded.status,checked_at=excluded.checked_at",
+        (CAMPAIGN, user_id, chat_id, url, status, datetime.now(UTC).isoformat()),
+    )
+
+
+def _confirmed_join_request(invite, url: str) -> bool:
+    return (
+        invite.invite_link == url and invite.creates_join_request is True
+        and not invite.is_revoked and not invite.is_primary
+    )
+
+
+async def _verify_legacy_contest_link(bot: Bot, db, chat_id: int, user_id: int, row) -> str:
+    """Called under the link lock; never rotate a participant's published URL."""
+    url = str(row["invite_link"])
+    status = await _contest_link_status(db, chat_id, user_id, url)
+    if status:
+        return status
+    try:
+        # Bot API clears the name/expiry when omitted; carry both forward explicitly.
+        invite = await bot.edit_chat_invite_link(
+            chat_id, url, name=str(row["invite_name"]), expire_date=END, creates_join_request=True,
+        )
+    except TelegramBadRequest as error:
+        if not any(marker in error.message.casefold() for marker in _LINK_EDIT_UNAVAILABLE):
+            raise
+        status = "uneditable"
+    else:
+        status = "join_request" if _confirmed_join_request(invite, url) else "uneditable"
+    async with db.connect() as connection:
+        await _save_contest_link_status(connection, chat_id, user_id, url, status)
+        await connection.commit()
+    if status == "uneditable":
+        logger.warning("Contest link for participant %s could not be verified as requiring approval", user_id)
+    return status
+
+
+async def migrate_contest_links_on_startup(bot: Bot, db, settings, *, sleep=asyncio.sleep) -> None:
+    """Convert only tracked contest links; persist verified results and retry transient refusals."""
+    chat_id = settings.community_chat_id
+    if not chat_id:
+        return
+    while datetime.now(ZONE) < END:
+        rows = await db.fetchall(
+            "SELECT l.user_id,l.invite_link,l.invite_name FROM referral_campaign_links l "
+            "LEFT JOIN referral_campaign_link_checks c ON c.campaign=l.campaign AND c.user_id=l.user_id "
+            "AND c.chat_id=? AND c.invite_link=l.invite_link "
+            "WHERE l.campaign=? AND c.status IS NULL ORDER BY l.user_id",
+            (chat_id, CAMPAIGN),
+        )
+        if not rows:
+            return
+        retry = False
+        confirmed = uneditable = 0
+        delay = 300
+        for row in rows:
+            if datetime.now(ZONE) >= END:
+                return
+            user_id = int(row["user_id"])
+            try:
+                lock = _link_locks.setdefault(user_id, asyncio.Lock())
+                async with lock:
+                    status = await _verify_legacy_contest_link(bot, db, chat_id, user_id, row)
+                if status == "join_request":
+                    confirmed += 1
+                else:
+                    uneditable += 1
+            except TelegramRetryAfter as error:
+                delay = max(delay, error.retry_after)
+                retry = True
+                break
+            except TelegramForbiddenError:
+                retry = True
+                break
+            except TelegramAPIError:
+                retry = True
+        pending = len(rows) - confirmed - uneditable
+        logger.log(
+            logging.WARNING if pending or uneditable else logging.INFO,
+            "Contest invite link conversion: %s confirmed, %s uneditable, %s pending",
+            confirmed, uneditable, pending,
+        )
+        if not retry:
+            return
+        await sleep(min(delay, max(0, (END - datetime.now(ZONE)).total_seconds())))
+
+
 async def get_or_create_link(bot: Bot, db, settings, user_id: int) -> str:
     """One permanent personalized link per Telegram user; no replacement on repeat clicks."""
     lock = _link_locks.setdefault(user_id, asyncio.Lock())
     async with lock:
         row = await db.fetchone(
-            "SELECT invite_link FROM referral_campaign_links WHERE campaign=? AND user_id=?",
+            "SELECT invite_link,invite_name FROM referral_campaign_links WHERE campaign=? AND user_id=?",
             (CAMPAIGN, user_id),
         )
-        if row:
-            return str(row["invite_link"])
         if datetime.now(ZONE) >= END:
             raise ValueError("Конкурс уже завершён.")
+        if row:
+            status = await _verify_legacy_contest_link(bot, db, settings.community_chat_id, user_id, row)
+            if status != "join_request":
+                raise ValueError(
+                    "Ссылка сохранена, но Telegram не подтвердил вход по заявке. Обратись к администратору."
+                )
+            return str(row["invite_link"])
         name = f"NORA26-{user_id}"[:32]
         invite = await bot.create_chat_invite_link(
             settings.community_chat_id, name=name, creates_join_request=True,
@@ -119,11 +254,16 @@ async def get_or_create_link(bot: Bot, db, settings, user_id: int) -> str:
         )
         url = invite.invite_link
         try:
-            await db.execute(
-                "INSERT INTO referral_campaign_links(campaign,user_id,invite_link,invite_name,created_at) "
-                "VALUES(?,?,?,?,?)",
-                (CAMPAIGN, user_id, url, name, datetime.now(UTC).isoformat()),
-            )
+            if not _confirmed_join_request(invite, url):
+                raise ValueError("Telegram не подтвердил вход по заявке. Попробуй позже.")
+            async with db.connect() as connection:
+                await connection.execute(
+                    "INSERT INTO referral_campaign_links(campaign,user_id,invite_link,invite_name,created_at) "
+                    "VALUES(?,?,?,?,?)",
+                    (CAMPAIGN, user_id, url, name, datetime.now(UTC).isoformat()),
+                )
+                await _save_contest_link_status(connection, settings.community_chat_id, user_id, url, "join_request")
+                await connection.commit()
         except Exception:
             # If a durable write fails, invalidate the orphan instead of silently issuing two.
             try:
@@ -196,17 +336,11 @@ async def record_join(db, event: ChatMemberUpdated) -> bool:
         return bool(current.rowcount)
 
 
-async def leaderboard(db, limit: int = 3) -> list[dict]:
-    """Rank by unique first joins; timestamp and user id give deterministic tie breaks."""
-    return await db.fetchall(
-        "SELECT l.user_id, COUNT(j.user_id) AS invites, MIN(j.joined_at) AS first_join "
-        "FROM referral_campaign_links l "
-        "LEFT JOIN referral_campaign_joins j ON j.campaign=l.campaign AND j.inviter_id=l.user_id "
-        "WHERE l.campaign=? GROUP BY l.user_id HAVING COUNT(j.user_id)>0 "
-        "ORDER BY invites DESC, (first_join IS NULL) ASC, first_join ASC, l.created_at ASC, l.user_id ASC "
-        "LIMIT ?",
-        (CAMPAIGN, limit),
-    )
+async def leaderboard(db, bot, chat_id: int, limit: int = 3) -> list[dict]:
+    """Use one ranking for the live board and the atomic payout."""
+    final = await db.get_bot_state(FINAL_BOARD_KEY)
+    standings = json.loads(final) if final else await ranked_memberships(db, bot, chat_id, CAMPAIGN)
+    return standings if limit < 0 else standings[:limit]
 
 
 @router.callback_query(F.data == "referral:link:2026")
@@ -225,8 +359,8 @@ async def issue_personal_link(callback: CallbackQuery, bot: Bot, db, settings) -
     except ValueError as error:
         await callback.answer(str(error), show_alert=True)
         return
-    except TelegramAPIError:
-        logger.exception("Telegram could not create a campaign invite")
+    except TelegramAPIError as error:
+        logger.warning("Telegram could not obtain a campaign invite for user %s (%s)", user_id, type(error).__name__)
         await callback.answer("Не удалось получить ссылку. Проверь права бота на приглашения.", show_alert=True)
         return
     except Exception:
@@ -240,7 +374,8 @@ async def issue_personal_link(callback: CallbackQuery, bot: Bot, db, settings) -
                 "🏆 <b>Твоя ссылка конкурса НОРЫ</b>\n\n"
                 f"<code>{html.escape(url)}</code>\n\n"
                 "Ссылка персональная и уже закреплена за тобой. "
-                "Новых ссылок не выдаём, но этой можешь приглашать сколько угодно людей.\n"
+                "Новых ссылок не выдаём, но этой можешь приглашать сколько угодно людей. "
+                "По ссылке подают заявку, вступление подтверждает администратор.\n"
                 "Рейтинг: Коммьюнити → ТОП → 🏆",
                 parse_mode="HTML",
             )
@@ -306,26 +441,23 @@ async def admin_publish_poster(message: Message, bot: Bot, db, settings) -> None
     await message.answer(f"🏆 Конкурс опубликован. Сообщение №{post_id}; закреп проверяй в чате.")
 
 
-async def award_finished_contest(bot: Bot, db) -> list[tuple[int, int]]:
+async def award_finished_contest(bot: Bot, db, chat_id: int) -> list[tuple[int, int]]:
     """Atomic, idempotent payout. No reward for a zero-invite participant."""
     if datetime.now(ZONE) < END or not await db.get_bot_state(POST_KEY):
         return []
+    if await db.get_bot_state(AWARD_KEY):
+        return []
+    standings = await ranked_memberships(db, bot, chat_id, CAMPAIGN, fresh=True)
     async with db.connect() as connection:
         await connection.execute("BEGIN IMMEDIATE")
         exists = await (await connection.execute("SELECT 1 FROM bot_state WHERE key=?", (AWARD_KEY,))).fetchone()
         if exists:
             await connection.rollback()
             return []
-        standings = await (await connection.execute(
-            "SELECT inviter_id, COUNT(*) AS total, MIN(joined_at) AS first_join "
-            "FROM referral_campaign_joins WHERE campaign=? GROUP BY inviter_id "
-            "ORDER BY total DESC, first_join ASC, inviter_id ASC LIMIT 3",
-            (CAMPAIGN,),
-        )).fetchall()
         now = datetime.now(UTC).isoformat()
         awarded = []
-        for rank, row in enumerate(standings):
-            uid, prize = int(row["inviter_id"]), PRIZES[rank]
+        for rank, row in enumerate(standings[:len(PRIZES)]):
+            uid, prize = int(row["user_id"]), PRIZES[rank]
             await connection.execute(
                 "UPDATE users SET cookies=cookies+?, updated_at=? WHERE user_id=?",
                 (prize, now, uid),
@@ -337,6 +469,9 @@ async def award_finished_contest(bot: Bot, db) -> list[tuple[int, int]]:
             )
             awarded.append((uid, prize))
         await connection.execute("INSERT INTO bot_state(key,value) VALUES(?,?)", (AWARD_KEY, now))
+        await connection.execute(
+            "INSERT INTO bot_state(key,value) VALUES(?,?)", (FINAL_BOARD_KEY, json.dumps(standings)),
+        )
         await connection.commit()
     for uid, prize in awarded:
         try:
@@ -347,9 +482,13 @@ async def award_finished_contest(bot: Bot, db) -> list[tuple[int, int]]:
     return awarded
 
 
-async def reward_scheduler(bot: Bot, db) -> None:
+async def reward_scheduler(bot: Bot, db, chat_id: int) -> None:
     while not await db.get_bot_state(AWARD_KEY):
         if datetime.now(ZONE) >= END and await db.get_bot_state(POST_KEY):
-            await award_finished_contest(bot, db)
-            return
+            try:
+                await award_finished_contest(bot, db, chat_id)
+            except MembershipUnavailable:
+                logger.warning("Contest payout deferred: Telegram membership check unavailable")
+            else:
+                return
         await asyncio.sleep(300)

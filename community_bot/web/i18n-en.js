@@ -1,6 +1,7 @@
 'use strict';
 // English UI and trusted server copy. Keys are the original Russian strings.
 window.NoraEnglish = Object.freeze({
+  "Не удалось проверить участников в Telegram. Рейтинг временно недоступен.": "Telegram membership could not be verified. The leaderboard is temporarily unavailable.",
   "Заполни профиль, чтобы открыть разделы. В чат по-прежнему пускают по отдельной заявке.": "Complete your profile to unlock sections. The chat still requires a separate application.",
   "Заполнить позже": "Complete later",
   "В мини-приложение": "Back to the app",

@@ -19,6 +19,8 @@ window.NoraCommunity = (() => {
   }
   function leaderResults(){
     if(!board)return boardFailed?("<p class=\"sub\">" + NoraI18n.html("Таблица не загрузилась.") + "</p><button type=\"button\" class=\"text-btn\" data-community-retry>" + NoraI18n.html("Повторить") + "</button>"):("<p class=\"sub\" role=\"status\">" + NoraI18n.html("Загружаем рейтинг…") + "</p>");
+    if(metric==='invites'&&board.referral_contest?.board_available===false)
+      return `<h3 class="community-top-heading">${metrics.invites.title}</h3><p class="sub" role="status">${NoraI18n.html("Не удалось проверить участников в Telegram. Рейтинг временно недоступен.")}</p><button type="button" class="text-btn" data-community-retry>${NoraI18n.html("Повторить")}</button>`;
     const rows=(board.boards?.[metric]||(metric==='messages'?board.leaders:[])).slice(0,3);
     const winner=board.winner?`${NoraI18n.html("Вчера печеньку получил(а)")} <button class="text-btn" data-person-view="${board.winner.id}">${NoraPrefix(board.winner.prefix)}${esc(board.winner.name)}</button> 🍪`:board.awarded?NoraI18n.t("Вчера награда начислена участнику со скрытым доступом."):NoraI18n.t("За вчера печенька пока не начислена.");
     return `<h3 class="community-top-heading">${metrics[metric].title}</h3>${rows.length?rows.map((p,i)=>row(p,'leader',i)).join(''):`<p class="sub">${metrics[metric].empty}</p>`}${metric==='messages'?`<p class="community-winner">${winner}</p>`:''}`;

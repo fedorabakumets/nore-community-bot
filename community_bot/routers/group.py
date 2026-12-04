@@ -176,6 +176,11 @@ async def community_membership_changed(event: ChatMemberUpdated, db: Database, s
     uid = member.user.id
     if member.user.is_bot:
         return
+    from community_bot.referral_standings import is_member, note_membership
+
+    # Update immediately on departure/ban. A newly admitted user is marked
+    # present only after the join-request and reapplication checks pass.
+    note_membership(bot, event.chat.id, uid, False)
     if not event.from_user.is_bot:
         if member.status == ChatMemberStatus.KICKED:
             until = member.until_date.timestamp()
@@ -183,9 +188,7 @@ async def community_membership_changed(event: ChatMemberUpdated, db: Database, s
             return
         if event.old_chat_member.status == ChatMemberStatus.KICKED:
             await db.release_ban_reset(uid)
-    joined = member.status in {ChatMemberStatus.MEMBER, ChatMemberStatus.ADMINISTRATOR, ChatMemberStatus.CREATOR} or (
-        member.status == ChatMemberStatus.RESTRICTED and member.is_member
-    )
+    joined = is_member(member)
     previous = event.old_chat_member
     was_outside = previous.status in {ChatMemberStatus.LEFT, ChatMemberStatus.KICKED} or (
         previous.status == ChatMemberStatus.RESTRICTED and not previous.is_member
@@ -210,6 +213,8 @@ async def community_membership_changed(event: ChatMemberUpdated, db: Database, s
             except TelegramAPIError as error:
                 logging.getLogger(__name__).warning("Could not remove unapproved member (%s)", type(error).__name__)
             return
+    if joined:
+        note_membership(bot, event.chat.id, uid, True)
     if joined and (was_outside or isinstance(member, ChatMemberRestricted) and not member.can_send_messages):
         await register_telegram_user(db, member.user)
     if joined and was_outside:

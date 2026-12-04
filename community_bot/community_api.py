@@ -102,14 +102,25 @@ async def status(request):
              'likes': by_id[row['user_id']]['likes'], metric: row[metric]}
             for row in visible
         ]
-    from community_bot.referral_campaign import END as referral_end, START as referral_start, leaderboard
+    from community_bot.referral_campaign import END as referral_end
+    from community_bot.referral_campaign import START as referral_start
+    from community_bot.referral_campaign import leaderboard
+    from community_bot.referral_standings import MembershipUnavailable
 
-    invited = await leaderboard(db, limit=10)
-    boards['invites'] = [
-        {**await card(db, settings, viewer, by_id[row['user_id']]),
-         'likes': by_id[row['user_id']]['likes'], 'invites': int(row['invites'])}
-        for row in invited if row['user_id'] in by_id
-    ][:3]
+    invite_board_available = True
+    try:
+        invited = await leaderboard(db, request.app.get('bot'), chat)
+    except MembershipUnavailable:
+        invited = []
+        invite_board_available = False
+    boards['invites'] = []
+    for row in invited:
+        profile = by_id.get(row['user_id']) or await db.get_user(row['user_id'])
+        if profile:
+            boards['invites'].append({
+                **await card(db, settings, viewer, profile),
+                'invites': int(row['invites']),
+            })
     # Show the recipient actually credited by the existing midnight job, never guess or issue another reward.
     winner = await db.fetchone(
         "SELECT user_id FROM transactions WHERE kind='daily_chat' AND details=? AND amount>0 ORDER BY id LIMIT 1",
@@ -138,7 +149,8 @@ async def status(request):
                               'timezone': 'Europe/Moscow', 'leaders': boards['messages'],
                               'boards': boards, 'staff': staff,
                                'referral_contest': {'starts_at': referral_start.isoformat(),
-                                                    'ends_at': referral_end.isoformat()},
+                                                    'ends_at': referral_end.isoformat(),
+                                                    'board_available': invite_board_available},
                               'winner': winner_card, 'awarded': bool(winner), 'sea_invites': sea_invites,
                               'sea_lobbies': sea_lobbies, 'sea_admin': sea_admin,
                               'updated_at': now.isoformat(timespec='seconds')})
