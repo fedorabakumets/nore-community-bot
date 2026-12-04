@@ -28,7 +28,12 @@ from aiogram.types import (
 
 from community_bot.group_message_close import without_group_close
 from community_bot.private_rich import standalone_rich_message, text_blocks
-from community_bot.referral_standings import ContestRanking, MembershipUnavailable, ranked_memberships
+from community_bot.referral_standings import (
+    ContestRanking,
+    MembershipUnavailable,
+    ranked_memberships,
+    refresh_memberships,
+)
 
 logger = logging.getLogger(__name__)
 router = Router(name="referral_cookie_campaign")
@@ -336,12 +341,12 @@ async def record_join(db, event: ChatMemberUpdated) -> bool:
         return bool(current.rowcount)
 
 
-async def leaderboard_status(db, bot, chat_id: int) -> ContestRanking:
-    """Return the confirmed rows and whether any checks are still unresolved."""
+async def leaderboard_status(db, bot, chat_id: int, owner_ids: frozenset[int] = frozenset()) -> ContestRanking:
+    """Read the live standings or the snapshot used for final payout."""
     final = await db.get_bot_state(FINAL_BOARD_KEY)
     if final:
-        return ContestRanking(json.loads(final), verified=0, pending=0)
-    return await ranked_memberships(db, bot, chat_id, CAMPAIGN)
+        return ContestRanking(json.loads(final))
+    return await ranked_memberships(db, bot, chat_id, CAMPAIGN, owner_ids)
 
 
 async def leaderboard(db, bot, chat_id: int, limit: int = 3) -> list[dict]:
@@ -355,8 +360,12 @@ async def issue_personal_link(callback: CallbackQuery, bot: Bot, db, settings) -
         await callback.answer("Ссылки сейчас недоступны.", show_alert=True)
         return
     from community_bot.access import private_allowed
+    from community_bot.helpers import effective_role
 
     user_id = callback.from_user.id
+    if await effective_role(db, settings, user_id) in {"admin", "owner"}:
+        await callback.answer("Администратор сообщества не участвует в конкурсе.", show_alert=True)
+        return
     if not await private_allowed(db, settings, user_id):
         await callback.answer("Сначала заверши анкету в личке Норы.", show_alert=True)
         return
@@ -447,14 +456,16 @@ async def admin_publish_poster(message: Message, bot: Bot, db, settings) -> None
     await message.answer(f"🏆 Конкурс опубликован. Сообщение №{post_id}; закреп проверяй в чате.")
 
 
-async def award_finished_contest(bot: Bot, db, chat_id: int) -> list[tuple[int, int]]:
+async def award_finished_contest(
+    bot: Bot, db, chat_id: int, owner_ids: frozenset[int] = frozenset(),
+) -> list[tuple[int, int]]:
     """Atomic, idempotent payout. No reward for a zero-invite participant."""
     if datetime.now(ZONE) < END or not await db.get_bot_state(POST_KEY):
         return []
     if await db.get_bot_state(AWARD_KEY):
         return []
-    ranking = await ranked_memberships(db, bot, chat_id, CAMPAIGN, fresh=True)
-    if ranking.pending:
+    ranking = await ranked_memberships(db, bot, chat_id, CAMPAIGN, owner_ids, fresh=True)
+    if not ranking.available:
         raise MembershipUnavailable
     standings = ranking.rows
     async with db.connect() as connection:
@@ -491,11 +502,28 @@ async def award_finished_contest(bot: Bot, db, chat_id: int) -> list[tuple[int, 
     return awarded
 
 
-async def reward_scheduler(bot: Bot, db, chat_id: int) -> None:
+async def sync_contest_memberships(bot: Bot, db, settings) -> None:
+    if not settings.community_chat_id:
+        return
+    was_available = False
+    while True:
+        try:
+            if await db.get_bot_state(FINAL_BOARD_KEY):
+                return
+            available = await refresh_memberships(db, bot, settings.community_chat_id, CAMPAIGN, settings.owner_ids)
+            if available and not was_available:
+                logger.info("Contest leaderboard membership fully synchronized")
+            was_available = available
+        except Exception:
+            logger.exception("Could not synchronize contest memberships")
+        await asyncio.sleep(10)
+
+
+async def reward_scheduler(bot: Bot, db, settings) -> None:
     while not await db.get_bot_state(AWARD_KEY):
         if datetime.now(ZONE) >= END and await db.get_bot_state(POST_KEY):
             try:
-                await award_finished_contest(bot, db, chat_id)
+                await award_finished_contest(bot, db, settings.community_chat_id, settings.owner_ids)
             except MembershipUnavailable:
                 logger.warning("Contest payout deferred: Telegram membership check unavailable")
             else:

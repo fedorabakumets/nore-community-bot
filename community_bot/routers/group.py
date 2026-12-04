@@ -178,9 +178,8 @@ async def community_membership_changed(event: ChatMemberUpdated, db: Database, s
         return
     from community_bot.referral_standings import is_member, note_membership
 
-    # Update immediately on departure/ban. A newly admitted user is marked
-    # present only after the join-request and reapplication checks pass.
-    note_membership(bot, event.chat.id, uid, False)
+    joined = is_member(member)
+    note_membership(bot, event.chat.id, uid, joined)
     if not event.from_user.is_bot:
         if member.status == ChatMemberStatus.KICKED:
             until = member.until_date.timestamp()
@@ -188,7 +187,6 @@ async def community_membership_changed(event: ChatMemberUpdated, db: Database, s
             return
         if event.old_chat_member.status == ChatMemberStatus.KICKED:
             await db.release_ban_reset(uid)
-    joined = is_member(member)
     previous = event.old_chat_member
     was_outside = previous.status in {ChatMemberStatus.LEFT, ChatMemberStatus.KICKED} or (
         previous.status == ChatMemberStatus.RESTRICTED and not previous.is_member
@@ -213,8 +211,6 @@ async def community_membership_changed(event: ChatMemberUpdated, db: Database, s
             except TelegramAPIError as error:
                 logging.getLogger(__name__).warning("Could not remove unapproved member (%s)", type(error).__name__)
             return
-    if joined:
-        note_membership(bot, event.chat.id, uid, True)
     if joined and (was_outside or isinstance(member, ChatMemberRestricted) and not member.can_send_messages):
         await register_telegram_user(db, member.user)
     if joined and was_outside:
@@ -229,6 +225,14 @@ async def community_membership_changed(event: ChatMemberUpdated, db: Database, s
         from community_bot.welcome import send_member_welcome
 
         await send_member_welcome(bot, event.chat.id, member.user)
+
+
+@router.my_chat_member()
+async def recheck_contest_after_bot_role_change(event: ChatMemberUpdated, settings: Settings, bot: Bot) -> None:
+    if event.chat.id == settings.community_chat_id and event.old_chat_member.status != event.new_chat_member.status:
+        from community_bot.referral_standings import invalidate_memberships
+
+        invalidate_memberships(bot)
 
 
 async def text_moderation_reason(db, settings, flags, text, activity_count, *, allow_tgk_link=False):

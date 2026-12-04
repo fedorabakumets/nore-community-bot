@@ -703,10 +703,15 @@ async def main() -> None:
     december_meetup_task = asyncio.create_task(publish_december_meetup(db, settings, bot))
     house_vote_task = asyncio.create_task(publish_house_vote(db, settings, bot))
     sticker_delivery_task = asyncio.create_task(sticker_delivery_job(bot, db))
-    from community_bot.referral_campaign import migrate_contest_links_on_startup, reward_scheduler
+    from community_bot.referral_campaign import (
+        migrate_contest_links_on_startup,
+        reward_scheduler,
+        sync_contest_memberships,
+    )
 
-    referral_reward_task = asyncio.create_task(reward_scheduler(bot, db, settings.community_chat_id))
+    referral_reward_task = asyncio.create_task(reward_scheduler(bot, db, settings))
     referral_links_task = asyncio.create_task(migrate_contest_links_on_startup(bot, db, settings))
+    referral_membership_task = asyncio.create_task(sync_contest_memberships(bot, db, settings))
     emergency_task = asyncio.create_task(emergency_stop_job(dispatcher, emergency_stop))
     restart_task = asyncio.create_task(restart_stop_job(dispatcher, restart_stop))
     pet_video_queue = PetVideoQueue(db)
@@ -752,6 +757,7 @@ async def main() -> None:
             sticker_delivery_task,
             referral_reward_task,
             referral_links_task,
+            referral_membership_task,
             emergency_task,
             restart_task,
         ):
@@ -779,6 +785,7 @@ async def main() -> None:
                 sticker_delivery_task,
                 referral_reward_task,
                 referral_links_task,
+                referral_membership_task,
                 emergency_task,
                 restart_task,
             )

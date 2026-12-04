@@ -13,6 +13,7 @@ from aiogram.methods import GetChatMember
 from community_bot import referral_campaign as campaign
 from community_bot.community_api import status as community_status
 from community_bot.database import Database
+from community_bot.referral_standings import refresh_memberships
 
 
 @pytest.fixture
@@ -39,6 +40,10 @@ def membership_bot(statuses=None):
         return SimpleNamespace(status=status, is_member=is_member, user=SimpleNamespace(is_bot=False))
 
     return SimpleNamespace(get_chat_member=AsyncMock(side_effect=lookup), send_message=AsyncMock())
+
+
+async def sync_memberships(db, bot, owner_ids=frozenset()):
+    await refresh_memberships(db, bot, CHAT, campaign.CAMPAIGN, owner_ids)
 
 
 def event(uid: int, url: str | None = None, *, when=None):
@@ -95,7 +100,9 @@ async def test_verified_join_counts_only_once(setup):
     assert not await campaign.record_join(setup, first)
     assert not await campaign.record_join(setup, event(101, "https://t.me/+NoraA"))
     assert not await campaign.record_join(setup, event(202, "https://t.me/+Foreign"))
-    assert (await campaign.leaderboard(setup, membership_bot(), CHAT))[0]["invites"] == 1
+    bot = membership_bot()
+    await sync_memberships(setup, bot)
+    assert (await campaign.leaderboard(setup, bot, CHAT))[0]["invites"] == 1
 
 
 @pytest.mark.asyncio
@@ -107,7 +114,9 @@ async def test_request_fallback_is_only_used_if_event_has_no_other_link(setup):
     await campaign.remember_request(setup, request(201, "https://t.me/+NoraA"))
     assert not await campaign.record_join(setup, event(201, "https://t.me/+Other"))
     assert await campaign.record_join(setup, event(201))
-    assert (await campaign.leaderboard(setup, membership_bot(), CHAT))[0]["invites"] == 1
+    bot = membership_bot()
+    await sync_memberships(setup, bot)
+    assert (await campaign.leaderboard(setup, bot, CHAT))[0]["invites"] == 1
 
 
 @pytest.mark.asyncio
@@ -129,7 +138,9 @@ async def test_old_member_and_duplicate_cross_referrer_are_rejected(setup):
     assert not await campaign.record_join(setup, event(203, "https://t.me/+NoraA"))
     assert await campaign.record_join(setup, event(204, "https://t.me/+NoraA"))
     assert not await campaign.record_join(setup, event(204, "https://t.me/+NoraB"))
-    assert (await campaign.leaderboard(setup, membership_bot(), CHAT))[0]["invites"] == 1
+    bot = membership_bot()
+    await sync_memberships(setup, bot)
+    assert (await campaign.leaderboard(setup, bot, CHAT))[0]["invites"] == 1
 
 
 @pytest.mark.asyncio
@@ -164,6 +175,7 @@ async def test_existing_bans_leaves_and_restricted_members_change_ranking(setup)
         203: (ChatMemberStatus.RESTRICTED, True),
         204: (ChatMemberStatus.RESTRICTED, False),
     })
+    await sync_memberships(setup, bot)
     board = await campaign.leaderboard(setup, bot, CHAT)
     assert [(row["user_id"], row["invites"]) for row in board] == [(102, 1)]
     assert bot.get_chat_member.await_count == 6
@@ -193,11 +205,11 @@ async def test_payout_rechecks_membership_defers_on_error_and_freezes_confirmed_
     assert not await setup.get_bot_state(campaign.AWARD_KEY)
     assert (await setup.get_user(102))["cookies"] == initial
 
-    okay = membership_bot({201: ChatMemberStatus.KICKED, 202: ChatMemberStatus.LEFT})
-    await campaign.leaderboard(setup, okay, CHAT)  # Fulfil the display cache.
+    okay = membership_bot({102: ChatMemberStatus.ADMINISTRATOR})
+    await sync_memberships(setup, okay)
     okay.get_chat_member.reset_mock()
-    assert await campaign.award_finished_contest(okay, setup, CHAT) == [(102, 1000)]
-    assert okay.get_chat_member.await_count == 6
+    assert await campaign.award_finished_contest(okay, setup, CHAT, frozenset({101})) == [(102, 1000)]
+    assert okay.get_chat_member.await_count == 3
     assert (await setup.get_user(102))["cookies"] == initial + 1000
     note_membership(okay, CHAT, 102, False)
     assert (await campaign.leaderboard(setup, okay, CHAT))[0]["user_id"] == 102
@@ -224,21 +236,46 @@ async def test_existing_eight_invites_show_only_chat_members(setup):
         204: (ChatMemberStatus.RESTRICTED, False),
         205: (ChatMemberStatus.RESTRICTED, True),
     })
+    owner, admin = 102, 210
+    await setup.ensure_user(admin)
+    await setup.execute("UPDATE users SET role='admin' WHERE user_id=?", (admin,))
+    for ineligible, guest in ((owner, 209), (admin, 211)):
+        await setup.ensure_user(guest)
+        await setup.execute(
+            "INSERT INTO referral_campaign_links VALUES(?,?,?,?,?)",
+            (campaign.CAMPAIGN, ineligible, f"https://t.me/+Nora{ineligible}", f"NORA26-{ineligible}", "2026-11-22"),
+        )
+        await setup.execute(
+            "INSERT INTO referral_campaign_joins VALUES(?,?,?,?)",
+            (campaign.CAMPAIGN, guest, ineligible, "2026-11-25T12:00:00+00:00"),
+        )
+    owner_ids = frozenset({owner})
+
     class Request(dict):
         app = {
             "db": setup,
             "settings": SimpleNamespace(
-                community_chat_id=CHAT, is_owner=lambda uid: uid == inviter, moderator_ids=set(),
+                community_chat_id=CHAT, is_owner=owner_ids.__contains__,
+                owner_ids=owner_ids, moderator_ids={inviter},
             ),
             "bot": bot,
         }
 
     request = Request(actor={"id": inviter})
     result = json.loads((await community_status(request)).body)
+    assert result["referral_contest"]["board_available"] is False
+    assert result["boards"]["invites"] == []
+    bot.get_chat_member.assert_not_awaited()
+
+    await sync_memberships(setup, bot, owner_ids)
+    assert {call.args[1] for call in bot.get_chat_member.await_args_list} == {inviter, *range(201, 209)}
+    bot.get_chat_member.reset_mock()
+    result = json.loads((await community_status(request)).body)
     assert result["referral_contest"]["board_available"] is True
     assert [(row["id"], row["invites"]) for row in result["boards"]["invites"]] == [(inviter, 4)]
     assert bot.send_message.await_count == 0
-    assert result["referral_contest"]["board_partial"] is False
+    assert "board_partial" not in result["referral_contest"]
+    bot.get_chat_member.assert_not_awaited()
     partial_bot = membership_bot({
         201: ChatMemberStatus.KICKED,
         202: TelegramBadRequest(GetChatMember(chat_id=CHAT, user_id=202), "USER_NOT_PARTICIPANT"),
@@ -247,26 +284,17 @@ async def test_existing_eight_invites_show_only_chat_members(setup):
         205: TelegramForbiddenError(GetChatMember(chat_id=CHAT, user_id=205), "test"),
     })
     request.app["bot"] = partial_bot
-    result = json.loads((await community_status(request)).body)
-    assert result["referral_contest"]["board_available"] is True
-    assert result["referral_contest"]["board_partial"] is True
-    assert [(row["id"], row["invites"]) for row in result["boards"]["invites"]] == [(inviter, 3)]
-
-    unavailable = membership_bot()
-    unavailable.get_chat_member.side_effect = TelegramForbiddenError(
-        GetChatMember(chat_id=CHAT, user_id=inviter), "test",
-    )
-    request.app["bot"] = unavailable
+    await sync_memberships(setup, partial_bot, owner_ids)
     result = json.loads((await community_status(request)).body)
     assert result["referral_contest"]["board_available"] is False
     assert result["boards"]["invites"] == []
 
 
-async def test_display_deadline_keeps_only_completed_membership_lookups(setup, monkeypatch):
+async def test_background_retry_preserves_verified_statuses_without_publishing_partial_board(setup, monkeypatch):
     from community_bot import referral_standings
 
     await seed_two_inviters(setup)
-    monkeypatch.setattr(referral_standings, "BOARD_DEADLINE", 0.1)
+    monkeypatch.setattr(referral_standings, "LOOKUP_TIMEOUT", 0.1)
     bot = membership_bot({
         201: ChatMemberStatus.KICKED, 203: ChatMemberStatus.LEFT,
     })
@@ -278,12 +306,37 @@ async def test_display_deadline_keeps_only_completed_membership_lookups(setup, m
         return await lookup(chat_id, uid)
 
     bot.get_chat_member.side_effect = one_request_hangs
+    await sync_memberships(setup, bot)
     partial = await campaign.leaderboard_status(setup, bot, CHAT)
-    assert partial.pending == 1
-    assert [(row["user_id"], row["invites"]) for row in partial.rows] == [(101, 1)]
+    assert not partial.available
+    assert partial.rows == []
     bot.get_chat_member.side_effect = lookup
     bot.get_chat_member.reset_mock()
+    await sync_memberships(setup, bot)
     complete = await campaign.leaderboard_status(setup, bot, CHAT)
-    assert complete.pending == 0
+    assert complete.available
     assert [(row["user_id"], row["invites"]) for row in complete.rows] == [(102, 1), (101, 1)]
     bot.get_chat_member.assert_awaited_once_with(CHAT, 204)
+
+
+async def test_lookup_error_can_use_active_ban_but_cannot_guess_after_unban(setup):
+    await seed_two_inviters(setup)
+    telegram_states = {
+        201: TelegramBadRequest(GetChatMember(chat_id=CHAT, user_id=201), "Bad Request: PARTICIPANT_ID_INVALID"),
+        202: TelegramBadRequest(GetChatMember(chat_id=CHAT, user_id=202), "Bad Request: user not found"),
+    }
+    for uid in (201, 202):
+        await setup.set_bot_state(f"ban_reset:{uid}", json.dumps({"until": None}))
+
+    bot = membership_bot(telegram_states)
+    await sync_memberships(setup, bot)
+    ranking = await campaign.leaderboard_status(setup, bot, CHAT)
+    assert ranking.available
+    assert [(row["user_id"], row["invites"]) for row in ranking.rows] == [(102, 2)]
+
+    await setup.release_ban_reset(201)
+    restarted_bot = membership_bot(telegram_states)
+    await sync_memberships(setup, restarted_bot)
+    ranking = await campaign.leaderboard_status(setup, restarted_bot, CHAT)
+    assert not ranking.available
+    assert ranking.rows == []

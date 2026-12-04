@@ -106,7 +106,7 @@ async def status(request):
     from community_bot.referral_campaign import START as referral_start
     from community_bot.referral_campaign import leaderboard_status
 
-    ranking = await leaderboard_status(db, request.app.get('bot'), chat)
+    ranking = await leaderboard_status(db, request.app.get('bot'), chat, settings.owner_ids)
     boards['invites'] = []
     for row in ranking.rows[:3]:
         profile = by_id.get(row['user_id']) or await db.get_user(row['user_id'])
@@ -144,8 +144,7 @@ async def status(request):
                               'boards': boards, 'staff': staff,
                                'referral_contest': {'starts_at': referral_start.isoformat(),
                                                     'ends_at': referral_end.isoformat(),
-                                                    'board_available': bool(ranking.verified or not ranking.pending),
-                                                    'board_partial': bool(ranking.pending)},
+                                                    'board_available': ranking.available},
                               'winner': winner_card, 'awarded': bool(winner), 'sea_invites': sea_invites,
                               'sea_lobbies': sea_lobbies, 'sea_admin': sea_admin,
                               'updated_at': now.isoformat(timespec='seconds')})

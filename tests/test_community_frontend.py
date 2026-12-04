@@ -71,7 +71,7 @@ assert.equal(context.NoraI18n.server('Не хватает печенек на с
     subprocess.run([node, '-e', script], cwd=root, check=True, capture_output=True, text=True, encoding='utf-8')
 
 
-def test_contest_shows_confirmed_counts_without_awarding_a_rank_on_partial_check():
+def test_contest_shows_rank_and_exact_count_after_membership_sync():
     node = shutil.which('node')
     if node is None:
         pytest.skip('Node.js is required for the frontend regression test')
@@ -81,8 +81,7 @@ const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const results = {};
 const callbacks = {};
 const trophy = {dataset: {communityMetric: 'invites'}, setAttribute() {}};
-let current = {boards: {invites: [{id: 42, invites: 3, name: 'Катя'}]},
-               referral_contest: {board_available: true, board_partial: true}};
+let current = {boards: {invites: []}, referral_contest: {board_available: false}};
 const ctx = {
   $: selector => selector === '#community-top-results' ? results : null,
   api: async route => route === 'community' ? current : {},
@@ -105,18 +104,19 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   ctx.NoraCommunity.mount();
   await tick();
   click('[data-community-metric]', trophy);
-  assert.match(results.innerHTML, /Проверка ещё не завершена/);
-  assert.match(results.innerHTML, /Катя/);
-  assert.match(results.innerHTML, /≥3/);
-  assert.doesNotMatch(results.innerHTML, /community-rank|community-place-/);
+  assert.match(results.innerHTML, /Загружаем рейтинг/);
+  assert.doesNotMatch(results.innerHTML, /Катя|≥|community-rank|community-place-/);
 
-  current = {...current, referral_contest: {board_available: true, board_partial: false}};
+  current = {boards: {invites: [{id: 42, invites: 3, name: 'Катя'}]},
+             referral_contest: {board_available: true}};
   click('[data-community-retry]', {});
   await tick();
   click('[data-community-metric]', {dataset: {communityMetric: 'likes'}});
   click('[data-community-metric]', trophy);
   assert.match(results.innerHTML, /community-rank/);
-  assert.doesNotMatch(results.innerHTML, /≥|Проверка ещё не завершена/);
+  assert.match(results.innerHTML, /Катя/);
+  assert.match(results.innerHTML, /<strong>3 /);
+  assert.doesNotMatch(results.innerHTML, /≥|Загружаем рейтинг/);
 })().catch(err => { console.error(err); process.exitCode = 1; });
 '''
     subprocess.run([node, '-e', script], cwd=root, check=True, capture_output=True, text=True, encoding='utf-8')
