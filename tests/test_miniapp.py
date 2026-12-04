@@ -173,7 +173,11 @@ async def test_web_application_for_returning_banned_user_requires_review(db):
 
     assert (await call('/api/application', submit_application, answers, signed_in=False))[0] == 401
     status, home = await call('/api/me', overview)
-    assert status == 200 and home['registration_required']['suggested_name'] == 'Анна'
+    assert status == 200 and home['preview'] is True
+    assert home['registration_required']['suggested_name'] == 'Анна'
+    assert home['home']['news'] and 'staff_details' not in home['home']['news'][0]
+    assert 'community_url' not in home['home']
+    assert not await db.has_pending_application(42)
     assert await db.get_user(42) is not None
     assert home['registration_required']['onboarding']['status'] == 'form'
     assert await call('/api/application', submit_application, answers) == (200, {'status': 'pending'})
@@ -186,10 +190,16 @@ async def test_web_application_for_returning_banned_user_requires_review(db):
     assert (await call('/api/application', submit_application, answers))[1] == {'status': 'blocked'}
     await db.release_ban_reset(42)
     status, home = await call('/api/me', overview)
-    assert status == 200 and home['onboarding']['status'] == 'form'
-    assert home['onboarding']['ban_version']
+    assert status == 200 and home['preview'] is True and home['needs_review'] is True
+    assert home['home']['onboarding']['status'] == 'form'
+    assert home['home']['onboarding']['ban_version']
+    assert home['registration_required'] is None and 'community_url' not in home['home']
+    game = AsyncMock(return_value=web.json_response({'ok': True}))
+    assert (await call('/api/dot/status', game))[0] == 403
+    assert (await call('/api/register', register_app, {'name': 'Ника'}))[0] == 403
+    game.assert_not_awaited()
     assert (await call('/api/application', submit_application, answers))[0] == 409
-    answers['ban_version'] = home['onboarding']['ban_version']
+    answers['ban_version'] = home['home']['onboarding']['ban_version']
 
     for invalid in (
         {'name': ' '}, {'birth_date': '31.01.2000'}, {'birth_date': '2000-02-31'},
@@ -200,6 +210,10 @@ async def test_web_application_for_returning_banned_user_requires_review(db):
     status, result = await call('/api/application', submit_application, answers)
     assert status == 200 and result['status'] == 'pending'
     assert not await db.has_approved_application(42)
+    pending = (await call('/api/me', overview))[1]
+    assert pending['preview'] and pending['home']['onboarding']['status'] == 'pending'
+    assert 'community_url' not in pending['home']
+    assert (await call('/api/dot/status', game))[0] == 403
     user = await db.get_user(42)
     assert user['city'] is None and user['profile_name'] is None and user['birth_date'] is None
     application_id = (await db.pending_applications())[0]['id']
@@ -410,7 +424,10 @@ async def test_miniapp_city_screen_and_api_gate(db):
     req.path = '/api/me'
     initial = await protection(req, overview)
     assert initial.status == 200
-    assert json.loads(initial.body)['registration_required']['city'] == ''
+    preview = json.loads(initial.body)
+    assert preview['preview'] and preview['registration_required']['city'] == ''
+    assert 'wallet' not in preview and 'pet' not in preview
+    assert json.loads((await protection(req, overview)).body)['preview'] is True
 
     locked = AsyncMock(return_value=web.json_response({'ok': True}))
     req.path = '/api/profile'
@@ -433,6 +450,7 @@ async def test_miniapp_city_screen_and_api_gate(db):
     unlocked = await protection(req, overview)
     assert unlocked.status == 200
     assert json.loads(unlocked.body)['user']['city'] == 'Новосибирск'
+    assert 'preview' not in json.loads(unlocked.body)
 
 
 async def test_new_registration_does_not_create_or_approve_chat_application(db):

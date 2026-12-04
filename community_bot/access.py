@@ -165,7 +165,7 @@ class PrivateAccessMiddleware(BaseMiddleware):
                 await event.answer(
                     f'{guide} Если нужна помощь, напиши поддержке.',
                     reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                        *start_apply_keyboard(pending=pending, open_app=not ban).inline_keyboard,
+                        *start_apply_keyboard(pending=pending, open_app=True).inline_keyboard,
                         [ibtn('Написать поддержке', 'menu:question', STYLE_CLOSE)],
                     ]),
                 )
@@ -185,7 +185,7 @@ class PrivateAccessMiddleware(BaseMiddleware):
         body = 'Анкета на проверке. Решение придёт сюда.' if pending else (
             'Заполни анкету для возвращения в чат.' if ban else 'Открой приложение Норы, чтобы продолжить.'
         )
-        markup = start_apply_keyboard(pending=pending, open_app=not ban)
+        markup = start_apply_keyboard(pending=pending, open_app=True)
         if markup.inline_keyboard:
             await answer(body, reply_markup=markup)
         await answer('Помощь всегда здесь.' if markup.inline_keyboard else body, reply_markup=guest_keyboard())

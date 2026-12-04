@@ -663,7 +663,7 @@ form label{font-size:14px;color:var(--poster-muted)}
   transition:transform .42s cubic-bezier(.28,1.16,.62,1),width .42s cubic-bezier(.28,1.16,.62,1),height .2s ease,opacity .16s ease;
   will-change:transform;
 }
-#nav button[aria-disabled="true"]{opacity:.58}
+#nav button[aria-disabled="true"],#nav button.nav-preview-locked{opacity:.58}
 #nav button.active,#nav button.active>svg{color:var(--on-red)}
 #nav button>svg{
   width:26px;height:26px;margin:0;stroke-width:4;
@@ -1483,31 +1483,51 @@ nav button .nav-profile-photo img,.person-avatar img[data-mini-avatar],.avatar i
 
 nav button.active .nav-profile-photo:has(img){border:0;box-shadow:none}
 
-/* Screen shown when the account has no Mini App access. */
-#app[data-screen="application"] { padding-bottom: calc(24px + var(--safe-bottom)); }
+/* Keep registration and the chat questionnaire on the same safe-area layout. */
+#app:is([data-screen="application"], [data-screen="city"]) {
+  padding: calc(max(var(--safe-top), var(--device-top) + 56px) + 8px)
+    calc(clamp(12px, 4vw, 24px) + var(--safe-right))
+    calc(24px + var(--safe-bottom))
+    calc(clamp(12px, 4vw, 24px) + var(--safe-left));
+}
+#app:is([data-screen="application"], [data-screen="city"]) ~ :is(#nav, #scroll-jump) {
+  display: none !important;
+}
 .application-panel.card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
   max-width: 480px;
   margin: 0 auto;
-  padding: clamp(16px, 5vw, 28px);
+  padding: clamp(14px, 5vw, 28px);
   background: var(--glass-panel);
   border: 1px solid var(--glass-line);
   border-radius: var(--glass-radius);
 }
 :is(#app,#nora-swipe-preview) .application-panel h1 {
   font-size: clamp(24px, 6.7vw, 34px);
-  margin: 0 0 12px;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
-.application-panel p { color: var(--glass-muted); line-height: 1.55; }
-.application-panel label { line-height: 1.4; }
+.application-panel p { margin: 0; color: var(--glass-muted); line-height: 1.55; overflow-wrap: anywhere; }
+.application-panel form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.application-panel label { display: block; min-width: 0; line-height: 1.4; }
 .application-panel :is(input, textarea, select) {
   display: block;
   width: 100%;
   min-width: 0;
-  margin-top: 7px;
+  max-width: 100%;
+  margin-top: 6px;
 }
-.application-panel .secondary { margin-top: 10px; }
+.application-panel input[type="date"]::-webkit-date-and-time-value { text-align: start; }
+.application-panel :is(.primary, .secondary) {
+  min-width: 0;
+  margin: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .application-panel .application-error { color: var(--red-text); font-size: 14px; }
-.application-error:empty { margin: 0; }
+.application-panel .application-error:empty { display: none; }
 
 /* Pet development */
 .nora-pixel-button{position:relative;font-family:NoraCraft,monospace;color:#ffe9d6;cursor:pointer}

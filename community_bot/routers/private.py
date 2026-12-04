@@ -166,10 +166,10 @@ async def private_menu_content(db: Database, settings: Settings, user_id: int) -
         return WELCOME_MEMBER_TEXT if approved else "👋 С возвращением! Выбери раздел.", markup
     help_row = [InlineKeyboardButton(text="🎫 Помощь", callback_data="menu:question")]
     pending = await db.has_pending_application(user_id)
-    markup = start_apply_keyboard(pending=pending, open_app=not ban)
+    markup = start_apply_keyboard(pending=pending, open_app=True)
     text = WELCOME_PENDING_TEXT if pending else WELCOME_TEXT
     if not ban:
-        access_text = "Приложение Норы и игры можно открыть сразу. В общий чат впускают админы по заявкам."
+        access_text = "Нору можно открыть сразу без анкеты. В общий чат впускают админы по заявкам."
         text = f"{text}\n\n{access_text}" if pending else f"👋 Привет!\n\n{access_text}"
     return text, InlineKeyboardMarkup(inline_keyboard=[*markup.inline_keyboard, help_row])
 

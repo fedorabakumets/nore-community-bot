@@ -1,6 +1,15 @@
 'use strict';
 // English UI and trusted server copy. Keys are the original Russian strings.
 window.NoraEnglish = Object.freeze({
+  "Заполни профиль, чтобы открыть разделы. В чат по-прежнему пускают по отдельной заявке.": "Complete your profile to unlock sections. The chat still requires a separate application.",
+  "Заполнить позже": "Complete later",
+  "В мини-приложение": "Back to the app",
+  "Анкета нужна только для входа в закрытый чат.": "This application is only for joining the private chat.",
+  "Знакомство с Норой": "Explore Nora",
+  "Статус заявки": "Application status",
+  "Мини-приложение можно посмотреть. Чтобы вернуть доступ к остальным разделам, дождись одобрения новой анкеты.": "You can explore the app. To regain access to the other sections, wait for the new application to be approved.",
+  "Знакомься с Норой без анкеты. Заполни имя, дату рождения и город, когда захочешь открыть разделы.": "Explore Nora without applying. Add your name, birth date and city when you want to unlock the other sections.",
+
   "Анонимный чат": "Anonymous chat",
   "Только чтение": "Read only",
   "Нужна заявка": "Join request required",

@@ -53,7 +53,7 @@ document.addEventListener('click',event=>{
   if(link&&tg?.openTelegramLink){event.preventDefault();tg.openTelegramLink(link.href);}
 });
 function profileTabLocked(target) {
-  return !data?.user;
+  return !data?.user || (data.preview === true && target !== 'home');
 }
 const number=n=>new Intl.NumberFormat(NoraI18n.locale).format(Number(n||0));
 const profileLikeText=likes=>`${likes>=50?'💜':'❤️'} ${number(likes)}`;
@@ -158,6 +158,7 @@ function showCitySetup(registration = {}) {
   window.NoraWinter?.mount(null);
   document.body.classList.remove('nora-desktop', 'nora-desktop-context');
   applicationScreen = null;
+  cancelPageSwipe?.();
   barricadeView?.unmount();
   unmountPoker?.();
   unmountPoker = pokerHost = pokerCode = null;
@@ -172,7 +173,7 @@ function showCitySetup(registration = {}) {
   app.innerHTML = `<section class="application-panel card"><div class="application-language">${NoraI18n.button()}</div>
     <span class="eyebrow">${NoraI18n.html("Нора · твой профиль")}</span>
     <h1>${NoraI18n.html("Добро пожаловать в Нору")}</h1>
-    <p class="sub">Создай профиль и сразу пользуйся приложением. Общий чат остаётся доступным по заявке.</p>
+    <p class="sub">${NoraI18n.html("Заполни профиль, чтобы открыть разделы. В чат по-прежнему пускают по отдельной заявке.")}</p>
     <form id="city-setup-form">
       ${registration.name ? '' : `<label>${NoraI18n.html("Имя")}<input name="name" autocomplete="given-name" maxlength="50" required value="${esc(registration.suggested_name || '')}"></label>`}
       ${registration.birth_date ? '' : `<label>${NoraI18n.html("Дата рождения")}<input name="birth_date" type="date" autocomplete="bday" required></label>`}
@@ -183,9 +184,17 @@ function showCitySetup(registration = {}) {
       <p class="application-error" id="city-setup-error" role="alert"></p>
       <button type="submit" class="primary">${NoraI18n.html("Продолжить")}</button>
     </form>
+    <button type="button" class="secondary" id="skip-profile">${NoraI18n.html("Заполнить позже")}</button>
     ${registration.onboarding ? `<button type="button" class="secondary" id="open-application">${NoraI18n.html("Анкета на вступление")}</button>` : ''}
     ${registration.community_url ? `<button type="button" class="secondary" id="join-community">${NoraI18n.html("Чат сообщества")}</button>` : ''}
   </section>`;
+  $('#skip-profile').onclick = async () => {
+    if (busy) return;
+    busy = true;
+    try { await openApp(await api('me')); }
+    catch (err) { $('#city-setup-error').textContent = err.message; }
+    finally { busy = false; }
+  };
   const application = $('#open-application');
   if (application) application.onclick = () => showApplication(registration.onboarding, true);
   const community = $('#join-community');
@@ -235,7 +244,7 @@ function showApplication(application, canGoBack = false) {
   window.scrollTo(0, 0);
 
   const backButton = canGoBack
-    ? `<button type="button" class="secondary" id="application-back">${NoraI18n.html("Назад")}</button>`
+    ? `<button type="button" class="secondary" id="application-back">${NoraI18n.html("В мини-приложение")}</button>`
     : '';
   const bindBack = () => {
     const back = $('#application-back');
@@ -264,6 +273,7 @@ function showApplication(application, canGoBack = false) {
 
   app.innerHTML = `<section class="application-panel card"><div class="application-language">${NoraI18n.button()}</div>
     <h1>${NoraI18n.html("Анкета на вступление")}</h1>
+    <p class="sub">${NoraI18n.html("Анкета нужна только для входа в закрытый чат.")}</p>
     <form id="application-form">
       <label>${NoraI18n.html("Имя")}
         <input name="name" autocomplete="given-name" maxlength="50" required value="${esc(application.name)}">
@@ -290,6 +300,7 @@ function showApplication(application, canGoBack = false) {
     try {
       const result = await api('application', {...answers, ban_version: application.ban_version});
       if (result.status === 'admitted') await openApp(await api('me'));
+      else if (result.status === 'blocked') await openApp(await api('me'));
       else showApplication(result, canGoBack);
     } catch (err) {
       error.textContent = err.message;
@@ -445,8 +456,51 @@ const mainTabScreens = {
 const screenHTML = content => `${demo?("<div class=\"demo\">" + NoraI18n.html("Демонстрация · пример данных, покупки отключены") + "</div>"):''}${content}`;
 let cancelPageSwipe, pageTouchInProgress;
 
+function renderAppPreview() {
+  const app = $('#app');
+  const profile = data.registration_required;
+  const name = data.user.profile_name || data.user.telegram_name || NoraI18n.t("Друг");
+  const application = data.home?.onboarding;
+  const mainAction = data.needs_review
+    ? (application?.status === 'pending' ? "Статус заявки" : "Анкета на вступление")
+    : "Заполнить профиль";
+  const description = data.needs_review
+    ? "Мини-приложение можно посмотреть. Чтобы вернуть доступ к остальным разделам, дождись одобрения новой анкеты."
+    : "Знакомься с Норой без анкеты. Заполни имя, дату рождения и город, когда захочешь открыть разделы.";
+  app.dataset.screen = 'home';
+  app.innerHTML = `<section class="community-home">
+    <div class="home-intro">${NoraLogo.markup(true)}<div class="home-intro-copy">
+      <h1>${NoraI18n.html("Добро пожаловать в Нору")}</h1><p class="home-tagline">${esc(name)}</p>
+    </div></div>
+    <section class="home-access">
+      <span class="eyebrow">${NoraI18n.html("Профиль ·")} ${number(data.profile.fill_percent)}%</span>
+      <h2>${NoraI18n.html("Знакомство с Норой")}</h2><p>${NoraI18n.html(description)}</p>
+      <button type="button" class="primary" id="complete-pre-profile">${NoraI18n.html(mainAction)}</button>
+      ${!data.needs_review && (application || data.home?.community_url)
+        ? `<button type="button" class="text-btn" data-home-chat>${NoraI18n.html("Чат сообщества")}</button>` : ''}
+    </section>
+    <div class="home-shortcuts">
+      <button class="home-shortcut home-shortcut-games" data-tab="games"><b>${NoraI18n.html("Игры")}</b>
+        <span>${NoraI18n.html("Вместе или соло")}</span>${window.NoraInteractive?.icon('game') || ''}</button>
+      <button class="home-shortcut home-shortcut-pet" data-tab="pet"><b>${NoraI18n.html("Питомец")}</b>
+        <span>${NoraI18n.html("Твой спутник")}</span>${window.NoraShop?.svg('pets') || ''}</button>
+    </div>
+    <section class="home-news"><div class="home-section-heading"><h2>${NoraI18n.html("Что нового")}</h2>
+      <button type="button" class="text-btn" data-home-news>${NoraI18n.html("Все новости →")}</button></div>
+      <div class="home-updates home-carousel">${(data.home?.news || []).map(item =>
+        `<button type="button" class="home-news-article" data-home-article="${item.number}"><b>${NoraI18n.html(item.title)}</b>
+          <p>${NoraI18n.html(item.summary)}</p></button>`).join('')}</div>
+    </section>
+  </section>`;
+  $('#complete-pre-profile').onclick = () => {
+    if (profile) showCitySetup(profile);
+    else if (application) showApplication(application, true);
+  };
+  renderNav('home', name);
+}
+
 let renderedProfile = null;
-function render(swiped = false){if(!data)return;applyProfileTheme(data.profile);if(data.onboarding){showApplication(data.onboarding);return}if (tab === 'dice' && data.beta_games_available !== true) tab='games';if(profileTabLocked(tab))tab='lk';window.NoraCabinet?.syncHistory();window.NoraShop?.preloadSeasonal();window.NoraPeople?.start();const u=data.user,name=u.profile_name||u.telegram_name||NoraI18n.t("Друг");let content=Object.hasOwn(mainTabScreens,tab)?mainTabScreens[tab]()||'':'';
+function render(swiped = false){if(!data)return;applyProfileTheme(data.profile);if(data.onboarding){showApplication(data.onboarding);return}if(data.preview){renderAppPreview();return}if (tab === 'dice' && data.beta_games_available !== true) tab='games';if(profileTabLocked(tab))tab='lk';window.NoraCabinet?.syncHistory();window.NoraShop?.preloadSeasonal();window.NoraPeople?.start();const u=data.user,name=u.profile_name||u.telegram_name||NoraI18n.t("Друг");let content=Object.hasOwn(mainTabScreens,tab)?mainTabScreens[tab]()||'':'';
 if(tab==='commands')content=NoraCommands.screen();
 if(tab==='staffchat')content=window.NoraStaffChat?.screen()||("<section class=\"nora-staff-chat\"><h1>" + NoraI18n.html("Чат Норы") + "</h1><p class=\"sub\">" + NoraI18n.html("Экран чата не загрузился. Закрой и заново открой Нору.") + "</p><button type=\"button\" data-tab=\"community\" class=\"secondary\">" + NoraI18n.html("Назад") + "</button></section>");
 if(tab==='admin')content=window.NoraAdmin?.render()||("<p>" + NoraI18n.html("Открываем админ-панель…") + "</p>");
@@ -548,7 +602,9 @@ function renderNav(selected,name){
   for(const button of nav.querySelectorAll('button')){
     const active=button.dataset.tab===selected;
     button.classList.toggle('active',active);button.setAttribute('aria-current',active?'page':'false');
-    button.setAttribute('aria-disabled',String(profileTabLocked(button.dataset.tab)));
+    const locked = profileTabLocked(button.dataset.tab);
+    button.classList.toggle('nav-preview-locked', data.preview === true && locked);
+    button.setAttribute('aria-disabled',String(locked && data.preview !== true));
   }
   if(navSelection!==selected){positionNavDrop(!!navSelection);navSelection=selected;}
 }
@@ -603,6 +659,11 @@ function bookEvent(button) {
   $('#pay').onclick = () => perform('events/join', payload);
 }
 function goToTab(next, prepare, refreshAfter = false, {swiped = false, after} = {}) {
+  if (data?.preview) {
+    if (next === 'home') return;
+    $('#complete-pre-profile')?.click();
+    return;
+  }
   if (next === 'dice' && data?.beta_games_available !== true) {toast('SOON');return;}
   if (profileTabLocked(next)) {
     toast(NoraI18n.t("Заполни профиль на 100%, чтобы открыть этот раздел"));
@@ -750,6 +811,17 @@ async function openApp(result, justRegistered = false) {
     window.NoraIntro?.finish(true);
     return;
   }
+  if (result.preview) {
+    await memberScreensReady;
+    applicationScreen = null;
+    data = result;
+    tab = 'home';
+    document.body.classList.remove('nora-desktop', 'nora-desktop-context');
+    render();
+    window.scrollTo(0, 0);
+    window.NoraIntro?.finish(true);
+    return;
+  }
   if (result.registration_required || result.city_required) {
     showCitySetup(result.registration_required || {});
     window.NoraIntro?.finish(true);
@@ -759,8 +831,9 @@ async function openApp(result, justRegistered = false) {
   applicationScreen = null;
   data = result;
   tab = 'home';
-  const linked = NoraI18n.switched || justRegistered ? null : botReplyRoute();
-  let view = NoraI18n.switched || justRegistered ? 'home' : linked?.view || window.NoraShop?.route()?.view || 'home';
+  const requested = NoraI18n.switched ? null : botReplyRoute();
+  const linked = justRegistered && requested?.view !== 'dot' ? null : requested;
+  let view = linked?.view || (NoraI18n.switched || justRegistered ? 'home' : window.NoraShop?.route()?.view) || 'home';
   const blockedLink = linked && profileTabLocked(view);
   const topupClosed = linked?.category === '__cookies' && !data.cookie_shop?.enabled;
   let inviteError;
@@ -811,7 +884,7 @@ async function openApp(result, justRegistered = false) {
     void window.NoraLaunchGift?.open();
     return;
   }
-  if (justRegistered) { void window.NoraAppTour?.start(); return; }
+  if (justRegistered && !linked) { void window.NoraAppTour?.start(); return; }
   if (telegramStartParam() === 'nora_home_screen') {
     window.NoraIntro?.finish(true);
     window.NoraHomeScreen?.open();
@@ -971,9 +1044,14 @@ async function refresh() {
     const current = data, theme = data.profile?.theme;
     const fresh = await api('me');
     if (busy || $('#sheet').open || data !== current || data.profile?.theme !== theme || pageTouchInProgress?.()) return;
+    if (Boolean(fresh.preview) !== Boolean(current.preview) || fresh.onboarding) {
+      await openApp(fresh);
+      return;
+    }
+    if (fresh.preview && JSON.stringify(fresh) === JSON.stringify(current)) return;
     data = fresh;
     render();
-    if (data) window.NoraCabinet?.refreshCurrent();
+    if (data && !data.preview) window.NoraCabinet?.refreshCurrent();
   } catch (e) {
     toast(e.message);
   }
@@ -1089,7 +1167,7 @@ window.NoraLiveNotices = (() => {
     run();
   }
   async function poll() {
-    if(!auth||!data?.user||document.hidden||polling||applicationScreen)return;
+    if(!auth||!data?.user||data.preview||document.hidden||polling||applicationScreen)return;
     const uid=data.user.user_id;switchUser(uid);polling=true;
     try{
       const result=await api("notices/live");

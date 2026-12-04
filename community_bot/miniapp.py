@@ -215,6 +215,37 @@ async def app_tour(request):
     return web.json_response({'seen': await db.get_bot_state(key) == '1'})
 
 
+def _public_updates():
+    from community_bot.updates import UPDATES
+
+    # Staff notes never go into the public preview.
+    return [{'number': item.number, 'title': item.title, 'summary': item.summary,
+             'intro': item.article_intro or item.summary,
+             'sections': [{'heading': section.heading, 'body': section.body, 'example': section.example}
+                          for section in item.sections],
+             'details': list(item.details) if item.details else []}
+            for item in reversed(UPDATES[-5:])]
+
+
+def _app_preview(user, entry, *, needs_review=False):
+    from community_bot.profile_fill import profile_fill_percent
+
+    registration = {
+        'name': user.get('profile_name') or '',
+        'suggested_name': user.get('telegram_name') or '',
+        'birth_date': user.get('birth_date') or '',
+        'city': user.get('city') or '',
+    }
+    return web.json_response({
+        'preview': True,
+        'needs_review': needs_review,
+        'user': {key: user.get(key) for key in ('profile_name', 'telegram_name')},
+        'profile': {'fill_percent': profile_fill_percent(user)},
+        'registration_required': {**registration, **entry} if not needs_review else None,
+        'home': {'news': _public_updates(), **entry},
+    })
+
+
 async def overview(request):
     from community_bot.access import private_allowed
     from community_bot.onboarding_invites import request_link
@@ -222,7 +253,11 @@ async def overview(request):
     db, settings = request.app['db'], request.app['settings']
     if 'application_ban' in request:
         uid, ban = request['actor']['id'], request['application_ban']
-        return web.json_response({'onboarding': await application_onboarding(db, uid, ban)})
+        onboarding = await application_onboarding(db, uid, ban)
+        if onboarding['status'] == 'blocked':
+            return web.json_response({'onboarding': onboarding})
+        return _app_preview(await db.get_user(uid) or {}, {'onboarding': onboarding}, needs_review=True)
+
     from community_bot.cabinet_api import pet_data, wallet_data
     from community_bot.shop_api import shop_data
 
@@ -237,14 +272,7 @@ async def overview(request):
     else:
         community_entry = {'onboarding': await application_onboarding(db, uid, ban)}
     if not app_profile_ready(user):
-        registration = {
-            'name': user.get('profile_name') or '',
-            'suggested_name': user.get('telegram_name') or '',
-            'birth_date': user.get('birth_date') or '',
-            'city': user.get('city') or '',
-            **community_entry,
-        }
-        return web.json_response({'registration_required': registration})
+        return _app_preview(user, community_entry)
     pet = await pet_data(db, user, development=True)
     user = await db.get_user(user['user_id'])
     shop = await shop_data(db, user, settings)
@@ -295,15 +323,7 @@ async def overview(request):
               ]]
     history = await db.list_transactions(user['user_id'], 4)
     from community_bot.economy import describe_transactions
-    from community_bot.updates import UPDATES
 
-    # Only member-facing articles: staff_details and operational notes are never exposed here.
-    news = [{'number': item.number, 'title': item.title, 'summary': item.summary,
-             'intro': item.article_intro or item.summary,
-             'sections': [{'heading': section.heading, 'body': section.body, 'example': section.example}
-                          for section in item.sections],
-             'details': list(item.details) if not item.sections else []}
-            for item in reversed(UPDATES[-5:])]
     return web.json_response({
         'user': {k: user.get(k) for k in ('user_id', 'telegram_name', 'profile_name', 'username',
                                         'cookies', 'cookie_debt', 'reputation', 'profile_bio',
@@ -323,7 +343,7 @@ async def overview(request):
         **shop, 'pet': pet, 'wallet': await wallet_data(db, settings, user),
         'unread_notices': await db.notify_unread_count(user['user_id']), 'events': events,
         'events_admin': await allowed(db, settings, user['user_id']),
-        'home': {'news': news, **community_entry},
+        'home': {'news': _public_updates(), **community_entry},
         'history': await describe_transactions(db, history),
     })
 
