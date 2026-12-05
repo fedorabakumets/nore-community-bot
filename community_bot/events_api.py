@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import html
 import json
+import logging
 import re
 import secrets
 from datetime import UTC, datetime
@@ -22,6 +23,7 @@ from aiogram.types import (
     RichMessageButton,
 )
 from aiohttp import web
+from pydantic import ValidationError
 
 from community_bot.ephemeral import keep_in_chat
 from community_bot.helpers import can_view_profile, has_permission, rank_of_user
@@ -515,18 +517,22 @@ async def publish(request, *, photo=None, send_sticker=True):
             await db.set_bot_state(config_key(eid), json.dumps(cfg, ensure_ascii=False))
 
         async def once(key, action):
-            if cfg.get(key) == "sending":
-                raise ValueError("Доставка прошлого запроса не подтверждена. Проверь чат перед повторной публикацией")
-            if cfg.get(key):
+            stage = {"post_sent": "пост", "pinned": "закрепление", "poll_sent": "опрос"}.get(key, "уведомления")
+            state = cfg.get(key)
+            if state == "sending" and key != "pinned":
+                raise ValueError(f"Доставка не подтверждена ({stage}). Проверь чат перед повторной публикацией")
+            if state and state != "sending":
                 return None
+            # Re-pinning the same message is safe even if the previous response was lost.
             cfg[key] = "sending"
             await persist()
             try:
                 result = await action()
-            except (TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter):
+            except (TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter) as error:
                 cfg[key] = False
                 await persist()
-                raise ValueError("Telegram отклонил действие. Проверь права бота и настройки поста") from None
+                logging.getLogger(__name__).warning("Event %s: %s rejected (%s)", eid, key, type(error).__name__)
+                raise ValueError(f"Telegram отклонил действие ({stage}). Проверь права бота и настройки поста") from None
             cfg[key] = True
             if key == "post_sent":
                 cfg["applied_media_id"] = cfg.get("media_id", "")
@@ -581,7 +587,11 @@ async def publish(request, *, photo=None, send_sticker=True):
                 "UPDATE studio_events SET status='active',content_dirty=1,markup_dirty=1 WHERE event_id=?", (eid,)
             )
         await db.set_bot_state("current_studio_event", eid)
-        await refresh_event_markup(bot, db, eid)
+        try:
+            await refresh_event_markup(bot, db, eid)
+        except ValidationError:
+            # The post is already delivered; keep the dirty flag for synchronization.
+            logging.getLogger(__name__).warning("Event %s: Rich markup update deferred", eid)
         await once(
             "pinned",
             lambda: bot.pin_chat_message(settings.community_chat_id, event["message_id"], disable_notification=False),
