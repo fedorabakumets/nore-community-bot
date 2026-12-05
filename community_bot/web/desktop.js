@@ -18,14 +18,14 @@ window.NoraDesktop = (() => {
   $('#app').after(context);
 
   const labels = {
-    home:'Главная', community:'Коммьюнити', events:'События', games:'Игры', music:'Музыка',
+    home:'Новости', community:'Коммьюнити', events:'События', games:'Игры', music:'Музыка',
     world:'Войти в Нору', friends:'Друзья', pet:'Питомец', shop:'Магазин', wallet:'Кошелёк',
     lk:'Профиль', notices:'Уведомления', commands:'Гайд по командам', admin:'Админ-панель',
     staffchat:'Чат Норы', history:'История операций', durak:'Дурак', barricade:'Баррикада',
     rocket:'Ракетка', dot:'DOT', poker:'Покер', dice:'DICE', sea:'Морской бой', mafia:'Мафия'
   };
   const sectionRoots = {
-    commands:'home', interactive:'community', events:'community', shop:'community', durak:'games', barricade:'games', rocket:'games',
+    commands:'community', interactive:'community', events:'community', shop:'community', durak:'games', barricade:'games', rocket:'games',
     dot:'games', poker:'games', dice:'games', sea:'games', mafia:'games', history:'wallet'
   };
   const glyphs = {
@@ -111,13 +111,13 @@ window.NoraDesktop = (() => {
     const navKey = [NoraI18n.language, current, data.profile.fill_percent, !!data.events_admin, ...roles].join('|');
     if (viewKey !== navKey) {
       viewKey = navKey;
-      replace(sidebar, '<button class="desktop-brand" type="button" data-tab="home" data-desktop-key="brand">'+NoraLogo.markup()+
+      replace(sidebar, '<button class="desktop-brand" type="button" data-tab="community" data-desktop-key="brand">'+NoraLogo.markup()+
         '</button><div role="navigation" aria-label="'+NoraI18n.html('Разделы')+'">'+
         groups.filter(group=>group.length).map(group=>'<div class="desktop-nav-group">'+group.map(id=>link(id,current)).join('')+'</div>').join('')+
         '</div>');
     }
     const initial = (name.match(/[\p{L}\p{N}]/u)?.[0] || '?').toUpperCase();
-    replace(header,'<div class="desktop-location">'+(tab==='home'?'':'<span>'+label('home')+'</span>')+
+    replace(header,'<div class="desktop-location">'+(tab===current?'':'<span>'+label(current)+'</span>')+
       '<b>'+(labels[tab] ? label(tab) : label(current))+'</b></div>'+
       '<div class="desktop-tools">'+
       (!profileTabLocked('community') ? '<button class="desktop-search" data-community-search data-desktop-key="search">'+NoraI18n.html('Найти участников')+'</button>' : '')+

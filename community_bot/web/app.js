@@ -41,7 +41,8 @@ if (tg) {
   tg.ready();
   tg.expand();
 }
-const auth=tg?.initData||'';const demo=false;let tab='home',filter='all',data,busy=false;
+const memberStartTab = 'community';
+const auth=tg?.initData||'';const demo=false;let tab=memberStartTab,filter='all',data,busy=false;
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function tgkLink(url){
   const href=String(url||'');
@@ -348,8 +349,8 @@ function toast(s){
 }
 function products(list){return window.NoraShop?NoraShop.cards(list):''}
 function eventCard(e){return `<article class="card event"><span class="eyebrow"><i class="dot"></i>${NoraI18n.html("Собираемся вместе")}</span><h2>${esc(e.title)}</h2>${e.starts_at?`<p>📅 ${esc(new Date(e.starts_at).toLocaleString(NoraI18n.locale,{timeZone:data.profile.timezone}))}</p>`:''}${e.description?`<p>${esc(e.description)}</p>`:''}<p>${number(e.count)} ${NoraI18n.html("в списке участников")}</p><div class="price">${e.price?number(e.price)+' 🍪':NoraI18n.t("Бесплатно")}</div><button class="primary" data-event="${esc(e.id)}" ${e.paid||(!e.price&&e.joined)?'disabled':''}>${e.paid?NoraI18n.t("Билет оплачен"):!e.price&&e.joined?NoraI18n.t("Ты в списке ✓"):e.price?NoraI18n.t("Купить билет"):NoraI18n.t("Я буду")}</button></article>`}
-function navIcon(id){if(id==='interactive')return window.NoraInteractive?.icon('game')||'';const paths={community:'M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0 M3 17c-5-1 1-7 9-10s15-2 9 3S4 19 3 17',home:'M3 10 12 3l9 7v11h-6v-7H9v7H3z',shop:'M4 8h16v13H4z M8 8V5a4 4 0 0 1 8 0v3',events:'M4 5h16v16H4z M4 10h16 M8 2v5 M16 2v5',wallet:'M3 6h17v15H3z M3 6V3h14 M15 12h6v5h-6z',pet:'M8 11c-2 0-4 3-4 5s2 3 4 2c2-1 2-1 4-1s2 0 4 1c2 1 4 0 4-2s-2-5-4-5c-2 0-2 1-4 1s-2-1-4-1z M5 5v2 M10 3v3 M15 3v3 M20 5v2',lk:'M5 21v-2a7 7 0 0 1 14 0v2 M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8'};return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="${paths[id]}"/></svg>`}
-const navTabShapes={home:'<path d="M10 27.5 32 9l22 18.5V52a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4Z"/><path d="M26 56V37a6 6 0 0 1 12 0v19"/>',shop:'<rect x="11" y="24" width="42" height="33" rx="6"/><path d="M22 26v-7a10 10 0 0 1 20 0v7"/>',community:'<circle cx="32" cy="32" r="17"/><path d="M13.2 37.2C3 43.4 4.5 48 10.8 48.3c7.7.4 22.5-5.7 33.4-12.2C54.7 29.9 60 24.4 57 20.9c-2.4-2.8-8-1.9-14.7.7"/>',events:'<rect x="12" y="17" width="40" height="39" rx="6"/><path d="M22 10v14M42 10v14M12 29h40"/><circle cx="23" cy="40" r="2.5" fill="currentColor" stroke="none"/>'};
+function navIcon(id){if(id==='interactive')return window.NoraInteractive?.icon('game')||'';const paths={community:'M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0 M3 17c-5-1 1-7 9-10s15-2 9 3S4 19 3 17',home:'M5 3h14v18H5z M8 8h8 M8 12h8 M8 16h6',shop:'M4 8h16v13H4z M8 8V5a4 4 0 0 1 8 0v3',events:'M4 5h16v16H4z M4 10h16 M8 2v5 M16 2v5',wallet:'M3 6h17v15H3z M3 6V3h14 M15 12h6v5h-6z',pet:'M8 11c-2 0-4 3-4 5s2 3 4 2c2-1 2-1 4-1s2 0 4 1c2 1 4 0 4-2s-2-5-4-5c-2 0-2 1-4 1s-2-1-4-1z M5 5v2 M10 3v3 M15 3v3 M20 5v2',lk:'M5 21v-2a7 7 0 0 1 14 0v2 M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8'};return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="${paths[id]}"/></svg>`}
+const navTabShapes={home:'<rect x="14" y="9" width="36" height="46" rx="6"/><path d="M23 22h18M23 32h18M23 42h12"/>',shop:'<rect x="11" y="24" width="42" height="33" rx="6"/><path d="M22 26v-7a10 10 0 0 1 20 0v7"/>',community:'<circle cx="32" cy="32" r="17"/><path d="M13.2 37.2C3 43.4 4.5 48 10.8 48.3c7.7.4 22.5-5.7 33.4-12.2C54.7 29.9 60 24.4 57 20.9c-2.4-2.8-8-1.9-14.7.7"/>',events:'<rect x="12" y="17" width="40" height="39" rx="6"/><path d="M22 10v14M42 10v14M12 29h40"/><circle cx="23" cy="40" r="2.5" fill="currentColor" stroke="none"/>'};
 function navTabIcon(id){return navTabShapes[id]?`<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${navTabShapes[id]}</svg>`:navIcon(id)}
 let pokerModule, pokerHost, unmountPoker, pokerCode;
 const pokerViewportStyle = document.createElement('style');
@@ -546,11 +547,11 @@ const selected = navSection(tab);renderNav(selected,name);window.NoraShop?.syncB
 
 // Animate route changes only. Refreshes and game-internal renders should remain still.
 const routeMotionExcluded = new Set(['durak', 'barricade', 'sea', 'mafia', 'rocket', 'dot', 'poker', 'dice']);
-const navTabs = [['community', 'Коммьюнити'], ['home', 'Главная'], ['lk', 'Профиль']];
+const navTabs = [['home', 'Новости'], ['community', 'Коммьюнити'], ['lk', 'Профиль']];
 const routeMotionOrder = navTabs.map(([id]) => id);
 function navSection(view) {
-  if (view === 'home' || view === 'commands') return 'home';
-  return ['lk', 'wallet', 'history', 'notices', 'admin'].includes(view) ? 'lk' : 'community';
+  if (view === 'home') return 'home';
+  return ['lk', 'wallet', 'history', 'notices', 'admin', 'pet'].includes(view) ? 'lk' : 'community';
 }
 let previousRouteKey = null, previousRouteSection = null, routeMotion = null;
 function animateRouteChange(app, selected, swiped) {
@@ -714,7 +715,7 @@ function telegramStartParam() {
 function botReplyRoute() {
   if (history.state?.noraView) return null;
   const param = telegramStartParam();
-  if (param === 'nora_to_music') return {view: 'home', showMusic: true};
+  if (param === 'nora_to_music') return {view: 'community', showMusic: true};
   const incognito = /^nora_inc_([A-Za-z0-9_-]{24})$/.exec(param);
   if (incognito) return {view: 'community', incognitoToken: incognito[1]};
   const poker = /^nora_poker_([A-HJ-NP-Z2-9]{8})$/.exec(param);
@@ -829,10 +830,10 @@ async function openApp(result, justRegistered = false) {
   await memberScreensReady;
   applicationScreen = null;
   data = result;
-  tab = 'home';
+  tab = memberStartTab;
   const requested = NoraI18n.switched ? null : botReplyRoute();
   const linked = justRegistered && requested?.view !== 'dot' ? null : requested;
-  let view = linked?.view || (NoraI18n.switched || justRegistered ? 'home' : window.NoraShop?.route()?.view) || 'home';
+  let view = linked?.view || (!justRegistered && window.NoraShop?.route()?.view) || memberStartTab;
   const blockedLink = linked && profileTabLocked(view);
   const topupClosed = linked?.category === '__cookies' && !data.cookie_shop?.enabled;
   let inviteError;
@@ -857,13 +858,13 @@ async function openApp(result, justRegistered = false) {
   if (view === 'dice' && data.beta_games_available !== true) tab = 'games';
   else if (blockedLink) tab = 'lk';
   else if (view === 'admin' && data.admin_available) tab = 'admin';
-  else if (['commands','pet','lk','wallet','history','notices','interactive','games','mafia','rocket','sea','durak','barricade','dot','poker','dice','friends','community','events'].includes(view)) tab = view;
+  else if (['home','commands','pet','lk','wallet','history','notices','interactive','games','mafia','rocket','sea','durak','barricade','dot','poker','dice','friends','community','events'].includes(view)) tab = view;
   else if (view === 'shop') {
     tab = 'shop';
     window.NoraShop?.resume(linked ? (topupClosed ? null : linked.category ?? null) : undefined);
   }
   if (tab === 'pet' && !profileTabLocked(tab) && history.state?.noraView !== 'pet') {
-    window.NoraShop?.tabChanged(tab, 'community');
+    window.NoraShop?.tabChanged(tab, 'lk');
   } else if (linked && !blockedLink) {
     window.NoraShop?.tabChanged(tab);
   }
@@ -1561,9 +1562,9 @@ window.NoraAppTour = (() => {
   const en = () => NoraI18n.language === 'en';
   const tr = (ru, eng) => en() ? eng : ru;
   const makeSteps = () => [
-    ['home','Главная','Home','Истории, быстрые переходы и всё самое важное. Внизу находится панель разделов.','Stories, shortcuts and highlights. The navigation bar is at the bottom.'],
-    ['shop','Магазин','Shop','Трать печеньки на предметы, питомцев и другие возможности.','Spend cookies on items, pets and other features.'],
     ['community','Коммьюнити','Community','Здесь друзья, рейтинг, игры и случайный анонимный чат Инкогнито (18+).','Friends, rankings, games and random anonymous Incognito chat (18+).'],
+    ['home','Новости','News','Здесь истории, обновления Норы и анонсы встреч.','Find stories, Nora updates and meetup announcements here.'],
+    ['shop','Магазин','Shop','Трать печеньки на предметы, питомцев и другие возможности.','Spend cookies on items, pets and other features.'],
     ['games','Игры','Games','Открывай DOT, Дурака, Баррикаду и другие доступные игры.','Play DOT, Durak, Barricade and other available games.'],
     ['events','События','Events','Следи за мероприятиями, конкурсами и записывайся на встречи.','Discover events, contests and sign up for meetups.'],
     ['lk','Профиль','Profile','Здесь твои печеньки, репутация, лайки, настройки, питомец и музыка.','Your cookies, reputation, likes, settings, pet and music live here.']

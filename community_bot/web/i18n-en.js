@@ -804,6 +804,7 @@ window.NoraEnglish = Object.freeze({
   "Где получить награду?": "Where can I get my reward?",
   "Геопозиция": "Geolocation",
   "Главная": "Home",
+  "Новости": "News",
   "Глубокая вода": "deep water",
   "Голос города": "Voice of the City",
   "Голос принят": "Vote accepted",

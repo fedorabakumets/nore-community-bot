@@ -17,7 +17,8 @@ const history = {state: null, replaceState(state) { this.state = state; }};
 const storage = new Map();
 let click, reloads = 0;
 const context = {
-  Image: class {}, data: {pet: null}, NoraShop: {svg: () => ''},
+  Image: class {}, data: {events: [{id: 'test-event', title: 'Встреча'}]}, navIcon: () => '<svg></svg>',
+  NoraInteractive: {activityBadge: () => '', screen: () => '<div id="interactive-content">Friends</div>'},
   document: {
     documentElement: {}, body: {querySelectorAll: () => []}, title: 'Нора — свои рядом',
     createTreeWalker: () => ({nextNode: () => null}),
@@ -46,7 +47,9 @@ for (let visit = 0; visit < 2; visit++) {
   const screen = context.NoraCommunity.screen();
   assert.ok(screen.includes('Коммьюнити'));
   assert.deepEqual([...screen.matchAll(/data-launch="([^"]+)"/g)].map(match => match[1]),
-    ['pet', 'games', 'music', 'anonymous', 'chat']);
+    ['games', 'music', 'shop', 'events', 'anonymous', 'chat']);
+  assert.ok(screen.indexOf('id="interactive-content"') < screen.indexOf('data-launch="games"'));
+  assert.ok(screen.indexOf('data-home-event="test-event"') < screen.indexOf('data-launch="games"'));
   assert.match(screen, /data-launch="music" data-music-library=""/);
   assert.ok(screen.includes('Музыка'));
   assert.ok(!screen.includes('data-community-jump'));

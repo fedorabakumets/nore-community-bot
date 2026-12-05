@@ -5379,12 +5379,35 @@ body.nora-mini-player-active:not(.nora-desktop):has(#nora-mini-player:not([hidde
 }
 
 
+.community-heading > .nora-language { margin:0 }
+.community-heading:has(> .nora-language) {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:6px 12px;
+}
+.community-heading:has(> .nora-language) h1 { margin:0 }
+.community-next-meeting {
+  display:flex;
+  align-items:center;
+  gap:10px;
+  width:100%;
+  margin:10px 0;
+  text-align:start;
+}
+.community-next-meeting svg { flex:none;width:24px;height:24px }
+.community-next-meeting span { display:grid;flex:1;min-width:0;gap:3px;overflow-wrap:anywhere }
+.community-next-meeting small { color:var(--nora-secondary) }
+.community-next-meeting i { font-style:normal }
+.home-news-feed #home-event-carousel { margin-block:14px }
+
 /* Community shortcuts share a theme-tinted glass surface and distinct halo colors. */
 .community-launches {
   display:grid;
   grid-template-columns:repeat(6,minmax(0,1fr));
   gap:8px;
-  margin:0 auto 14px;
+  margin:10px auto 14px;
 }
 .community-launches > button {
   --launch-accent:color-mix(in srgb,var(--launch-hue) 78%,var(--theme-swatch));
@@ -5398,7 +5421,7 @@ body.nora-mini-player-active:not(.nora-desktop):has(#nora-mini-player:not([hidde
   grid-template-rows:38px auto 12px;
   gap:5px;
   min-width:0;
-  min-height:clamp(88px,13dvh,108px);
+  min-height:80px;
   padding:8px 3px;
   border:1px solid color-mix(in srgb,var(--nora-divider),var(--launch-accent) 27%);
   border-radius:22px;
@@ -5414,10 +5437,8 @@ body.nora-mini-player-active:not(.nora-desktop):has(#nora-mini-player:not([hidde
   font:700 clamp(13px,3.6vw,16px)/1.16 var(--body-font,system-ui);
   text-align:center;
 }
-.community-launches > button:nth-child(n+4) {grid-column:span 3}
 .community-launch-tile[data-launch="shop"] {--launch-hue:#ffcc88}
 .community-launch-tile[data-launch="events"] {--launch-hue:#a7a9ff}
-.community-launch-tile[data-launch="pet"] {--launch-hue:#83dba5}
 .community-launch-tile[data-launch="games"] {--launch-hue:#ff707f}
 .community-launch-tile[data-launch="music"] {--launch-hue:#b99cff}
 .community-launch-tile[data-launch="anonymous"] {--launch-hue:#ef94ce}

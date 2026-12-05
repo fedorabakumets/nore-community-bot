@@ -70,7 +70,7 @@ window.NoraCabinet=(()=>{
           <small>${NoraI18n.html("Осталось")} ${number(p.actions_left)} ${NoraI18n.html("из")} ${number(p.daily_actions)} ${NoraI18n.html("действий")}</small></span>
           <span class="lk-chevron" aria-hidden="true">›</span>
         </button>
-        <button class="lk-completion" data-lk-reputation>
+        <button class="lk-completion" ${p.fill_percent===100 ? 'data-lk-reputation' : 'data-profile-wizard'}>
           <span class="${p.fill_percent===100?'lk-complete-icon':'lk-pending-icon'}">${profileIcon('check')}</span>
           <span>${NoraI18n.html("Профиль заполнен на")} ${number(p.fill_percent)}%</span>
           <span class="lk-chevron" aria-hidden="true">›</span>

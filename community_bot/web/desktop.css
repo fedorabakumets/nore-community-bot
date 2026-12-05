@@ -660,7 +660,7 @@ body.nora-desktop #app[data-screen="commands"] .commands-guide > .play-back { ju
 body.nora-desktop #app[data-screen="commands"] .commands-guide code { overflow-wrap: anywhere; }
 
 @container desktop-pages (min-width: 650px) {
-  body.nora-desktop #app[data-screen="community"] .community-launches {grid-template-columns:repeat(4,minmax(0,1fr))}
+  body.nora-desktop #app[data-screen="community"] .community-launches {grid-template-columns:repeat(3,minmax(0,1fr))}
   body.nora-desktop #app[data-screen="community"] .community-launches > button {grid-column:auto}
   body.nora-desktop #app[data-screen="community"] .community-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; align-items: start; }
   body.nora-desktop #app[data-screen="community"] .community-actions .community-table { margin: 0; }
