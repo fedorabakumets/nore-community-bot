@@ -1048,7 +1048,7 @@ window.NoraProfileTrack = (() => {
             selection = await waveQueue(station);
           }
           const {items, artists} = selection;
-          if (intent !== playIntent || !document.querySelector('#nav .nav-drop')) continue;
+          if (intent !== playIntent || !document.querySelector('#nav > [data-tab="home"]')) continue;
           if (artists) {
             waveArtists = artists;
             waveView.setArtists(artists);
@@ -1367,7 +1367,7 @@ window.NoraProfileTrack = (() => {
       holdingAudio = nextHoldingAudio;
       queueMicrotask(() => window.NoraWinter?.syncAudio());
     }
-    const visible = Boolean(state && document.querySelector('#nav .nav-drop'));
+    const visible = Boolean(state && document.querySelector('#nav > [data-tab="home"]'));
     mini.hidden = !visible;
     document.body.classList.toggle('nora-mini-player-active', visible);
     paintCatalog(state);
@@ -2102,7 +2102,7 @@ window.NoraProfileTrack = (() => {
   // In-memory audio is cleared when the authenticated navigation is removed.
   function rebind() {
     updateLibraryVisibility();
-    if (!document.querySelector('#nav .nav-drop')) { stop(); clearMusicCache(); waveArtists = []; return; }
+    if (!document.querySelector('#nav > [data-tab="home"]')) { stop(); clearMusicCache(); waveArtists = []; return; }
     syncMiniHost();
     if (active) paint(active);
   }

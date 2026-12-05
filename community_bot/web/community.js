@@ -52,6 +52,8 @@ window.NoraCommunity = (() => {
       ${tile('pet',NoraI18n.html("Питомец"),paw,'data-tab="pet"')}
       ${tile('games',NoraI18n.html("Игры"),pad,'data-tab="games"',activity('games'))}
       ${tile('music',NoraI18n.html("Музыка"),music,'data-music-library=""')}
+      ${tile('shop',NoraI18n.html("Магазин"),navIcon('shop'),'data-tab="shop"')}
+      ${tile('events',NoraI18n.html("События"),navIcon('events'),'data-tab="events"')}
       ${tile('anonymous',NoraI18n.html("Анонимный чат"),mask,'data-incognito-open',`<span>18+</span>${activity('incognito')}`)}
       ${tile('chat',NoraI18n.html("Чат Норы"),chat,'data-tab="staffchat"')}
     </div>`;

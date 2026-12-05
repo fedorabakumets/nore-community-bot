@@ -399,10 +399,7 @@ body:has(.nora-game-screen) .winter-rail { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .winter-snowfall i { top: var(--rest); opacity: .25; animation: none; }
 }
-[data-app-theme="winter"] #nav {
-  border-top-color: #9cf4c976;
-}
-[data-app-theme="winter"] :is(#nav .nav-drop, .home-intro h1, .nora-logo) {
+[data-app-theme="winter"] :is(.home-intro h1, .nora-logo) {
   --red: #ff0750;
 }
 [data-app-theme="winter"] .winter-rail {

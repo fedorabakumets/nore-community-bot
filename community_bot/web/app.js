@@ -164,7 +164,7 @@ function showCitySetup(registration = {}) {
   unmountPoker = pokerHost = pokerCode = null;
   window.NoraDice?.unmount();
   data = null;
-  $('#nav').replaceChildren();
+  clearNav();
   if ($('#sheet').open) $('#sheet').close();
   tg?.BackButton?.hide?.();
   const app = $('#app');
@@ -236,7 +236,7 @@ function showApplication(application, canGoBack = false) {
   unmountPoker = pokerHost = pokerCode = null;
   window.NoraDice?.unmount();
   data = null;
-  $('#nav').replaceChildren();
+  clearNav();
   if ($('#sheet').open) $('#sheet').close();
   tg?.BackButton?.hide?.();
   const app = $('#app');
@@ -541,12 +541,17 @@ if(expanded?.size)for(const el of app.querySelectorAll('details[data-retain-open
   if(expanded.has(el.dataset.retainOpen))el.open=true;
 }
 if(tab==='admin')window.NoraAdmin?.mount();
-const selected=tab==='commands'?'home':['interactive','games','mafia','rocket','sea','durak','barricade','dot','poker','dice','friends','pet','staffchat'].includes(tab)?'community':['wallet','history','notices','admin'].includes(tab)?'lk':tab;renderNav(selected,name);window.NoraShop?.syncBack();window.NoraInteractive?.mount();window.NoraSea?.mount?.();window.NoraCommunity?.mount();window.NoraStaffChat?.mount();window.NoraEvents?.mount();loadAvatar();animateRouteChange(app,selected,swiped === true)}
+const selected = navSection(tab);renderNav(selected,name);window.NoraShop?.syncBack();window.NoraInteractive?.mount();window.NoraSea?.mount?.();window.NoraCommunity?.mount();window.NoraStaffChat?.mount();window.NoraEvents?.mount();loadAvatar();animateRouteChange(app,selected,swiped === true)}
 
 
 // Animate route changes only. Refreshes and game-internal renders should remain still.
 const routeMotionExcluded = new Set(['durak', 'barricade', 'sea', 'mafia', 'rocket', 'dot', 'poker', 'dice']);
-const routeMotionOrder = Object.keys(mainTabScreens);
+const navTabs = [['community', 'Коммьюнити'], ['home', 'Главная'], ['lk', 'Профиль']];
+const routeMotionOrder = navTabs.map(([id]) => id);
+function navSection(view) {
+  if (view === 'home' || view === 'commands') return 'home';
+  return ['lk', 'wallet', 'history', 'notices', 'admin'].includes(view) ? 'lk' : 'community';
+}
 let previousRouteKey = null, previousRouteSection = null, routeMotion = null;
 function animateRouteChange(app, selected, swiped) {
   const category = tab === 'shop' ? (window.NoraShop?.route()?.category || '') : '';
@@ -573,52 +578,42 @@ function animateRouteChange(app, selected, swiped) {
 }
 
 
-// Keep the dock mounted: polling must not restart the travelling selection.
-let navSelection='';
-const navReducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
-function positionNavDrop(animate=false){
-  const nav=$('#nav'),drop=nav.querySelector('.nav-drop'),target=nav.querySelector('.active');
-  if(!drop)return;
-  if(!target){drop.style.opacity='0';return;}
-  if(!target.offsetWidth||!target.offsetHeight)return;
-  const width=target.offsetWidth+'px',height=target.offsetHeight+'px';
-  const transform=`translate3d(${target.offsetLeft}px,${target.offsetTop}px,0)`;
-  // ResizeObserver and repeated renders must not interrupt an in-flight transition.
-  if(drop.style.width===width&&drop.style.height===height&&drop.style.transform===transform&&drop.style.opacity==='1')return;
-  if(animate&&!navReducedMotion.matches)drop.style.removeProperty('transition');
-  else drop.style.transition='none';
-  drop.style.width=width;drop.style.height=height;
-  drop.style.transform=transform;drop.style.opacity='1';
+// Keep the dock mounted across poll updates and route changes.
+const navReducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let liquidNav;
+function clearNav() {
+  liquidNav?.destroy();
+  liquidNav = null;
+  $('#nav').replaceChildren();
 }
-function renderNav(selected,name){
-  const nav=$('#nav');
-  if(!nav.querySelector('.nav-drop')){
-    nav.innerHTML='<i class="nav-drop" aria-hidden="true"></i>'+[['home',NoraI18n.t("Главная")],['shop',NoraI18n.t("Магазин")],['community',NoraI18n.t("Коммьюнити")],['events',NoraI18n.t("События")],['lk',NoraI18n.t("Профиль")]].map(([id,label])=>`<button type="button" data-tab="${id}" aria-label="${label}" aria-current="false">${id==='lk'?'<span class="nav-profile-wrap"><span class="nav-profile-photo" data-own-avatar></span><i class="nav-unread-dot" aria-hidden="true"></i></span>':navTabIcon(id)}</button>`).join('');
-    navSelection='';
+function selectDockTab(next) {
+  if (next !== tab) goToTab(next, undefined, true, {dock: true});
+}
+function renderNav(selected, name) {
+  const nav = $('#nav');
+  if (!nav.firstElementChild) {
+    nav.innerHTML = '<canvas class="nav-optics" aria-hidden="true"></canvas><i class="nav-lens" aria-hidden="true"></i>' +
+      navTabs.map(([id, title]) => `<button type="button" data-tab="${id}" aria-current="false">${id === 'lk' ?
+        '<span class="nav-profile-wrap"><span class="nav-profile-photo" data-own-avatar></span><i class="nav-unread-dot" aria-hidden="true"></i></span>' :
+        navTabIcon(id)}<span class="nav-label">${NoraI18n.html(title)}</span></button>`).join('');
+    liquidNav = window.NoraLiquidNav?.mount(nav, $('#app'), tg, selectDockTab);
   }
-  const photo=nav.querySelector('[data-own-avatar]');
-  if(!data.has_avatar||data.avatar_video||!photo.querySelector('img'))photo.textContent=(name.match(/[\p{L}\p{N}]/u)?.[0]||'?').toUpperCase();
-  nav.querySelector('.nav-profile-wrap').classList.toggle('has-unread',!!data.unread_notices);
-  for(const button of nav.querySelectorAll('button')){
-    const active=button.dataset.tab===selected;
-    button.classList.toggle('active',active);button.setAttribute('aria-current',active?'page':'false');
+  const photo = nav.querySelector('[data-own-avatar]');
+  if (!data.has_avatar || data.avatar_video || !photo.querySelector('img')) {
+    const initial = (name.match(/[\p{L}\p{N}]/u)?.[0] || '?').toUpperCase();
+    if (photo.textContent !== initial || photo.firstElementChild) photo.textContent = initial;
+  }
+  nav.querySelector('.nav-profile-wrap').classList.toggle('has-unread', !!data.unread_notices);
+  for (const button of nav.querySelectorAll('button')) {
+    const active = button.dataset.tab === selected;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-current', active ? 'page' : 'false');
     const locked = profileTabLocked(button.dataset.tab);
     button.classList.toggle('nav-preview-locked', data.preview === true && locked);
-    button.setAttribute('aria-disabled',String(locked && data.preview !== true));
+    button.setAttribute('aria-disabled', String(locked && data.preview !== true));
   }
-  if(navSelection!==selected){positionNavDrop(!!navSelection);navSelection=selected;}
+  liquidNav?.select(selected);
 }
-new ResizeObserver(()=>positionNavDrop()).observe($('#nav'));
-navReducedMotion.addEventListener('change',()=>positionNavDrop());
-function updateNavGlare(event){
-  const nav=event.currentTarget,rect=nav.getBoundingClientRect();
-  nav.style.setProperty('--nav-glare-x',`${event.clientX-rect.left}px`);
-  nav.style.setProperty('--nav-glare-y',`${event.clientY-rect.top}px`);
-}
-$('#nav').addEventListener('pointerdown',updateNavGlare,{passive:true});
-$('#nav').addEventListener('pointermove',event=>{
-  if(event.pointerType==='mouse')updateNavGlare(event);
-},{passive:true});
 
 let sheetContentMotion = null;
 function sheet(html, {animate = true} = {}) {
@@ -658,7 +653,7 @@ function bookEvent(button) {
   sheet(`<span class="eyebrow">${NoraI18n.html("Встретимся?")}</span><h2>${esc(event.title)}</h2><p class="sub">${event.price?NoraI18n.t("Стоимость билета"):NoraI18n.t("Участие бесплатное")}</p><div class="amount">${event.price?number(event.price)+' 🍪':'0 🍪'}</div><button class="primary" id="pay">${event.price?NoraI18n.t("Подтвердить оплату"):NoraI18n.t("Подтвердить участие")}</button>`);
   $('#pay').onclick = () => perform('events/join', payload);
 }
-function goToTab(next, prepare, refreshAfter = false, {swiped = false, after} = {}) {
+function goToTab(next, prepare, refreshAfter = false, {swiped = false, dock = false, after} = {}) {
   if (data?.preview) {
     if (next === 'home') return;
     $('#complete-pre-profile')?.click();
@@ -678,6 +673,9 @@ function goToTab(next, prepare, refreshAfter = false, {swiped = false, after} = 
     render(swiped);
     window.scrollTo(0, 0);
     if (next === 'notices') window.NoraCabinet?.refreshCurrent();
+    if ((dock || swiped) && navSection(from) !== navSection(tab)) {
+      try { tg?.HapticFeedback?.selectionChanged?.(); } catch {}
+    }
     after?.();
     if (refreshAfter && tab !== 'admin') refresh();
   });
@@ -686,6 +684,7 @@ function goToTab(next, prepare, refreshAfter = false, {swiped = false, after} = 
 document.addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
+  if (b.dataset.tab && b.closest('#nav')) { selectDockTab(b.dataset.tab); return; }
   if (b.dataset.tab) goToTab(b.dataset.tab, () => {
     if (b.dataset.barricadeInvite) barricadeEntry = {id:b.dataset.barricadeInvite};
     if (b.dataset.durakInvite) durakInboxRoom = b.dataset.durakInvite;
@@ -1202,7 +1201,7 @@ window.NoraLiveNotices = (() => {
 document.addEventListener('click', event => {
   if (!event.isTrusted) return;
   const button = event.target.closest?.('button');
-  if (!button || button.matches(':disabled, [aria-disabled="true"]') || button.closest('.nora-game-screen')) return;
+  if (!button || button.matches(':disabled, [aria-disabled="true"]') || button.closest('#nav, .nora-game-screen')) return;
   if (button.matches('#profile-photo,[data-view-avatar]') && window.NoraPortrait?.isCompact(button)) return;
   if (button.hasAttribute('data-wave-like')) {
     if (tg?.HapticFeedback?.impactOccurred && tg.isVersionAtLeast?.('6.1') !== false) {
@@ -1573,9 +1572,9 @@ window.NoraAppTour = (() => {
       r.right > 0 && r.left < innerWidth && getComputedStyle(el).visibility !== 'hidden';
   };
   function targetFor(route) {
-    const parent = route === 'games' ? 'community' : route;
+    const parent = navSection(route);
     const selectors = ['.desktop-link[data-tab="'+route+'"]', '#nav [data-tab="'+parent+'"]'];
-    if (route === 'games') selectors.unshift('#app [data-tab="games"]');
+    if (['games','shop','events'].includes(route)) selectors.unshift('#app [data-tab="'+route+'"]');
     return selectors.flatMap(s => [...document.querySelectorAll(s)]).find(visible);
   }
   function position() {

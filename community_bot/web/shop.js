@@ -190,7 +190,7 @@ window.NoraShop=(()=>{
     });
   }
   function parent(){return tab==='pet'?(history.state?.petFrom||'community'):
-    (['durak','barricade','dot','poker','dice'].includes(tab)&&'games')||(tab==='commands'&&'home')||window.NoraInteractive?.parent(tab)||(tab==='sea'&&window.NoraSea?.parent?.())||window.NoraCabinet?.parent(tab)}
+    (['durak','barricade','dot','poker','dice'].includes(tab)&&'games')||(['shop','events'].includes(tab)&&'community')||(tab==='commands'&&'home')||window.NoraInteractive?.parent(tab)||(tab==='sea'&&window.NoraSea?.parent?.())||window.NoraCabinet?.parent(tab)}
   function confirmUnload(event){event.preventDefault();event.returnValue=true}
   function pushGameGuard(game){
     if(game==='world')history.pushState(history.state,'',location.href);
@@ -340,8 +340,8 @@ window.NoraShop=(()=>{
       return;
     }
     const next=parent();
-    if(next)goToTab(next);
-    else if(tab==='shop')navigate(null);
+    if(tab==='shop'&&category)navigate(null);
+    else if(next)goToTab(next);
   }
   tg?.BackButton?.onClick?.(goBack);
   // Profile is a dialog over the current route, not a separate history entry.

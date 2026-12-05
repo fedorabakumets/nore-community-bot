@@ -25,7 +25,7 @@ window.NoraDesktop = (() => {
     rocket:'Ракетка', dot:'DOT', poker:'Покер', dice:'DICE', sea:'Морской бой', mafia:'Мафия'
   };
   const sectionRoots = {
-    commands:'home', interactive:'community', durak:'games', barricade:'games', rocket:'games',
+    commands:'home', interactive:'community', events:'community', shop:'community', durak:'games', barricade:'games', rocket:'games',
     dot:'games', poker:'games', dice:'games', sea:'games', mafia:'games', history:'wallet'
   };
   const glyphs = {
@@ -107,7 +107,7 @@ window.NoraDesktop = (() => {
     }
     const roles = [data.staff_chat_available && 'staffchat', data.admin_available && 'admin'].filter(Boolean);
     const current = sectionRoots[tab] || tab;
-    const groups = [['home','community','events','music'],['games','world'],['friends','pet','shop','wallet','lk'],roles];
+    const groups = [['home','community','music'],['games','world'],['friends','pet','wallet','lk'],roles];
     const navKey = [NoraI18n.language, current, data.profile.fill_percent, !!data.events_admin, ...roles].join('|');
     if (viewKey !== navKey) {
       viewKey = navKey;
