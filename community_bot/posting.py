@@ -4,7 +4,7 @@ import html
 import re
 from typing import Any
 
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, InputPollOption, Message
 
 from community_bot.keyboards import STYLE_CLOSE, STYLE_FUN, STYLE_GO, ibtn
 
@@ -296,6 +296,6 @@ async def send_studio_poll(bot: Any, chat_id: int, poll: dict[str, Any]) -> None
     await bot.send_poll(
         chat_id,
         question=str(poll["question"])[:300],
-        options=[str(item)[:100] for item in poll["options"]],
+        options=[InputPollOption(text=str(item)[:100]) for item in poll["options"]],
         is_anonymous=bool(poll.get("anonymous", True)),
     )
