@@ -264,3 +264,32 @@ async def test_rich_rejection_keeps_the_warning_ephemeral_without_a_separate_clo
     )
     assert result is sent
     assert expired == [(bot, sent, 21)]
+
+
+async def test_maximum_reputation_warns_on_each_attempt_and_expires(monkeypatch):
+    from community_bot.reputation import REPUTATION_MAX_NOTICE, REPUTATION_MIN_NOTICE
+
+    first, second = [
+        Message(message_id=0, ephemeral_message_id=ephemeral_id, chat=Chat(id=CHAT, type="supergroup"), date=1000)
+        for ephemeral_id in (41, 42)
+    ]
+    bot = SimpleNamespace(
+        send_rich_message=AsyncMock(side_effect=[first, None, second]),
+        delete_ephemeral_message=AsyncMock(),
+    )
+    sleep = AsyncMock()
+    monkeypatch.setattr(recipient_errors, "sleep", sleep)
+
+    for text in (REPUTATION_MAX_NOTICE, REPUTATION_MIN_NOTICE, REPUTATION_MAX_NOTICE, REPUTATION_MIN_NOTICE):
+        await recipient_errors.send_reputation_error(bot, CHAT, 21, text)
+
+    assert [call.kwargs["rich_message"].blocks[0].text for call in bot.send_rich_message.await_args_list] == [
+        REPUTATION_MAX_NOTICE, REPUTATION_MIN_NOTICE, REPUTATION_MAX_NOTICE,
+    ]
+    tasks = [recipient_errors._expirations[(id(bot), CHAT, 21, ephemeral_id)] for ephemeral_id in (41, 42)]
+    await asyncio.gather(*tasks)
+    assert [call.args for call in sleep.await_args_list] == [(15,), (15,)]
+    assert [call.kwargs for call in bot.delete_ephemeral_message.await_args_list] == [
+        {"chat_id": CHAT, "receiver_user_id": 21, "ephemeral_message_id": ephemeral_id}
+        for ephemeral_id in (41, 42)
+    ]

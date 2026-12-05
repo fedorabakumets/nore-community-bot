@@ -27,6 +27,7 @@ from community_bot.group_message_close import has_button, without_group_close
 from community_bot.pet_care import PET_CARE_ERROR
 from community_bot.private_rich import text_blocks
 from community_bot.reply_rich import bot_publication, split_buttons
+from community_bot.reputation import REPUTATION_MAX_NOTICE
 
 router = Router(name="recipient_errors")
 _DISMISS = "recipient-error:close:"
@@ -134,13 +135,14 @@ async def send_error(bot, chat_id, user_id, text, *, reputation=False, **kwargs)
     if not user_id or user_id < 0:
         return None
 
-    # A reputation warning is shared across entry points and targets.
-    # Other errors keep topics, recipients, action buttons and formatting distinct,
-    # while ignoring the message ID of the triggering command.
-    key = user_id if reputation else (
-        chat_id, user_id, kwargs.get("message_thread_id"), text,
-        tuple(_fingerprint(kwargs.get(name)) for name in ("parse_mode", "entities", "reply_markup")),
-    )
+    if reputation:
+        key = None if text == REPUTATION_MAX_NOTICE else user_id
+    else:
+        # Ignore the triggering message ID so repeated commands share the same warning.
+        key = (
+            chat_id, user_id, kwargs.get("message_thread_id"), text,
+            tuple(_fingerprint(kwargs.get(name)) for name in ("parse_mode", "entities", "reply_markup")),
+        )
     recent_attr = "_nora_reputation_errors_recent" if reputation else "_nora_recipient_errors_recent"
     recent = getattr(bot, recent_attr, None)
     if recent is None:
@@ -153,9 +155,10 @@ async def send_error(bot, chat_id, user_id, text, *, reputation=False, **kwargs)
     now = monotonic()
     while recent and next(iter(recent.values())) <= now:
         recent.popitem(last=False)
-    if key in recent or key in pending:
-        return None
-    pending.add(key)
+    if key is not None:
+        if key in recent or key in pending:
+            return None
+        pending.add(key)
     maybe_delivered = False
     try:
         with without_group_close(), bot_publication(), reply_ttl(None):
@@ -174,8 +177,9 @@ async def send_error(bot, chat_id, user_id, text, *, reputation=False, **kwargs)
         # A definitive rejection doesn't consume the repeat window.
         return None
     finally:
-        pending.discard(key)
-        if maybe_delivered:
+        if key is not None:
+            pending.discard(key)
+        if key is not None and maybe_delivered:
             recent[key] = monotonic() + repeat_window
             recent.move_to_end(key)
             while not reputation and len(recent) > MAX_RECENT:
