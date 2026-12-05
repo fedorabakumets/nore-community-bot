@@ -8,7 +8,9 @@ import os
 import time
 from io import BytesIO
 
+import aiohttp
 from aiogram.types import BufferedInputFile
+from yarl import URL
 
 from community_bot.database import PROFILE_PHOTO_PREFIX
 
@@ -33,54 +35,57 @@ class MediaImages:
         self.bot = bot
         self.db = db
         self.gate = asyncio.Lock()
-        self.client = None
+        self.session: aiohttp.ClientSession | None = None
         self.retry_after = 0.0
         self.config = {name: os.getenv('MEDIA_S3_' + name, '').strip() for name in (
             'ENDPOINT', 'BUCKET', 'REGION', 'ACCESS_KEY_ID', 'SECRET_ACCESS_KEY',
         )}
 
-    def _client(self):
-        if self.client is None:
-            # The SDK and its schemas are loaded only when S3 is configured and used.
-            import boto3
-            from botocore.config import Config
+    def _request(self, method, key, raw=None):
+        from botocore.auth import S3SigV4Auth
+        from botocore.awsrequest import AWSRequest
+        from botocore.credentials import Credentials
 
-            self.client = boto3.client(
-                's3', endpoint_url=self.config['ENDPOINT'], region_name=self.config['REGION'],
-                aws_access_key_id=self.config['ACCESS_KEY_ID'],
-                aws_secret_access_key=self.config['SECRET_ACCESS_KEY'],
-                config=Config(connect_timeout=2, read_timeout=3, retries={'max_attempts': 0},
-                              signature_version='s3v4', request_checksum_calculation='when_required',
-                              response_checksum_validation='when_required',
-                              s3={'addressing_style': 'virtual'}),
+        endpoint = URL(self.config['ENDPOINT'])
+        url = endpoint.with_host(f"{self.config['BUCKET']}.{endpoint.host}").joinpath(key)
+        headers = {'Content-Type': 'image/jpeg'} if raw is not None else {}
+        request = AWSRequest(method=method, url=str(url), data=raw, headers=headers)
+        credentials = Credentials(self.config['ACCESS_KEY_ID'], self.config['SECRET_ACCESS_KEY'])
+        S3SigV4Auth(credentials, 's3', self.config['REGION']).add_auth(request)
+        if self.session is None:
+            self.session = aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(connect=2, sock_read=3),
+                auto_decompress=False,
             )
-        return self.client
+        return self.session.request(
+            method, url, data=raw, headers=dict(request.headers), allow_redirects=False,
+        )
 
-    def _get(self, key):
-        from botocore.exceptions import ClientError
-
-        try:
-            result = self._client().get_object(Bucket=self.config['BUCKET'], Key=key)
-        except ClientError as error:
-            if error.response.get('Error', {}).get('Code') in {'NoSuchKey', '404'}:
+    async def _get(self, key):
+        async with self._request('GET', key) as response:
+            if response.status == 404:
                 return None
-            raise
-        body = result['Body']
-        try:
-            raw = body.read(MAX_IMAGE + 1)
-            return raw if len(raw) <= MAX_IMAGE else None
-        finally:
-            body.close()
+            if response.status != 200:
+                raise OSError(f'Media S3 returned HTTP {response.status}')
+            if response.content_length is not None and response.content_length > MAX_IMAGE:
+                return None
+            try:
+                await response.content.readexactly(MAX_IMAGE + 1)
+            except asyncio.IncompleteReadError as error:
+                # EOF before the limit is a cache hit.
+                return error.partial
+            return None
 
-    def _put(self, key, raw):
-        self._client().put_object(Bucket=self.config['BUCKET'], Key=key, Body=raw, ContentType='image/jpeg')
+    async def _put(self, key, raw):
+        async with self._request('PUT', key, raw) as response:
+            if not 200 <= response.status < 300:
+                raise OSError(f'Media S3 returned HTTP {response.status}')
 
     async def _storage(self, operation, *args):
         if not all(self.config.values()) or time.monotonic() < self.retry_after:
             return None
         try:
-            # Import and network I/O both stay off the asyncio event loop.
-            return await _thread(operation, *args)
+            return await operation(*args)
         except Exception:
             self.retry_after = time.monotonic() + 60
             logger.warning('Media S3 unavailable; using Telegram for 60 seconds')
@@ -129,8 +134,8 @@ class MediaImages:
             return await _thread(decoder, source)
 
     async def close(self):
-        if self.client is not None:
-            await asyncio.to_thread(self.client.close)
+        if self.session is not None:
+            await self.session.close()
 
 
 def images(request):

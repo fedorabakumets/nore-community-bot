@@ -1,6 +1,7 @@
 import asyncio
 import threading
 import time
+from contextlib import asynccontextmanager
 from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -28,8 +29,8 @@ async def test_s3_hit_skips_telegram_and_decoder_and_thumb_has_separate_key(monk
     def download(file_id, destination):
         destination.write(raw)
     bot.download.side_effect = download
-    monkeypatch.setattr(service, '_get', lambda key: objects.get(key))
-    monkeypatch.setattr(service, '_put', lambda key, value: objects.__setitem__(key, value))
+    monkeypatch.setattr(service, '_get', AsyncMock(side_effect=objects.get))
+    monkeypatch.setattr(service, '_put', AsyncMock(side_effect=objects.__setitem__))
     full = await service.photo('private-telegram-id')
     assert await service.photo('private-telegram-id') == full
     assert bot.download.await_count == 1
@@ -46,7 +47,7 @@ async def test_storage_outage_falls_back_and_has_cooldown(monkeypatch, caplog):
     service = MediaImages(SimpleNamespace(download=download))
     service.config = dict.fromkeys(service.config, 'secret-not-for-logs')
     calls = []
-    def unavailable(key):
+    async def unavailable(key):
         calls.append(key)
         raise OSError('secret-not-for-logs')
     monkeypatch.setattr(service, '_get', unavailable)
@@ -106,28 +107,42 @@ def test_profile_photo_accepts_camera_and_export_formats(format):
         assert photo.getpixel((800, 40))[0] > 170
 
 
-def test_s3_sdk_requests_and_missing_key():
-    from botocore.response import StreamingBody
-    from botocore.stub import Stubber
-
+async def test_s3_signed_requests_and_response_limit():
     service = MediaImages(None)
     service.config = dict(ENDPOINT='https://storage.example.test', BUCKET='test-bucket', REGION='auto',
                           ACCESS_KEY_ID='test-access', SECRET_ACCESS_KEY='test-secret')
-    client = service._client()
-    with Stubber(client) as stub:
-        stub.add_client_error('get_object', service_error_code='NoSuchKey', http_status_code=404,
-                              expected_params={'Bucket': 'test-bucket', 'Key': 'missing'})
-        assert service._get('missing') is None
-        stream = BytesIO(b'cached')
-        body = StreamingBody(stream, 6)
-        stub.add_response('get_object', {'Body': body}, {'Bucket': 'test-bucket', 'Key': 'image'})
-        assert service._get('image') == b'cached'
-        assert stream.closed
-        stub.add_response('put_object', {}, {'Bucket': 'test-bucket', 'Key': 'image', 'Body': b'jpeg',
-                                             'ContentType': 'image/jpeg'})
-        service._put('image', b'jpeg')
-        stub.assert_no_pending_responses()
-    client.close()
+    content = SimpleNamespace(readexactly=AsyncMock(side_effect=asyncio.IncompleteReadError(b'cached', 6)))
+    replies = [
+        SimpleNamespace(status=404),
+        SimpleNamespace(status=200, content_length=6, content=content),
+        SimpleNamespace(status=200, content_length=6 * 1024 * 1024),
+        SimpleNamespace(status=200),
+    ]
+    calls = []
+
+    @asynccontextmanager
+    async def request(method, url, *, data, headers, allow_redirects):
+        assert not allow_redirects
+        assert headers['Authorization'].startswith('AWS4-HMAC-SHA256 Credential=test-access/')
+        assert '/auto/s3/aws4_request' in headers['Authorization']
+        assert 'X-Amz-Content-SHA256' in headers
+        calls.append((method, str(url), data, headers.get('Content-Type')))
+        yield replies.pop(0)
+
+    service.session = SimpleNamespace(request=request, close=AsyncMock())
+    assert await service._get('images/v1/missing.jpg') is None
+    assert await service._get('images/v1/image.jpg') == b'cached'
+    assert await service._get('images/v1/oversize.jpg') is None
+    await service._put('images/v1/image.jpg', b'jpeg')
+    assert calls == [
+        ('GET', 'https://test-bucket.storage.example.test/images/v1/missing.jpg', None, None),
+        ('GET', 'https://test-bucket.storage.example.test/images/v1/image.jpg', None, None),
+        ('GET', 'https://test-bucket.storage.example.test/images/v1/oversize.jpg', None, None),
+        ('PUT', 'https://test-bucket.storage.example.test/images/v1/image.jpg', b'jpeg', 'image/jpeg'),
+    ]
+    content.readexactly.assert_awaited_once_with(5 * 1024 * 1024 + 1)
+    await service.close()
+    service.session.close.assert_awaited_once()
 
 
 async def test_cancellation_waits_for_decoder_before_releasing_slot(monkeypatch):
