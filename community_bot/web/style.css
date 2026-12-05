@@ -5869,28 +5869,11 @@ body:has(#app[data-screen="poker"]) :is(#nav,#nora-mini-player,#scroll-jump){dis
   body:not(.nora-desktop) #sheet #person-profile :is(.profile-heading,.person-photo,.profile-heading > div) {transition:none!important;}
 }
 
-/* Keep the theme canvas and navigation fixed during an elastic pull. */
 @media (max-width:767px) {
-  html:has(body:not(.nora-desktop) #app[data-nora-edge-scroll]),
-  html:has(body:not(.nora-desktop) #sheet[open] #person-profile),
-  body:not(.nora-desktop):has(#app[data-nora-edge-scroll],#sheet[open] #person-profile),
+  html:has(body:not(.nora-desktop) #app:is([data-screen="home"],[data-screen="community"],
+      [data-screen="lk"],[data-screen="shop"],[data-screen="events"])),
   body:not(.nora-desktop) #sheet[open]:has(#person-profile) {
-    overscroll-behavior:none;
-  }
-  body:not(.nora-desktop) #app[data-nora-edge-scroll],
-  body:not(.nora-desktop) #sheet[open]:has(#person-profile) {
-    touch-action:none;
-    overflow-anchor:none;
-  }
-  body:not(.nora-desktop) #app[data-nora-scroll-pulling],
-  body:not(.nora-desktop) #sheet[data-nora-scroll-pulling] #sheet-content {
-    /* Keep translated children out of the measured scroll extent. */
-    overflow:clip;
-    overflow-clip-margin:12px;
-  }
-  body:not(.nora-desktop) #app[data-nora-scroll-pulling] > *,
-  body:not(.nora-desktop) #sheet[data-nora-scroll-pulling] #person-profile {
-    translate:0 var(--nora-scroll-pull,0px);
+    overscroll-behavior-y:contain;
   }
   body:not(.nora-desktop) #app[data-screen="lk"] :is(.profile-track,.profile-library-open),
   body:not(.nora-desktop) #sheet #person-profile :is(.profile-track,.profile-library-open) {

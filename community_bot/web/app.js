@@ -1301,8 +1301,11 @@ window.NoraPrefix = p => {
   preview.id = 'nora-swipe-preview';
   previewViewport.append(preview);
 
-  // A refresh can replace the original touch target, so keep it mounted during the gesture.
-  pageTouchInProgress = () => touch?.kind === 'page' || Boolean(pageSwipe) || window.NoraPortrait?.isPanning();
+  // Keep the content mounted through the touch and the WebView's scroll momentum.
+  let lastPageScroll = -Infinity;
+  window.addEventListener('scroll', () => { lastPageScroll = performance.now(); }, {passive:true});
+  pageTouchInProgress = () => touch?.kind === 'page' || Boolean(pageSwipe) ||
+    window.NoraPortrait?.isPanning() || performance.now() - lastPageScroll < 150;
   cancelPageSwipe = () => {
     if (touch?.kind === 'page') touch = null;
     if (!pageSwipe) return;
@@ -1744,14 +1747,14 @@ window.NoraAppTour = (() => {
 })();
 
 
-/* Bounded vertical swipes on mobile main tabs and profiles.
-   A pull starting at the top of a profile can open its cover. */
+/* Keep normal scrolling native. Only a gesture at the top of a profile
+   can take over scrolling to reveal or collapse the cover. */
 window.NoraPortrait = (() => {
   const mobile = matchMedia('(max-width:767px)');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const portraitState=()=>({key:null,expanded:false,until:0,visual:0,motion:null,motionFrame:0});
   const own=portraitState(), other=portraitState();
-  let gesture = null, frame = 0, scrollFrame = 0, pullReturn = null, suppressTapUntil = 0;
+  let gesture = null, frame = 0, scrollFrame = 0, suppressTapUntil = 0;
   const app = () => document.getElementById('app');
   const dialog = () => document.getElementById('sheet');
   const enabled = () => mobile.matches && !document.body.classList.contains('nora-desktop');
@@ -1762,7 +1765,6 @@ window.NoraPortrait = (() => {
     return el?Math.max(0,el.scrollHeight-el.clientHeight):0;
   };
   const rawPos=s=>s===own?window.scrollY:dialog()?.scrollTop||0;
-  const pos=s=>Math.min(limit(s),Math.max(0,rawPos(s)));
   function writeScroll(s,value) {
     const el=scrollOf(s);
     if(el&&Math.abs(rawPos(s)-value)>.5) el.scrollTop=value;
@@ -1773,7 +1775,7 @@ window.NoraPortrait = (() => {
     scrollFrame=0;
   }
   function coastScroll(g) {
-    let last=performance.now(), speed=g.velocity, y=pos(g.state);
+    let last=performance.now(), speed=g.velocity, y=g.scrollY;
     if(reduced.matches||last-g.sampleAt>80||Math.abs(speed)<.08) return;
     function tick(now) {
       const dt=Math.min(32,now-last), max=limit(g.state);
@@ -1785,54 +1787,9 @@ window.NoraPortrait = (() => {
     }
     scrollFrame=requestAnimationFrame(tick);
   }
-  const pullLimit=180;
-  const isProfile=s=>s===other||s.key==='lk';
-  function paintPull(s,offset) {
-    const host=hostOf(s);
-    if(!host) return;
-    if(offset) {
-      host.dataset.noraScrollPulling='true';
-      host.style.setProperty('--nora-scroll-pull',offset.toFixed(2)+'px');
-    } else {
-      delete host.dataset.noraScrollPulling;
-      host.style.removeProperty('--nora-scroll-pull');
-    }
-  }
-  function stopPullReturn() {
-    if(!pullReturn) return;
-    cancelAnimationFrame(pullReturn.frame);
-    paintPull(pullReturn.state,0);
-    pullReturn=null;
-  }
-  function releasePull(g) {
-    if(!g.pull) return;
-    const start=performance.now(), motion={state:g.state,frame:0};
-    pullReturn=motion;
-    function tick(now) {
-      const remaining=Math.max(0,1-(now-start)/300);
-      paintPull(g.state,g.pull*remaining**3);
-      if(remaining>0) motion.frame=requestAnimationFrame(tick);
-      else pullReturn=null;
-    }
-    motion.frame=requestAnimationFrame(tick);
-  }
-  function moveScroll(g,step) {
-    const previousPull=g.pull;
-    // On reversal, the content follows the finger back to the edge before
-    // continuing the same swipe as ordinary scrolling.
-    if(g.pull*step<0) {
-      const returned=Math.sign(step)*Math.min(Math.abs(step),Math.abs(g.pull));
-      g.pull+=returned;
-      step-=returned;
-    }
-    const requested=g.scrollY-step;
-    const next=clampScroll(requested,limit(g.state));
-    const extra=next-requested;
-    if(!reduced.matches&&(extra<0||extra>0&&!isProfile(g.state))) {
-      const room=pullLimit-Math.abs(g.pull);
-      g.pull+=Math.sign(extra)*room*(1-Math.exp(-Math.abs(extra)*.65/pullLimit));
-    }
-    if(previousPull!==g.pull) paintPull(g.state,g.pull);
+  function scrollAfterCover(g,step) {
+    // The WebView cannot take over a touch already consumed by the cover.
+    const next=clampScroll(g.scrollY-step,limit(g.state));
     const now=performance.now(), dt=now-g.sampleAt;
     if(next===g.scrollY) g.velocity=0;
     else if(dt>0) {
@@ -1881,16 +1838,11 @@ window.NoraPortrait = (() => {
     // Touch position is the timeline: no easing, lag or competing transition while held.
     paintReveal(g.state,progress);
   }
-  function endGesture(release=false) {
-    if(gesture) {
-      const s=gesture.state;
-      if(release) releasePull(gesture);
-      else if(gesture.pull) paintPull(s,0);
-      if(gesture.locked&&(gesture.edge==='top'||gesture.edge==='collapse')&&photoOf(s)?.querySelector('img'))
-        animateReveal(s,s.expanded?1:0);
-    }
+  function endGesture() {
+    if(!gesture) return;
+    const {state,locked,edge}=gesture;
     gesture=null;
-    queue();
+    if(locked&&edge!=='scroll') animateReveal(state,state.expanded?1:0);
   }
   function syncOne(s, host, key) {
     if (!host) return;
@@ -1900,21 +1852,18 @@ window.NoraPortrait = (() => {
       cancelReveal(s);
     }
     if (!enabled()&&s.motion) cancelReveal(s);
-    if (key && isProfile(s) && enabled()) host.dataset.noraPortrait=s.expanded?'expanded':'compact';
+    if (key && enabled()) host.dataset.noraPortrait=s.expanded?'expanded':'compact';
     else delete host.dataset.noraPortrait;
   }
   function sync() {
     const a=app(), d=dialog(), p=d?.querySelector('#person-profile');
-    const screen=a?.dataset.screen;
-    const ownKey=screen&&Object.hasOwn(mainTabScreens,screen)&&!a.inert&&!a.querySelector('#event-editor-form')?screen:null;
+    const ownKey=a?.dataset.screen==='lk'&&!a.inert?'lk':null;
     const otherKey=d?.open&&p?'person:'+p.dataset.personId:null;
-    if((gesture||scrollFrame||pullReturn)&&(!enabled()||own.key!==ownKey||other.key!==otherKey||
+    if((gesture||scrollFrame)&&(!enabled()||own.key!==ownKey||other.key!==otherKey||
         (!otherKey&&document.querySelector('dialog[open]')))) {
       endGesture();
       stopScroll();
-      stopPullReturn();
     }
-    a?.toggleAttribute('data-nora-edge-scroll',!!ownKey&&enabled());
     syncOne(own,a,ownKey);
     syncOne(other,d,otherKey);
   }
@@ -1968,58 +1917,52 @@ window.NoraPortrait = (() => {
   function check() {
     frame=0; sync();
     for(const s of [own,other]) {
-      if(!s.key||!isProfile(s)) continue;
+      if(!s.key) continue;
       const photo=photoOf(s);
       if(photo?.querySelector('img')) photo.setAttribute('aria-expanded',String(s.expanded));
-      if(s.key&&s.expanded&&gesture?.state!==s&&pos(s)>65) setStage(s,false);
+      if(s.expanded&&gesture?.state!==s&&rawPos(s)>65) setStage(s,false);
     }
   }
   function queue() { if(!frame) frame=requestAnimationFrame(check); }
   function touchStart(e) {
-    sync(); endGesture(); stopScroll(); stopPullReturn();
-    if(e.touches.length!==1) return;
+    endGesture(); stopScroll();
+    if(e.touches.length!==1||!e.target.closest('#app[data-screen="lk"], #sheet #person-profile')) return;
+    sync();
     const s=active(e.target), p=e.touches[0];
-    if(!s||e.target.closest('input,textarea,select,video,audio,canvas,[contenteditable],[data-no-swipe],#nora-mini-player')) return;
+    if(!s||rawPos(s)>2||!photoOf(s)?.querySelector('img')||
+        e.target.closest('input,textarea,select,video,audio,canvas,[contenteditable],[data-no-swipe],.profile-track,.profile-library-open,#nora-mini-player')) return;
     for(let el=e.target; el&&el!==hostOf(s); el=el.parentElement) {
       if(el.scrollHeight>el.clientHeight+1&&/auto|scroll/.test(getComputedStyle(el).overflowY)) return;
     }
-    gesture={state:s,id:p.identifier,x:p.clientX,y:p.clientY,lastY:p.clientY,pull:0,
-      canReveal:isProfile(s)&&!e.target.closest('.profile-track,.profile-library-open,#dismiss'),
-      atTop:pos(s)<=2,anchor:p.clientY,edge:null,locked:false,progress:0,sampleAt:performance.now()};
+    gesture={state:s,id:p.identifier,x:p.clientX,y:p.clientY,lastY:p.clientY,
+      edge:null,locked:false,progress:0};
   }
   function touchMove(e) {
     const g=gesture;
-    if(!g||e.touches.length!==1) {endGesture();return;}
-    const p=Array.from(e.touches).find(t=>t.identifier===g.id);
-    if(!p) {endGesture();return;}
+    if(!g) return;
+    const p=e.touches[0];
+    if(e.touches.length!==1||p.identifier!==g.id) {endGesture();return;}
     const dy=p.clientY-g.y,dx=p.clientX-g.x,step=p.clientY-g.lastY;
-    let scrollStep=step;
     if(!g.locked) {
       if(Math.abs(dx)>Math.max(6,Math.abs(dy)*1.2)) {endGesture();return;}
       if(Math.abs(dy)<3||Math.abs(dy)<=Math.abs(dx)) return;
-      if(!e.cancelable||e.defaultPrevented) {endGesture();return;}
-      // Own the vertical pan before the WebView starts native scrolling. Once
-      // it does, later touchmoves at the boundary may no longer be cancelable.
-      const photo=g.atTop&&g.canReveal&&photoOf(g.state)?.querySelector('img');
-      g.edge=photo&&dy>0?'top':photo&&g.state.expanded?'collapse':'scroll';
-      g.locked=true;
-      scrollStep=dy;
-      if(g.edge==='scroll') {
-        g.scrollY=pos(g.state);
-        g.velocity=0;
-      } else {
-        g.startVisual=reduced.matches?Number(g.state.expanded):g.state.visual;
-        stopReveal(g.state);
-        writeScroll(g.state,0);
+      if(!e.cancelable||e.defaultPrevented||rawPos(g.state)>2||(!g.state.expanded&&dy<0)) {
+        endGesture();
+        return;
       }
+      g.edge=dy>0?'top':'collapse';
+      g.locked=true;
+      g.startVisual=reduced.matches?Number(g.state.expanded):g.state.visual;
+      stopReveal(g.state);
+      writeScroll(g.state,0);
     }
     g.lastY=p.clientY;
     if(e.cancelable) e.preventDefault();
     if(g.edge==='scroll') {
-      moveScroll(g,scrollStep);
+      scrollAfterCover(g,step);
       return;
     }
-    const distance=Math.max(0,(p.clientY-g.anchor)*(g.edge==='top'?1:-1));
+    const distance=Math.max(0,g.edge==='top'?dy:-dy);
     if(g.edge==='collapse') {
       const threshold=reduced.matches?46:collapseDistance;
       const travel=threshold*g.startVisual;
@@ -2030,7 +1973,7 @@ window.NoraPortrait = (() => {
       // The remaining part of this swipe scrolls the now compact profile.
       g.edge='scroll';
       g.scrollY=0;g.velocity=0;g.sampleAt=performance.now();
-      moveScroll(g,travel-distance);
+      scrollAfterCover(g,travel-distance);
       return;
     }
     if(g.startVisual<1&&!g.revealed) {
@@ -2051,7 +1994,7 @@ window.NoraPortrait = (() => {
       if(g.edge==='collapse') setStage(g.state,g.progress<.45);
       if(g.edge==='scroll') coastScroll(g);
     }
-    endGesture(true);
+    endGesture();
   }
   function init() {
     const a=app(), d=dialog(), content=document.getElementById('sheet-content');
@@ -2060,17 +2003,17 @@ window.NoraPortrait = (() => {
     if(content) observer.observe(content,{childList:true,subtree:true});
     if(d) {
       observer.observe(d,{attributes:true,attributeFilter:['open']});
-      d.addEventListener('scroll',queue,{passive:true});
-      d.addEventListener('close',()=>{stopScroll();stopPullReturn();if(gesture?.state===other)endGesture();other.key=null;other.expanded=false;other.until=0;cancelReveal(other);delete d.dataset.noraPortrait;});
+      d.addEventListener('scroll',()=>{if(other.expanded)queue();},{passive:true});
+      d.addEventListener('close',()=>{stopScroll();if(gesture?.state===other)endGesture();other.key=null;other.expanded=false;other.until=0;cancelReveal(other);delete d.dataset.noraPortrait;});
     }
-    window.addEventListener('scroll',queue,{passive:true});
+    window.addEventListener('scroll',()=>{if(own.expanded)queue();},{passive:true});
     window.addEventListener('resize',queue,{passive:true});
     document.addEventListener('touchstart',touchStart,{capture:true,passive:true});
     document.addEventListener('touchmove',touchMove,{capture:true,passive:false});
     document.addEventListener('touchend',touchEnd,{capture:true,passive:false});
-    document.addEventListener('touchcancel',()=>endGesture(true),{capture:true,passive:true});
-    document.addEventListener('wheel',()=>{stopScroll();stopPullReturn();},{passive:true});
-    window.addEventListener('blur',()=>{endGesture();stopScroll();stopPullReturn();});
+    document.addEventListener('touchcancel',endGesture,{capture:true,passive:true});
+    document.addEventListener('wheel',stopScroll,{passive:true});
+    window.addEventListener('blur',()=>{endGesture();stopScroll();});
     queue();
   }
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',init,{once:true});
