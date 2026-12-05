@@ -208,7 +208,8 @@ async def _set_pin_button(make_request, bot, chat_id, message_id, *, pinned):
         try:
             async with asyncio.timeout(7):
                 await _update_pin_rich(bot, chat_id, message_id, url)
-        except (TelegramAPIError, TimeoutError, OSError, AttributeError) as error:
+        except (TelegramAPIError, TimeoutError, OSError, AttributeError, ValueError) as error:
+            # Pinning already succeeded; optional Rich decoration must not fail the caller.
             logger.warning("Could not add NORA install story to the Rich pin (%s)", type(error).__name__)
     else:
         await db.execute("DELETE FROM bot_state WHERE key=?", (key,))
@@ -392,18 +393,26 @@ class GroupCloseSendMiddleware(BaseRequestMiddleware):
         markup = getattr(method, "reply_markup", None)
         original = getattr(method, "rich_message", None)
         if original or method.__api_method__ in _SEND:
-            blocks = _content(method, bot, compact=False)
-            rich = _rich(blocks, _without_pin_link(markup), owner_data, original)
-            fields = _method_fields(method, SendRichMessage)
-            fields.update(rich_message=rich, reply_markup=None, reply_parameters=_reply_parameters(method))
             try:
-                result = await make_request(bot, SendRichMessage(**fields))
-            except (TelegramBadRequest, TelegramNotFound):
+                blocks = _content(method, bot, compact=False)
+                rich = _rich(blocks, _without_pin_link(markup), owner_data, original)
+                fields = _method_fields(method, SendRichMessage)
+                fields.update(rich_message=rich, reply_markup=None, reply_parameters=_reply_parameters(method))
+                rich_method = SendRichMessage(**fields)
+            except ValueError:
                 if original:
-                    raise  # Keep authored Rich fallbacks in their feature handlers.
+                    raise
+                # Local Rich validation failed before any request: native delivery is safe.
+                logger.warning("Could not construct group Rich message; using native %s", method.__api_method__)
             else:
-                await self.register(bot, chat_id, result, CloseRecord(owner_data, rich=True))
-                return _uploaded_media(result, method)
+                try:
+                    result = await make_request(bot, rich_method)
+                except (TelegramBadRequest, TelegramNotFound):
+                    if original:
+                        raise  # Keep authored Rich fallbacks in their feature handlers.
+                else:
+                    await self.register(bot, chat_id, result, CloseRecord(owner_data, rich=True))
+                    return _uploaded_media(result, method)
 
         clean = method.model_copy(update={"reply_markup": None}) if isinstance(markup, InlineKeyboardMarkup) else method
         result = await make_request(bot, clean)
@@ -470,7 +479,7 @@ class GroupCloseSendMiddleware(BaseRequestMiddleware):
                 reply_parameters=ReplyParameters(message_id=parent.message_id, allow_sending_without_reply=False),
                 rich_message=_rich([InputRichBlockParagraph(text="Действия с сообщением")], markup, data),
             ))
-        except TelegramAPIError as error:
+        except (TelegramAPIError, ValueError) as error:
             logger.warning("Could not add Rich controls to a native message (%s)", type(error).__name__)
             return
         await self.register(bot, chat_id, result, CloseRecord(data, target=parent.message_id, rich=True))
