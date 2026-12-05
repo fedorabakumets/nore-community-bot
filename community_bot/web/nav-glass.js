@@ -340,7 +340,7 @@ window.NoraLiquidNav = (() => {
     const position = state(), stretch = state(), lift = state();
     let selected, box, geometry, optics, pointer, frame = 0, last = 0, lastSample = -Infinity;
     let waitingSample = true, measure = true, initialized = false, dynamic = false;
-    let retry = true, suppressClick = false, trackUntil = 0, scrollIdle = 0;
+    let retry = true, suppressClick = false, trackUntil = 0;
 
     function wake() {
       if (!controller.signal.aborted && !frame && !document.hidden) frame = requestAnimationFrame(paint);
@@ -351,17 +351,6 @@ window.NoraLiquidNav = (() => {
     }
     function invalidateBackdrop() {
       if (optics) invalidate();
-    }
-    function onScroll() {
-      if (!optics) return;
-      // The CSS glass follows the composited backdrop during the pan and its
-      // momentum. DOM sampling and texture uploads resume once it settles.
-      if (!scrollIdle) nav.removeAttribute('data-refracting');
-      clearTimeout(scrollIdle);
-      scrollIdle = setTimeout(() => {
-        scrollIdle = 0;
-        invalidateBackdrop();
-      }, 120);
     }
     function resize() {
       measure = true;
@@ -422,7 +411,7 @@ window.NoraLiquidNav = (() => {
         scale(${width / slot.width},${height / slot.height})`;
       const light = clamp(.20 + (center / box.width - .5) * .78 + position.velocity / 4200, -.77, .77);
       nav.style.setProperty('--nav-light', `${(1 - center / box.width) * 100}%`);
-      if (optics && !scrollIdle) {
+      if (optics) {
         try {
           if ((waitingSample || dynamic || now < trackUntil) && now - lastSample >= 30) {
             dynamic = optics.sample(getComputedStyle(canvas).color);
@@ -433,7 +422,7 @@ window.NoraLiquidNav = (() => {
           if (!nav.hasAttribute('data-refracting')) nav.setAttribute('data-refracting', '');
         } catch { fallback(); }
       }
-      if (move || deform || press || optics && !scrollIdle && (waitingSample || dynamic || now < trackUntil)) wake();
+      if (move || deform || press || optics && (waitingSample || dynamic || now < trackUntil)) wake();
       else last = 0;
     }
 
@@ -514,7 +503,9 @@ window.NoraLiquidNav = (() => {
     document.querySelectorAll('dialog').forEach(dialog => observers.observe(dialog, {
       attributes:true, attributeFilter:['open']
     }));
-    window.addEventListener('scroll', onScroll, {...options,passive:true,capture:true});
+    // Keep using the same optical layer during native scrolling. Multiple
+    // scroll events coalesce into the frame loop and its texture upload limit.
+    window.addEventListener('scroll', invalidateBackdrop, {...options,passive:true,capture:true});
     app.addEventListener('load', invalidateBackdrop, {...options,capture:true});
     app.addEventListener('play', invalidateBackdrop, {...options,capture:true});
     document.addEventListener('visibilitychange', invalidate, options);
@@ -546,7 +537,6 @@ window.NoraLiquidNav = (() => {
         dimensions.disconnect();
         observers.disconnect();
         cancelAnimationFrame(frame);
-        clearTimeout(scrollIdle);
         for (const event of viewportEvents) telegram?.offEvent?.(event, keyboard);
         root.removeAttribute('data-nav-keyboard');
         fallback();
