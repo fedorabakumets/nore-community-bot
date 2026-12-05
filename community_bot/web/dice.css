@@ -1,0 +1,315 @@
+/* DICE beta tiles and isolated game shell */
+#app[data-screen="games"] .game-shortcut:nth-child(n+4){grid-column:span 2}
+.game-shortcut-art{position:relative}
+.game-shortcut-art .game-soon{position:absolute;z-index:3;left:50%;top:51%;transform:translate(-50%,-50%) rotate(-9deg);padding:4px 11px;border-radius:6px;background:var(--red);color:var(--on-red);font:800 12px/1.1 system-ui,sans-serif;letter-spacing:1.2px;box-shadow:0 4px 14px #09060a99;pointer-events:none;white-space:nowrap}
+
+/* DICE 4: isolated full-screen game UI */
+html:has(#app[data-screen="dice"]),body:has(#app[data-screen="dice"]){overflow:hidden!important;overscroll-behavior:none;background:#090a0d}
+body:has(#app[data-screen="dice"]){height:100dvh;min-height:0}
+body:has(#app[data-screen="dice"]) :is(#nav,#nora-mini-player,#scroll-jump){display:none!important}
+body:has(#app[data-screen="dice"])::before,body:has(#app[data-screen="dice"])::after{background:#090a0d;pointer-events:none}
+#app[data-screen="dice"],body.nora-mini-player-active #app[data-screen="dice"]{position:fixed!important;inset:max(var(--safe-top,0px),calc(var(--device-top,0px) + 56px)) 0 var(--safe-bottom,0px) 0;width:100%;max-width:none;height:auto;min-height:0;max-height:none;margin:0!important;padding:0 var(--safe-right,0px) 0 var(--safe-left,0px)!important;display:flex;flex-direction:column;overflow:hidden;background:#090a0d}
+#dice-root{--dice-bg:#090a0d;--dice-panel:#121419;--dice-line:#ffffff12;--dice-muted:#969aa8;--dice-ink:#f4f4f7;--dice-accent:var(--red,#ff3b4e);--dc:#f4f6ff;position:relative;width:100%;max-width:680px;flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;margin:0 auto;color:var(--dice-ink);background:var(--dice-bg);font-family:system-ui,-apple-system,sans-serif;isolation:isolate}
+#dice-root *{box-sizing:border-box}
+#dice-root button,#dice-root select{font:inherit;color:inherit;min-width:0;-webkit-tap-highlight-color:transparent}
+#dice-root button{cursor:pointer;transition:background .16s ease,transform .12s ease,border-color .16s ease}
+#dice-root button:disabled{opacity:.42;cursor:default}
+#dice-root button:not(:disabled):active{transform:scale(.97)}
+#dice-root button:focus-visible,#dice-root summary:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#dice-root .dice-icon{width:21px;height:21px;flex:none;display:block}
+#dice-root .dice-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;padding:10px 16px 12px}
+#dice-root .dice-brand,#dice-root .dice-top-actions{display:flex;align-items:center;gap:7px;min-width:0}
+#dice-root .dice-brand-mark{width:34px;height:34px;display:grid;place-items:center;background:color-mix(in srgb,var(--dice-accent) 15%,transparent);color:var(--dice-accent);border-radius:11px}
+#dice-root .dice-brand-mark .dice-icon{width:22px;height:22px}
+#dice-root .dice-brand strong{display:block;font-size:21px;font-weight:850;letter-spacing:2px;line-height:1}
+#dice-root .dice-brand strong span{color:var(--dice-accent)}
+#dice-root .dice-brand small{font-size:8px;letter-spacing:1.2px;margin-top:3px}
+#dice-root .dice-iconbtn{display:grid;place-items:center;width:40px;height:40px;background:#ffffff08;border:1px solid var(--dice-line);border-radius:13px;padding:0}
+#dice-root .dice-iconbtn .dice-icon{width:19px;height:19px}
+#dice-root .dice-balance{display:flex;align-items:center;gap:4px;padding:0 9px;height:37px;border:1px solid #ffcf8428;border-radius:12px;background:#ffcf840a;color:#ffda99;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+#dice-root .dice-balance .dice-icon{width:15px;height:15px}
+#dice-root .dice-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:0 16px 12px;scrollbar-width:none}
+#dice-root .dice-body::-webkit-scrollbar{display:none}
+#dice-root small{display:block;font-size:11px;line-height:1.4;color:var(--dice-muted)}
+#dice-root h2{font-size:27px;font-weight:800;letter-spacing:-.8px;margin:0;line-height:1.1}
+#dice-root h3{font-size:15px;font-weight:700;margin:0}
+#dice-root p{font-size:13px;line-height:1.45;color:var(--dice-muted);margin:7px 0}
+#dice-root .dice-heading{margin:8px 0 19px}
+#dice-root .dice-heading>small,#dice-root .dice-hero-copy>small{font-size:10px;font-weight:700;letter-spacing:1.8px;color:var(--dice-accent);margin-bottom:7px}
+#dice-root .dice-primary,#dice-root .dice-secondary,#dice-root .dice-chip{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--dice-line);border-radius:13px;background:#ffffff09;padding:11px 13px;font-size:12px;font-weight:650;min-height:38px}
+#dice-root .dice-primary{display:flex;width:100%;min-height:48px;background:var(--dice-accent);color:var(--on-red,#fff);border:0;font-size:15px;font-weight:800;border-radius:16px}
+#dice-root .dice-chip{padding:7px 10px;min-height:30px;font-size:11px;border-radius:10px;white-space:nowrap}
+#dice-root .chosen{border-color:color-mix(in srgb,var(--dice-accent) 65%,transparent)!important;background:color-mix(in srgb,var(--dice-accent) 11%,transparent)!important}
+#dice-root .dice-panel{padding:13px;border:1px solid var(--dice-line);border-radius:19px;background:var(--dice-panel);margin:10px 0}
+#dice-root .dice-section-line{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0 8px;min-width:0}
+#dice-root .dice-panel>.dice-section-line:first-child{margin-top:0}
+#dice-root .dice-nav{flex:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:5px 13px 10px;padding:5px;border-radius:21px;background:#17191f;border:1px solid #ffffff15;box-shadow:0 10px 30px #0005}
+#dice-root .dice-tab{border:1px solid transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;background:none;border-radius:15px;min-height:53px;font-size:10px;font-weight:650;color:var(--dice-muted);padding:4px}
+#dice-root .dice-tab.chosen{color:var(--dice-accent);border-color:transparent!important}
+#dice-root .dice-arena-hero{position:relative;min-height:188px;overflow:hidden;isolation:isolate;border-radius:24px;padding:22px 15px;display:flex;align-items:center;background:radial-gradient(ellipse at 86% 28%,color-mix(in srgb,var(--dice-accent) 25%,#13151b),#101216 72%);border:1px solid var(--dice-line)}
+#dice-root .dice-hero-copy{position:relative;z-index:2;max-width:55%}
+#dice-root .dice-hero-copy h2{font-size:clamp(34px,10vw,50px);line-height:.96;letter-spacing:-2px}
+#dice-root .dice-hero-copy p{font-size:11px;color:#c1c3cd;margin:11px 0 0}
+#dice-root .dice-orbit{position:absolute;width:220px;height:220px;right:-40px;top:-20px;border-radius:50%;border:1px solid #ffffff13;box-shadow:0 0 0 22px #ffffff04,0 0 0 45px #ffffff03;z-index:-1}
+#dice-root .dice-arena-art{position:absolute;right:5px;top:50%;width:48%;height:90%;transform:translateY(-50%);pointer-events:none}
+#dice-root .dice-arena-art>svg{position:absolute;filter:drop-shadow(0 10px 13px #0009)}
+#dice-root .dice-arena-art>svg:nth-child(1){width:53%;top:9%;left:0;transform:rotate(-18deg);opacity:.85}
+#dice-root .dice-arena-art>svg:nth-child(2){width:83%;top:18%;right:2%;transform:rotate(12deg);z-index:2}
+#dice-root .dice-arena-art>svg:nth-child(3){width:48%;right:0;bottom:0;transform:rotate(-13deg);opacity:.8}
+#dice-root .dice-arena-records{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:10px 0}
+#dice-root .dice-arena-records>div{background:var(--dice-panel);border:1px solid var(--dice-line);border-radius:15px;padding:10px;display:grid;gap:4px}
+#dice-root .dice-arena-records .dice-icon{width:16px;height:16px;color:#aaaec0}
+#dice-root .dice-arena-records strong{font-size:21px;line-height:1.1;font-variant-numeric:tabular-nums}
+#dice-root .dice-arena-records small{font-size:10px}
+#dice-root .dice-arena-start{margin:13px 0}
+#dice-root .dice-arena-start>.dice-primary{margin-top:8px;min-height:52px}
+#dice-root .dice-mode{width:100%;display:flex;align-items:center;gap:12px;text-align:left;background:var(--dice-panel);border:1px solid var(--dice-line);border-radius:17px;padding:12px;margin:7px 0;min-height:64px}
+#dice-root .dice-mode-art{width:44px;height:44px;display:grid;place-items:center;border-radius:13px;flex:none;color:#91caff;background:#91caff14}
+#dice-root .dice-mode-art.duel{color:#ffa082;background:#ffa08216}
+#dice-root .dice-mode-art.survival{color:#b7a4ff;background:#b7a4ff15}
+#dice-root .dice-mode-copy{flex:1;min-width:0}
+#dice-root .dice-mode-copy b{font-size:15px;display:block;margin-bottom:3px}
+#dice-root .dice-mode-state{color:var(--dice-muted);font-size:19px}
+#dice-root .dice-mode.chosen .dice-mode-state{color:var(--dice-accent)}
+#dice-root .dice-tutorial-link{width:100%;display:flex;align-items:center;gap:10px;border:0;border-radius:14px;background:#ffffff06;padding:12px;text-align:left;font-size:13px}
+#dice-root .dice-tutorial-link>span:nth-child(2){flex:1}
+#dice-root .dice-tutorial-link>.dice-icon{color:#9ea6bc}
+#dice-root .dice-local-note{text-align:center;margin:10px 0;font-size:10px}
+#dice-root .dice-deck,#dice-root .dice-collection{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin:7px 0}
+#dice-root .dice-collection{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#dice-root .dice-card{position:relative;border:1px solid color-mix(in srgb,var(--edge) 32%,transparent);border-radius:13px;background:radial-gradient(ellipse at 50% 30%,color-mix(in srgb,var(--dc) 14%,transparent),transparent 80%),#15171e;padding:7px 3px;text-align:center;overflow:hidden;display:flex;flex-direction:column;align-items:center;min-width:0}
+#dice-root .dice-card svg{display:block;width:100%;max-width:77px;flex:none;margin:0 auto}
+#dice-root .dice-card b{display:block;color:var(--dc);font-size:12px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;max-width:100%;white-space:nowrap}
+#dice-root .dice-card small{font-size:10px;margin-top:4px}
+#dice-root .dice-small{padding:5px 2px}
+#dice-root .dice-small svg{max-width:48px}
+#dice-root .dice-small b{font-size:10px}
+#dice-root .dice-small small{font-size:9px}
+#dice-root .dice-collect{padding:9px 5px 10px}
+#dice-root .dice-rarity{font-size:8px;line-height:1.2;font-weight:650;color:var(--edge);text-transform:uppercase;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#dice-root .dice-in-deck{position:absolute;right:5px;top:25px;border-radius:50%;background:#75e9a024;color:#75e9a0;width:17px;height:17px;display:grid;place-items:center;font-size:10px}
+#dice-root .dice-copy-meter{width:100%;height:4px;border-radius:5px;background:#ffffff13;overflow:hidden;margin:8px 0 0}
+#dice-root .dice-copy-meter span{display:block;height:100%;border-radius:inherit;background:var(--dc,#a5b0d0)}
+#dice-root .dice-copy-meter.ready span{background:#75e9a0}
+#dice-root .dice-copy-label{font-size:9px!important;margin-top:3px!important;font-variant-numeric:tabular-nums}
+#dice-root .dice-deck-hint{font-size:11px;margin:8px 0 9px}
+#dice-root .dice-presets{display:flex;gap:5px;flex-wrap:wrap}
+#dice-root .dice-filters{display:flex;gap:5px;overflow-x:auto;scrollbar-width:none;margin:8px -1px 10px;padding:1px 1px 4px}
+#dice-root .dice-filters .dice-chip{flex:none}
+#dice-root .dice-empty{text-align:center;color:var(--dice-muted);padding:25px 10px;font-size:13px}
+#dice-root .dice-detail-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:5px 0 8px;font-size:12px}
+#dice-root .dice-detail-head .dice-secondary{padding:7px 10px}
+#dice-root .dice-die-hero{display:flex;align-items:center;gap:12px;border-radius:21px;padding:13px 9px;background:radial-gradient(ellipse at 0% 50%,color-mix(in srgb,var(--dc) 19%,transparent),#121419 78%);border:1px solid var(--dice-line)}
+#dice-root .dice-die-hero .dice-hero-art{width:clamp(86px,26vw,130px);flex:none}
+#dice-root .dice-hero-art svg{display:block;width:100%;animation:dice-hover 4s ease-in-out infinite}
+@keyframes dice-hover{50%{transform:translateY(-4px)}}
+#dice-root .dice-die-hero>div:last-child{min-width:0}
+#dice-root .dice-die-hero h2{margin:4px 0;font-size:24px}
+#dice-root .dice-die-hero p{font-size:12px}
+#dice-root .dice-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;text-align:center}
+#dice-root .dice-stats>div{min-width:0}
+#dice-root .dice-stats strong{display:block;font-size:22px;font-variant-numeric:tabular-nums;line-height:1.1}
+#dice-root .dice-detail-stats{margin:10px 0}
+#dice-root .dice-detail-stats>div{padding:12px 3px;border:1px solid var(--dice-line);border-radius:13px;background:var(--dice-panel)}
+#dice-root .dice-ranks{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin:8px 0 12px}
+#dice-root .dice-ranks button{padding:8px 0}
+#dice-root .dice-preview{border:1px solid color-mix(in srgb,var(--dc) 26%,transparent);border-radius:18px;background:radial-gradient(ellipse at 15% 0%,color-mix(in srgb,var(--dc) 11%,transparent),transparent 70%),#10121a;overflow:hidden;padding:10px;margin:8px 0 12px}
+#dice-root .dice-preview header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px}
+#dice-root .dice-preview header small{font-size:9px;letter-spacing:1.2px;color:var(--dc)}
+#dice-root .dice-preview header b{font-size:14px;display:block;margin-top:3px}
+#dice-root .dice-preview-buttons{display:flex;gap:5px;flex:none}
+#dice-root .dice-preview-buttons button{font-size:15px;width:36px;height:36px;padding:0;min-height:0}
+#dice-root .dice-preview canvas{display:block;width:100%;height:auto;aspect-ratio:360/222;border:1px solid var(--dice-line);border-radius:12px;background:#090b12;pointer-events:none}
+#dice-root .dice-preview [data-preview-status]{margin:8px 2px 1px;min-height:2.7em;font-size:11px;color:var(--dc);line-height:1.35;text-align:center}
+#dice-root .dice-upgrade .dice-copy-meter{height:6px}
+#dice-root .dice-upgrade .dice-primary{margin-top:10px}
+#dice-root .dice-shop-hero{padding:16px;text-align:center;background:radial-gradient(ellipse at 50% 18%,#9271cc2b,#14151b 72%);border-radius:23px;border:1px solid #bba2ff24}
+#dice-root .dice-shop-hero>small{color:#c4a0ff;letter-spacing:1.4px;margin:2px 0 8px}
+#dice-root .dice-shop-art{position:relative;height:130px;max-width:230px;margin:auto}
+#dice-root .dice-shop-art svg{position:absolute;top:10px;width:46%;filter:drop-shadow(0 12px 12px #0008)}
+#dice-root .dice-shop-art svg:nth-child(1){left:0;transform:rotate(-16deg)}
+#dice-root .dice-shop-art svg:nth-child(2){right:0;transform:rotate(16deg)}
+#dice-root .dice-shop-art svg:nth-child(3){left:24%;width:53%;top:0}
+#dice-root .dice-shop-hero .dice-primary{margin-top:12px}
+#dice-root .dice-shop-grid{display:grid;gap:7px}
+#dice-root .dice-offer{display:flex;align-items:center;gap:8px;background:var(--dice-panel);border:1px solid var(--dice-line);border-radius:15px;padding:8px}
+#dice-root .dice-offer svg{width:51px;flex:none}
+#dice-root .dice-offer>div{flex:1;min-width:0}
+#dice-root .dice-offer b{font-size:14px;color:var(--dc)}
+#dice-root .dice-offer .dice-secondary{color:#ffda99;white-space:nowrap}
+#dice-root .dice-disclosure summary{font-size:13px;font-weight:650;cursor:pointer}
+#dice-root .dice-coming{display:flex;justify-content:space-between;align-items:center;color:var(--dice-muted)}
+#dice-root .dice-menu-notice{flex:none;margin:0 12px 8px;background:#ffffff0b;border-radius:12px;padding:9px;text-align:center;color:var(--dice-ink)}
+/* Compact combat surface: field grows first, controls stay together. */
+#dice-root[data-dice-screen="battle"] .dice-top{padding:5px 10px}
+#dice-root[data-dice-screen="battle"] .dice-brand-mark{width:28px;height:28px}
+#dice-root[data-dice-screen="battle"] .dice-brand strong{font-size:17px}
+#dice-root[data-dice-screen="battle"] .dice-brand small{display:none}
+#dice-root[data-dice-screen="battle"] .dice-top .dice-iconbtn{width:32px;height:32px}
+#dice-root .dice-battle-body{padding:0 8px 5px;display:flex;flex-direction:column;gap:4px;overflow:auto}
+#dice-root .dice-battle-hud{flex:none;padding:0 3px}
+#dice-root .dice-battle-head{display:flex;align-items:center;gap:6px;min-height:34px}
+#dice-root .dice-battle-head .dice-iconbtn{width:34px;height:34px}
+#dice-root .dice-battle-head .dice-chip{min-height:34px}
+#dice-root .dice-battle-mode{flex:1;font-size:12px;font-weight:750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#dice-root .dice-health{color:#ff7587;font-size:16px;letter-spacing:1px;white-space:nowrap}
+#dice-root .dice-battle-stats{margin:5px 0;gap:4px}
+#dice-root .dice-battle-stats>div{border:1px solid var(--dice-line);background:#121419;border-radius:10px;padding:5px 2px}
+#dice-root .dice-battle-stats small{font-size:8px;font-weight:750;letter-spacing:.5px}
+#dice-root .dice-battle-stats strong{font-size:20px;margin-top:2px}
+#dice-root .dice-battle-stats>div:nth-child(2) strong{color:#8fddff}
+#dice-root .dice-bossbrief{font-size:10px;line-height:1.25;color:#efc0c9;min-height:25px;padding:2px 3px;overflow-wrap:anywhere}
+#dice-root .dice-stage{flex:1 0 0;min-height:175px;min-width:0;display:grid;place-items:center;container-type:size;overflow:hidden;border-radius:16px;border:1px solid var(--dice-line);background:radial-gradient(ellipse at center,#141725,#090b12 75%)}
+#dice-root .dice-stage.duel{min-height:270px}
+#dice-root .dice-canvas{display:block;width:auto;height:auto;max-width:100%;max-height:100%;border:0;border-radius:12px;object-fit:contain;touch-action:none}
+@supports(width:1cqh){#dice-root .dice-stage .dice-canvas{width:min(100%,162.16cqh);height:auto}#dice-root .dice-stage.duel .dice-canvas{width:min(100%,81.08cqh);height:auto}}
+#dice-root .dice-combat-dock{flex:none;padding:6px;border:1px solid var(--dice-line);background:#121419;border-radius:18px;display:flex;flex-direction:column;gap:4px}
+#dice-root .dice-context{min-height:25px;font-size:10px;line-height:1.3;color:#b9bfce;padding:0 3px;overflow-wrap:anywhere}
+#dice-root .dice-action-grid{display:grid;grid-template-columns:76px minmax(0,1fr) 76px;gap:5px;align-items:stretch}
+#dice-root .dice-ability{min-height:55px;background:#91caff0d;color:#a6d9ff;border:1px solid #91caff33;border-radius:12px;padding:4px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:10px;font-weight:700;font-variant-numeric:tabular-nums}
+#dice-root .dice-ability[data-dice="boost"]{color:#ffd593;border-color:#ffd59333;background:#ffd5930d}
+#dice-root .dice-ability.active{opacity:1;border-color:currentColor}
+#dice-root .dice-ability .dice-icon{width:17px;height:17px}
+#dice-root .dice-tactic-name{font-size:9px;line-height:1.05;white-space:nowrap}
+#dice-root .dice-summon{font-size:13px;min-height:48px;padding:4px}
+#dice-root .dice-summon .dice-icon{width:17px;height:17px}
+#dice-root .dice-power-heading{margin:3px 1px 0}
+#dice-root .dice-power-heading small{font-size:9px;letter-spacing:.5px}
+#dice-root .dice-power-deck{margin:0;gap:4px}
+#dice-root .dice-power-deck .dice-card{padding:3px 1px}
+#dice-root .dice-power-deck .dice-card svg{max-width:33px}
+#dice-root .dice-power-deck .dice-card b{font-size:9px}
+#dice-root .dice-power-deck .dice-card small{font-size:9px;margin-top:2px}
+#dice-root .dice-bars{display:flex;gap:2px;justify-content:center;margin:4px 0 0}
+#dice-root .dice-bars i{width:6px;height:3px;border-radius:2px;background:#ffffff18}
+#dice-root .dice-notice{font-size:10px;line-height:1.3;margin:0;text-align:center;color:#e5e8f2}
+#dice-root .dice-notice:empty,#dice-root [data-dice-lab]:empty,#dice-root [data-dice-result]:empty,#dice-root [data-dice-dialog]:empty{display:none}
+#dice-root .dice-training-actions{display:flex;gap:5px}
+#dice-root .dice-training-actions button{flex:1;min-height:29px;font-size:10px;padding:4px}
+#dice-root .dice-labgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#dice-root select{background:#1c1f2a;border:1px solid #ffffff20;padding:9px;border-radius:10px;font-size:11px}
+#dice-root .dice-lesson{flex:none;margin:0;padding:7px 10px;border-color:#75e9a055;background:#75e9a010;display:grid;gap:4px;font-size:12px;line-height:1.35}
+#dice-root .dice-lesson small{color:#75e9a0}
+#dice-root .dice-dialog-backdrop,#dice-root [data-dice-result]:not(:empty){position:absolute;inset:0;z-index:12;display:grid;place-items:center;padding:18px;background:#000a;backdrop-filter:blur(8px)}
+#dice-root .dice-dialog,#dice-root [data-dice-result]>.dice-panel{width:100%;max-width:360px;background:#17191f;border:1px solid #ffffff25;border-radius:24px;padding:20px;text-align:center;box-shadow:0 15px 55px #0009}
+#dice-root .dice-dialog button,#dice-root [data-dice-result] button{width:100%;margin-top:9px}
+#dice-root .dice-dialog p{margin:10px 0}
+@media(max-width:350px){#dice-root .dice-top{padding-inline:9px}#dice-root .dice-body:not(.dice-battle-body){padding-inline:9px}#dice-root .dice-balance{padding-inline:5px}#dice-root .dice-top-actions{gap:4px}#dice-root .dice-iconbtn{width:35px;height:35px}#dice-root .dice-small b{font-size:9px}}
+@media(max-height:680px){#dice-root .dice-stage{min-height:155px}#dice-root .dice-stage.duel{min-height:225px}#dice-root .dice-battle-stats strong{font-size:17px}#dice-root .dice-combat-dock{padding:4px;gap:3px}#dice-root .dice-power-deck .dice-card svg{max-width:26px}#dice-root .dice-context{font-size:9px;min-height:22px}#dice-root .dice-action-grid{grid-template-columns:69px minmax(0,1fr) 69px}#dice-root .dice-ability,#dice-root .dice-summon{min-height:42px}}
+@media(prefers-reduced-motion:reduce){#dice-root button{transition:none}#dice-root .dice-hero-art svg{animation:none}}
+
+#dice-root .dice-canvas,#dice-root .dice-preview canvas{image-rendering:auto;display:block;touch-action:none}
+#dice-root .dice-preview canvas{pointer-events:none}
+
+/* Original NORA dice skins: keep rank pips readable at small sizes. */
+#dice-root .dice-card svg{filter:drop-shadow(0 3px 4px #0006)}
+#dice-root .dice-collect .dice-rarity{letter-spacing:.35px}
+#dice-root .dice-die-hero .dice-hero-art{filter:drop-shadow(0 8px 13px #0007)}
+
+/* DICE UI audit: isolate game chrome from global nav/header. */
+body:has(#app[data-screen="dice"]) :is(#desktop-header,#desktop-sidebar,#desktop-context){display:none!important}
+#app[data-screen="dice"]{z-index:20;transform:none!important;align-items:stretch!important;box-sizing:border-box}
+#dice-root{max-height:100%;height:100%;flex:1 1 0;min-width:0;line-height:1.35}
+#dice-root .dice-top{position:relative;inset:auto;z-index:5;flex:0 0 auto;min-height:54px;padding:5px 12px 7px;background:var(--dice-bg);border:0;backdrop-filter:none}
+#dice-root .dice-brand{flex:1;overflow:hidden}
+#dice-root .dice-brand>div{min-width:0}
+#dice-root .dice-brand strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#dice-root .dice-top-actions{flex:0 0 auto}
+#dice-root .dice-iconbtn{flex:none;width:44px;height:44px;min-height:44px;max-width:44px;line-height:1;padding:0!important;margin:0!important}
+#dice-root .dice-top .dice-chip{height:44px;min-height:44px;min-width:44px}
+#dice-root .dice-balance{max-width:104px;min-width:0;height:36px;padding:0 6px}
+#dice-root .dice-balance b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#dice-root .dice-body{flex:1 1 0;min-height:0;overflow-y:auto;overflow-x:hidden;position:relative;padding-bottom:12px}
+#dice-root .dice-nav{position:static!important;inset:auto!important;flex:0 0 auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:auto;min-width:0;max-width:none;margin:4px 10px 8px;padding:4px;box-shadow:none;z-index:auto;transform:none!important}
+#dice-root .dice-nav button{min-width:0;min-height:48px;margin:0;padding:4px;line-height:1.1;letter-spacing:0}
+#dice-root .dice-nav button>.dice-icon{width:20px;height:20px;margin:0}
+#dice-root .dice-footer{flex:none;background:var(--dice-bg);padding:6px 12px;display:grid;gap:7px;min-width:0}
+#dice-root .dice-arena-footer{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}
+#dice-root .dice-mode-select{display:flex;align-items:center;justify-content:space-between;gap:5px;min-height:49px;min-width:0;text-align:left;background:var(--dice-panel);border:1px solid var(--dice-line);border-radius:14px;padding:7px 10px;margin:0}
+#dice-root .dice-mode-select span:first-child{min-width:0}
+#dice-root .dice-mode-select b{font-size:13px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#dice-root .dice-mode-select small{font-size:9px}
+#dice-root .dice-primary,#dice-root .dice-secondary,#dice-root .dice-chip,#dice-root .dice-mode,#dice-root .dice-ability{margin:0;line-height:1.2;letter-spacing:0;max-width:100%;overflow-wrap:anywhere;box-shadow:none}
+#dice-root .dice-mode{margin:6px 0}
+#dice-root .dice-mode-copy{overflow:hidden}
+#dice-root .dice-mode-copy small{white-space:normal}
+#dice-root .dice-card b{white-space:normal;overflow-wrap:anywhere;line-height:1.1;min-height:2.2em;display:flex;align-items:center;justify-content:center;text-align:center;width:100%}
+#dice-root .dice-collect .dice-rarity{min-height:1.2em}
+#dice-root .dice-card small{white-space:nowrap}
+#dice-root .dice-filters{display:flex;flex-wrap:wrap;overflow:visible}
+#dice-root .dice-filters .dice-chip{min-height:36px}
+#dice-root .dice-section-line{flex-wrap:wrap}
+#dice-root[data-dice-screen="battle"] .dice-top{padding:3px 8px;min-height:49px}
+#dice-root[data-dice-screen="battle"] .dice-top .dice-iconbtn{width:44px;height:44px}
+#dice-root .dice-match-title{flex:1;min-width:0;display:grid;justify-items:center;gap:1px}
+#dice-root .dice-match-title strong{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+#dice-root .dice-match-title .dice-health{font-size:12px;line-height:1}
+#dice-root .dice-battle-hud{flex:none;padding:0 8px}
+#dice-root .dice-battle-stats{margin:2px 0;gap:4px}
+#dice-root .dice-battle-stats>div{padding:4px 2px}
+#dice-root .dice-bossbrief{min-height:17px;height:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:1px 3px}
+#dice-root .dice-battle-body{padding:2px 8px;overflow:hidden;flex:1 1 0;min-height:0;display:flex}
+#dice-root .dice-stage,#dice-root .dice-stage.duel{flex:1 1 0;min-height:0;min-width:0;width:100%}
+#dice-root .dice-stage .dice-canvas{max-width:100%;max-height:100%;height:auto;aspect-ratio:360/222}
+#dice-root .dice-stage.duel .dice-canvas{aspect-ratio:360/444}
+#dice-root .dice-combat-dock{flex:none;margin:2px 8px 7px;padding:5px;gap:4px}
+#dice-root .dice-context{height:28px;min-height:28px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:14px;font-size:10px}
+#dice-root .dice-action-grid{grid-template-columns:minmax(61px,1fr) minmax(0,2fr) minmax(61px,1fr)}
+#dice-root .dice-ability,#dice-root .dice-summon{min-height:50px;height:50px;overflow:hidden}
+#dice-root .dice-summon{white-space:normal;gap:3px;font-size:12px}
+#dice-root .dice-tactic-name{white-space:normal;text-align:center;font-size:9px}
+#dice-root .dice-power-heading{margin:0;flex-wrap:nowrap}
+#dice-root .dice-power-deck .dice-card{min-height:62px;padding:3px 1px}
+#dice-root .dice-power-deck .dice-card b{font-size:9px;min-height:2.2em}
+#dice-root .dice-power-deck .dice-card svg{max-width:29px}
+#dice-root .dice-training-actions button{min-height:32px}
+#dice-root .dice-lesson{margin:2px 8px;padding:5px 8px;font-size:11px;line-height:1.25}
+#dice-root [data-dice-dialog]:not(:empty),#dice-root [data-dice-lab]:not(:empty),#dice-root [data-dice-result]:not(:empty){position:absolute;inset:0;z-index:12;display:grid;place-items:center;min-height:0}
+#dice-root .dice-dialog-backdrop{padding:12px;overflow:hidden}
+#dice-root .dice-dialog,#dice-root [data-dice-result]>.dice-panel{max-height:100%;overflow:auto;overscroll-behavior:contain}
+#dice-root .dice-lab-dialog{display:flex;flex-direction:column;overflow:hidden;padding:0;min-height:0}
+#dice-root .dice-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;padding:12px;border-bottom:1px solid var(--dice-line)}
+#dice-root .dice-dialog-head h2{font-size:20px}
+#dice-root .dice-dialog-head .dice-iconbtn{width:44px;height:44px;min-height:44px;margin:0}
+#dice-root .dice-dialog-content{min-height:0;overflow:auto;padding:12px}
+#dice-root .dice-dialog-content button{margin:0}
+#dice-root .dice-dialog-content>.dice-primary{margin-top:8px}
+@media(max-width:350px){#dice-root .dice-top{padding-inline:7px;gap:4px}#dice-root .dice-top-actions{gap:4px}#dice-root .dice-brand-mark{display:none}#dice-root .dice-brand strong{font-size:17px}#dice-root .dice-balance{max-width:78px;font-size:11px}#dice-root .dice-top .dice-iconbtn{width:40px;height:44px}#dice-root .dice-body:not(.dice-battle-body){padding-inline:10px}}
+@media(max-height:630px){#dice-root .dice-top{min-height:48px;padding-block:2px}#dice-root .dice-nav{margin-bottom:4px}#dice-root .dice-nav button{min-height:42px}#dice-root .dice-power-deck .dice-card svg{max-width:23px}#dice-root .dice-power-deck .dice-card{min-height:54px}#dice-root .dice-combat-dock{gap:2px;padding:3px;margin-bottom:3px}#dice-root .dice-context{height:24px;min-height:24px;line-height:12px}#dice-root .dice-action-grid .dice-ability,#dice-root .dice-action-grid .dice-summon{height:44px;min-height:44px}#dice-root .dice-training-actions button{min-height:26px}}
+@media(orientation:landscape) and (max-height:520px){#dice-root[data-dice-screen="battle"]{display:grid;grid-template-columns:minmax(0,1fr) minmax(230px,42%);grid-template-rows:auto auto minmax(0,1fr)}#dice-root[data-dice-screen="battle"] .dice-top{grid-column:1/-1}#dice-root .dice-battle-hud{grid-column:1;grid-row:2}#dice-root .dice-battle-body{grid-column:1;grid-row:3}#dice-root .dice-combat-dock{grid-column:2;grid-row:2/4;overflow:auto}#dice-root[data-dice-screen="battle"]:has(.dice-lesson){grid-template-rows:auto auto auto minmax(0,1fr)}#dice-root .dice-lesson{grid-column:1;grid-row:3}#dice-root[data-dice-screen="battle"]:has(.dice-lesson) .dice-battle-body{grid-row:4}#dice-root[data-dice-screen="battle"]:has(.dice-lesson) .dice-combat-dock{grid-row:2/5}}
+
+#dice-root .dice-dialog-head .dice-iconbtn{flex:0 0 44px!important;width:44px!important;max-width:44px!important}
+#dice-root .dice-stage .dice-canvas{min-height:0;min-width:0}
+
+/* Classic tabletop. The same white enamel faces appear in the deck and on the board. */
+#dice-root[data-dice-screen="battle"]{--dice-bg:#faf9f5;background:var(--dice-bg);color:#33343a}
+#dice-root .dice-match-top :is(.dice-iconbtn,.dice-chip){color:#36383f;background:white;border:1px solid #c9cac7}
+#dice-root .dice-battle-stats>div{background:white;border-color:#dcddd8;border-radius:6px;color:#303136}
+#dice-root .dice-battle-stats small,#dice-root .dice-power-heading small{color:#565960}
+#dice-root .dice-battle-stats>div:nth-child(2){background:#d1f6ed;border-color:#46af9e}
+#dice-root .dice-battle-stats>div:nth-child(2) strong{color:#14665c}
+#dice-root .dice-bossbrief{color:#5d5159}
+#dice-root .dice-stage{background:#faf9f5;border:0;border-radius:0}
+#dice-root .dice-combat-dock{background:#fff;border:1px solid #d5d5cf;border-radius:12px}
+#dice-root .dice-context{color:#555960}
+#dice-root .dice-action-grid{grid-template-columns:1fr minmax(100px,1.3fr) 1fr;align-items:center}
+#dice-root .dice-summon{background:#126e66;color:white;border:2px solid #0a524c;border-radius:25px}
+#dice-root .dice-ability{background:#e8f4fa;color:#235e7b;border-color:#bed6e2}
+#dice-root .dice-ability[data-dice="boost"]{background:#fff3dc;color:#76510f;border-color:#decaa3}
+#dice-root .dice-power-deck .dice-card{background:#eeefed;border:1px solid #cbcdca;border-radius:7px;gap:0;justify-content:center}
+#dice-root .dice-power-deck .dice-card b{color:#363940;min-height:0}
+#dice-root .dice-power-deck .dice-card small{color:#145c58;margin:0}
+#dice-root .dice-power-deck .dice-card svg{height:clamp(25px,4.2dvh,42px);width:auto;max-width:100%}
+#dice-root .dice-power-deck .dice-card:disabled{opacity:.68}
+#dice-root[data-dice-screen="battle"] :is(.dice-dialog,.dice-panel,.dice-training-actions){color:#f4f4f7}
+#dice-root[data-dice-screen="deck"] .dice-collection{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+#dice-root[data-dice-screen="deck"] .dice-card{background:#eeefec;border:1px solid #cfd1ce;border-radius:8px;gap:1px}
+#dice-root[data-dice-screen="deck"] .dice-card b{color:#2e3037}
+#dice-root[data-dice-screen="deck"] .dice-card :is(small,.dice-rarity){color:#535660}
+#dice-root[data-dice-screen="deck"] .dice-card.chosen{box-shadow:inset 0 0 0 3px #187a70}
+#dice-root[data-dice-screen="deck"] .dice-in-deck{background:#1b7569;color:white}
+#dice-root[data-dice-screen="deck"] .dice-copy-meter{background:#c9ccc9;margin-top:3px}
+#dice-root[data-dice-screen="deck"] .dice-copy-meter span{background:#338a96}
+
+#dice-root:has(.dice-stage.duel) .dice-battle-stats>div:last-child{display:none}
+#dice-root:has(.dice-stage.duel) .dice-battle-stats{grid-template-columns:repeat(2,minmax(0,1fr))}

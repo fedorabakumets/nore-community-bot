@@ -1,0 +1,9 @@
+{
+  "name": "nora-dice-renderer",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "pixi.js": "8.23.0",
+    "esbuild": "0.25.12"
+  }
+}

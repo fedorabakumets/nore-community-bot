@@ -10,8 +10,8 @@ from community_bot.social_data import MAFIA_MIN, deal_mafia_roles, mafia_team
 def test_empty_profile_is_capped_at_silver() -> None:
     user = {
         "profile_name": "",
-        "age": None,
-        "hobbies": "",
+        "birth_date": None,
+        "city": "",
         "profile_bio": "",
         "avatar_file_id": "",
         "bio_warning": 1,
@@ -25,10 +25,9 @@ def test_empty_profile_is_capped_at_silver() -> None:
 def test_full_profile_unlocks_gold_and_shows_blocks() -> None:
     user = {
         "profile_name": "Нора",
-        "age": 22,
-        "hobbies": "кино",
+        "birth_date": '2003-01-01',
+        "city": "Москва",
         "profile_bio": "живу в чате",
-        "avatar_file_id": "file",
         "bio_warning": 1,
     }
     assert profile_fill_percent(user) == 100
@@ -36,8 +35,8 @@ def test_full_profile_unlocks_gold_and_shows_blocks() -> None:
     text = verification_text(user)
     assert "100%" in text
     assert "Имя" in text
-    assert "Описание" in text
-    assert "20%" in text
+    assert "О себе" in text
+    assert "25%" in text
     notices = profile_notices(user)
     assert notices == []
 
@@ -47,9 +46,9 @@ def test_shop_buttons_always_show_cookie_price_and_confirm() -> None:
     markup = shop_category_keyboard("reputation", prices)
     labels = [button.text for row in markup.inline_keyboard for button in row]
     assert any("🍪" in text and "12" in text for text in labels)
-    confirm = shop_confirm_keyboard("rep_shield", 12)
+    confirm = shop_confirm_keyboard("single-use-confirmation", 12)
     data = [button.callback_data for row in confirm.inline_keyboard for button in row]
-    assert "shop:ok:rep_shield" in data
+    assert "shop:pay:single-use-confirmation" in data
     assert any("12 🍪" in button.text for row in confirm.inline_keyboard for button in row)
 
 
@@ -84,8 +83,8 @@ async def test_reputation_plus_stops_at_silver_until_profile_complete(tmp_path) 
     gold = await db.get_user(2)
     assert int(gold["bio_auto_warn"]) == 1
     await db.update_profile(2, "profile_name", "Маша")
-    await db.update_profile(2, "age", 20)
-    await db.update_profile(2, "hobbies", "игры")
+    await db.update_profile(2, "birth_date", "2005-01-01")
+    await db.update_profile(2, "city", "Москва")
     await db.update_profile(2, "profile_bio", "описание")
     await db.update_profile(2, "avatar_file_id", "photo")
     nxt = await db.apply_reputation(1, 2, 5, date(2026, 9, 15))
@@ -107,7 +106,7 @@ async def test_already_gold_is_not_cut_down(tmp_path) -> None:
     assert nxt == 95
 
 
-async def test_wallet_table_lists_cookies_and_fee() -> None:
+async def test_compact_wallet_lists_balance_debt_and_fee() -> None:
     from community_bot.routers.wallet import wallet_text
 
     user = {
@@ -128,17 +127,15 @@ async def test_wallet_table_lists_cookies_and_fee() -> None:
             return []
 
     text = await wallet_text(DummyDb(), SimpleNamespace(restricted_reputation_threshold=0), user)
-    assert "<pre>" in text
-    assert "Печеньки" in text
-    assert "40" in text
-    assert "Долг" in text
-    assert "Итого" in text
-    assert "Комиссия" in text
+    assert "<pre>" not in text
+    assert "<b>40 🍪</b>" in text
+    assert "Просроченный долг: <b>5 🍪</b>" in text
+    assert "35 🍪" in text
+    assert "комиссия переводов <b>20%</b>" in text
 
 
 def test_private_copy_describes_blocks_not_button_colors() -> None:
     from community_bot.texts import (
-        APPLICATION_INTRO,
         GROUP_COMMANDS_TEXT,
         STORE_HELP_TEXT,
         WELCOME_MEMBER_TEXT,
@@ -151,8 +148,7 @@ def test_private_copy_describes_blocks_not_button_colors() -> None:
             WELCOME_TEXT,
             WELCOME_PENDING_TEXT,
             WELCOME_MEMBER_TEXT,
-            APPLICATION_INTRO,
-            GROUP_COMMANDS_TEXT,
+                GROUP_COMMANDS_TEXT,
             STORE_HELP_TEXT,
         ]
     ).casefold()

@@ -1,0 +1,247 @@
+{
+  "rich_message": {
+    "blocks": [
+      {
+        "type": "heading",
+        "size": 1,
+        "text": "🎧 Музыка в Норе"
+      },
+      {
+        "type": "blockquote",
+        "blocks": [
+          {
+            "type": "paragraph",
+            "text": "Твой трек в профиле, плеер в Mini App и «Моя волна» с музыкой по твоему вкусу."
+          }
+        ]
+      },
+      {
+        "type": "heading",
+        "size": 2,
+        "text": "💬 Музыка в чате"
+      },
+      {
+        "type": "photo",
+        "photo": {
+          "type": "photo",
+          "media": "attach://chat-row_jpg"
+        }
+      },
+      {
+        "type": "details",
+        "summary": "Профиль, «Мои треки» и поиск",
+        "blocks": [
+          {
+            "type": "list",
+            "items": [
+              {
+                "blocks": [
+                  {
+                    "type": "paragraph",
+                    "text": "Закрепи одну песню в карточке профиля. Её можно включить прямо в чате."
+                  }
+                ]
+              },
+              {
+                "blocks": [
+                  {
+                    "type": "paragraph",
+                    "text": "Открой «Мои треки», чтобы увидеть всю свою коллекцию."
+                  }
+                ]
+              },
+              {
+                "blocks": [
+                  {
+                    "type": "paragraph",
+                    "text": [
+                      "Напиши ",
+                      {
+                        "type": "code",
+                        "text": "Нора песня Кино Группа крови"
+                      },
+                      ", выбери трек в результатах и сохрани его."
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "heading",
+        "size": 2,
+        "text": "🎛 Плеер всегда под рукой"
+      },
+      {
+        "type": "collage",
+        "blocks": [
+          {
+            "type": "photo",
+            "photo": {
+              "type": "photo",
+              "media": "attach://mini-player_jpg"
+            }
+          },
+          {
+            "type": "photo",
+            "photo": {
+              "type": "photo",
+              "media": "attach://full-player_jpg"
+            }
+          }
+        ]
+      },
+      {
+        "type": "details",
+        "summary": "Как пользоваться плеером",
+        "blocks": [
+          {
+            "type": "list",
+            "items": [
+              {
+                "blocks": [
+                  {
+                    "type": "paragraph",
+                    "text": "Пока играет музыка, мини-плеер остаётся внизу Mini App при переходах между экранами."
+                  }
+                ]
+              },
+              {
+                "blocks": [
+                  {
+                    "type": "paragraph",
+                    "text": "Нажми на мини-плеер или потяни его вверх, чтобы открыть полноэкранный режим."
+                  }
+                ]
+              },
+              {
+                "blocks": [
+                  {
+                    "type": "paragraph",
+                    "text": "Сохраняй треки, перемешивай очередь или включай повтор. Можно отправить песню в чат и поставить её в профиль."
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "heading",
+        "size": 2,
+        "text": "🎵 Раздел «Музыка»"
+      },
+      {
+        "type": "collage",
+        "blocks": [
+          {
+            "type": "photo",
+            "photo": {
+              "type": "photo",
+              "media": "attach://overview_jpg"
+            }
+          },
+          {
+            "type": "photo",
+            "photo": {
+              "type": "photo",
+              "media": "attach://library_jpg"
+            }
+          }
+        ]
+      },
+      {
+        "type": "details",
+        "summary": "Что есть в разделе",
+        "blocks": [
+          {
+            "type": "list",
+            "items": [
+              {
+                "blocks": [
+                  {
+                    "type": "paragraph",
+                      "text": "Подборки, чарты, твоя коллекция, музыка друзей и история прослушиваний."
+                  }
+                ]
+              },
+              {
+                "blocks": [
+                  {
+                    "type": "paragraph",
+                      "text": "«Топ Норы» показывает, что слушают в сообществе. У артистов Норы есть отдельные страницы."
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "heading",
+        "size": 3,
+        "text": "🌊 Моя волна"
+      },
+      {
+        "type": "collage",
+        "blocks": [
+          {
+            "type": "photo",
+            "photo": {
+              "type": "photo",
+              "media": "attach://wave_jpg"
+            }
+          },
+          {
+            "type": "photo",
+            "photo": {
+              "type": "photo",
+              "media": "attach://wave-like_jpg"
+            }
+          }
+        ]
+      },
+      {
+        "type": "details",
+        "summary": "Как подбираются треки",
+        "blocks": [
+          {
+            "type": "list",
+            "items": [
+              {
+                "blocks": [
+                  {
+                    "type": "paragraph",
+                    "text": "У каждого своя подборка. Алгоритм учитывает, что ты слушаешь и сохраняешь, и предлагает новые треки по вкусу."
+                  }
+                ]
+              },
+              {
+                "blocks": [
+                  {
+                    "type": "paragraph",
+                    "text": "Понравилась песня? Нажми на сердечко прямо на волне."
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "skip_entity_detection": true
+  },
+  "reply_markup": {
+    "inline_keyboard": [
+      [
+        {
+          "text": "НОРА",
+          "url": "https://t.me/nora_community_bot?startapp=nora_to_music",
+          "style": "primary"
+        }
+      ]
+    ]
+  }
+}
