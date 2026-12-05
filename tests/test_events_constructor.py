@@ -1,9 +1,10 @@
 import asyncio
 import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
+from aiogram import Bot
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from aiogram.methods import EditMessageText, SendMessage, UnpinChatMessage
 from aiohttp import web
@@ -11,12 +12,14 @@ from aiohttp import web
 from community_bot import december_cabin, miniapp
 from community_bot.database import Database
 from community_bot.events_api import config, delete, editor, participants, public_events, publish, save, validate
+from community_bot.group_message_close import GroupCloseSendMiddleware
 from community_bot.rsvp import refresh_event_markup
 from community_bot.shop_api import purchase, quote
+from tests.test_private_rich import RecordingSession
 
 
 @pytest.fixture
-async def env(tmp_path, monkeypatch):
+async def env(tmp_path):
     db = Database(tmp_path / 'events.db')
     await db.initialize()
     for uid in (1, 2, 3):
@@ -24,9 +27,10 @@ async def env(tmp_path, monkeypatch):
         await db.execute("UPDATE users SET cookies=100,reputation=100,profile_name='Имя',birth_date='2000-01-01',"
                          "city='Москва',profile_bio='Описание',avatar_file_id='photo' WHERE user_id=?", (uid,))
     bot = SimpleNamespace(**{method: AsyncMock(return_value=SimpleNamespace(message_id=123)) for method in (
-        'send_message', 'send_photo', 'send_video', 'send_poll', 'pin_chat_message', 'unpin_chat_message',
+        'send_message', 'send_rich_message', 'send_photo', 'send_video', 'send_poll',
+        'pin_chat_message', 'unpin_chat_message',
         'edit_message_text', 'edit_message_caption', 'edit_message_media', 'edit_message_reply_markup')})
-    monkeypatch.setattr('community_bot.stickers.send_context_sticker', AsyncMock(return_value=True))
+    bot.me = AsyncMock(return_value=SimpleNamespace(username='NoraBot'))
     settings = SimpleNamespace(is_owner=lambda uid: uid == 1, owner_ids={1}, moderator_ids=set(),
                                community_chat_id=-100123, timezone='Europe/Moscow', restricted_reputation_threshold=0)
     return SimpleNamespace(db=db, bot=bot, settings=settings)
@@ -68,21 +72,26 @@ async def test_december_event_publish_and_rsvp(env, monkeypatch, stored_username
         3: SimpleNamespace(user=SimpleNamespace(id=3, username="another_alice", is_bot=False)),
     }
     env.bot.get_chat_member = AsyncMock(side_effect=lambda chat, uid: members[uid])
-    env.bot.send_photo.return_value = SimpleNamespace(message_id=123, photo=[SimpleNamespace(file_id="cover")])
+    env.bot.send_rich_message.return_value.rich_message = SimpleNamespace(
+        blocks=[SimpleNamespace(photo=[SimpleNamespace(file_id="cover")])],
+    )
     backup = AsyncMock(return_value=True)
     monkeypatch.setattr(december_cabin, "verify_requested_release_backup", backup)
     await december_cabin.publish_meetup(env.db, env.settings, env.bot)
     await december_cabin.publish_meetup(env.db, env.settings, env.bot)
     backup.assert_awaited_once()
-    env.bot.send_photo.assert_awaited_once()
-    env.bot.pin_chat_message.assert_awaited_once_with(env.settings.community_chat_id, 123, disable_notification=False)
+    env.bot.send_rich_message.assert_awaited_once()
+    env.bot.pin_chat_message.assert_awaited_once_with(env.settings.community_chat_id, 123, disable_notification=True)
     eid = december_cabin.EVENT_ID
     url = f"https://t.me/NoraBot?startapp=nora_event_{eid}"
-    published = env.bot.send_photo.await_args.kwargs
-    assert "<b>Что Нас там ждёт?</b>\n<blockquote>• Треск" in published["caption"]
-    assert "шашлыки.</blockquote>\nПоиграем" in published["caption"]
+    published = env.bot.send_rich_message.await_args.kwargs
+    blocks = published["rich_message"].blocks
+    assert blocks[0].type == "photo"
+    assert any(block.type == "blockquote" for block in blocks)
+    assert blocks[-1].buttons[0].callback_data == f"rsvp:{eid}"
     keyboard = published["reply_markup"].inline_keyboard
-    assert keyboard[0][0].url == url and keyboard[1][0].callback_data == f"rsvp:{eid}"
+    assert len(keyboard) == len(keyboard[0]) == 1
+    assert keyboard[0][0].text == "НОРА" and keyboard[0][0].url == url
     event = (await public_events(env.db, 3))[0]
     assert event["organizer"]["id"] == 2 and event["has_media"] and event["registration_only"]
     assert [block["kind"] for block in event["description_blocks"]] == ["text", "bold", "quote", "text"]
@@ -94,7 +103,7 @@ async def test_december_event_publish_and_rsvp(env, monkeypatch, stored_username
     env.bot.send_message.assert_awaited_once()
     assert env.bot.send_message.await_args.args[0] == 3
     assert env.bot.send_message.await_args.kwargs["reply_markup"].inline_keyboard[0][0].url == url
-    assert env.bot.edit_message_reply_markup.await_args.kwargs["reply_markup"].inline_keyboard[0][0].url == url
+    assert env.bot.edit_message_text.await_args.kwargs["reply_markup"].inline_keyboard[0][0].url == url
 
     monkeypatch.setattr(miniapp, "actor", AsyncMock(return_value={"user_id": 2}))
     env.bot.send_message.side_effect = TelegramForbiddenError(method=SendMessage(chat_id=2, text=""), message="blocked")
@@ -154,7 +163,7 @@ async def test_rich_event_keeps_nora_and_attendance_and_grants_scoped_editor(env
     new = fields()
     await save(Request(env, new, uid=2))
     draft = {"id": new["id"], "revision": 1}
-    env.bot.send_message.return_value = SimpleNamespace(message_id=789)
+    env.bot.send_rich_message.return_value = SimpleNamespace(message_id=789)
     with pytest.raises(web.HTTPForbidden):
         await publish(Request(env, {**draft, "notify": True}, uid=2))
     assert (await publish(Request(env, draft, uid=2))).status == 200
@@ -181,18 +190,30 @@ async def test_publish_idempotent_pin_poll_mentions_named_links_and_multiple_eve
     for uid in (1, 2, 3):
         await env.db.record_activity(uid, -100123, False)
     body = {'id': item['id'], 'revision': item['revision'], 'notify': True}
-    for _ in range(2):
-        assert (await publish(Request(env, body))).status == 200
-    assert env.bot.send_message.await_count == 2  # post and one emoji-mention batch
-    env.bot.pin_chat_message.assert_awaited_once()
-    env.bot.send_poll.assert_awaited_once()
-    text = env.bot.send_message.await_args_list[0].args[1]
-    assert '<b>Доп. информация</b>' in text and '>Как добраться</a>' in text and '&lt;друзей&gt;' in text
-    assert 'tg://user?id=2' in env.bot.send_message.await_args_list[1].args[1]
+    session = RecordingSession()
+    async with Bot("999:OFFLINE_EVENT_TEST", session=session) as bot:
+        bot.community_settings = env.settings
+        bot.community_db = env.db
+        bot.me = AsyncMock(return_value=SimpleNamespace(username="NoraBot"))
+        bot.session.middleware.register(GroupCloseSendMiddleware())
+        for _ in range(2):
+            assert (await publish(Request(SimpleNamespace(**{**vars(env), "bot": bot}), body))).status == 200
+    assert [method.__api_method__ for method in session.calls] == [
+        "sendRichMessage", "sendPoll", "pinChatMessage", "sendMessage",
+    ]
+    post, poll, _, mentions = session.calls
+    assert len(post.reply_markup.inline_keyboard) == len(post.reply_markup.inline_keyboard[0]) == 1
+    assert post.reply_markup.inline_keyboard[0][0].text == "НОРА"
+    blocks = post.rich_message.blocks
+    assert blocks[1].type == "expandable_blockquote" and blocks[1].blocks[0].text == "Встреча <друзей>"
+    assert "Как добраться" in blocks[2].model_dump_json()
+    assert [button.callback_data for button in blocks[-1].buttons] == [f"rsvp:{item['id']}"]
+    assert poll.reply_markup is None and [option.text for option in poll.options] == ["Шахматы", "Карты"]
+    assert mentions.reply_markup is None and "tg://user?id=2" in mentions.text
     # A second event is a separate active item; the first remains joinable.
     await create(env, {**fields(), 'id': 'e' + 'b' * 20})
     second = await env.db.get_studio_event('e' + 'b' * 20)
-    env.bot.send_message.return_value = SimpleNamespace(message_id=124)
+    env.bot.send_rich_message.return_value = SimpleNamespace(message_id=124)
     await publish(Request(env, {'id': second['event_id'], 'revision': second['revision']}))
     assert len(await public_events(env.db, 2)) == 2
 
@@ -206,7 +227,7 @@ async def test_capacity_atomic_free_and_paid_refunds_once_and_other_event_unaffe
     assert not await public_events(env.db, 2)
     b = {**fields(), 'id': 'e' + 'c' * 20, 'price': 20}
     paid = await create(env, b)
-    env.bot.send_message.return_value = SimpleNamespace(message_id=125)
+    env.bot.send_rich_message.return_value = SimpleNamespace(message_id=125)
     await publish(Request(env, {'id': paid['id'], 'revision': paid['revision']}))
     results = await asyncio.gather(*(env.db.pay_event_offer(paid['id'], uid, 20) for uid in (2, 3)))
     assert sum(ok for ok, _, _ in results) == 1
@@ -233,13 +254,13 @@ async def test_gifts_use_base_plus_ten_percent_and_revalidate_catalog(env):
 
 async def test_unknown_delivery_does_not_repeat_post(env):
     item = await create(env)
-    env.bot.send_message.side_effect = TimeoutError('Unknown delivery')
+    env.bot.send_rich_message.side_effect = TimeoutError('Unknown delivery')
     body = {'id': item['id'], 'revision': item['revision']}
     with pytest.raises(TimeoutError):
         await publish(Request(env, body))
     with pytest.raises(ValueError, match='не подтверждена'):
         await publish(Request(env, body))
-    assert env.bot.send_message.await_count == 1
+    assert env.bot.send_rich_message.await_count == 1
     assert (await config(env.db, item['id']))['post_sent'] == 'sending'
 
 
@@ -266,7 +287,7 @@ async def test_price_capacity_and_poll_protect_existing_participants(env):
         await save(Request(env, {**fields(), 'revision': 1, 'price': 10}))
     # Opening a second unlimited event never consumes another event's seats.
     second = await create(env, {**fields(), 'id': 'e' + 'd' * 20, 'capacity': 0})
-    env.bot.send_message.return_value = SimpleNamespace(message_id=124)
+    env.bot.send_rich_message.return_value = SimpleNamespace(message_id=124)
     await publish(Request(env, {'id': second['id'], 'revision': 1}))
     assert all(r[0] for r in await asyncio.gather(*(env.db.add_rsvp(second['id'], uid, 0) for uid in (2, 3))))
     with pytest.raises(ValueError, match='Лимит'):
@@ -283,3 +304,31 @@ async def test_join_uses_requested_event_not_current_selection(env):
     assert (await join_event(request)).status == 200
     assert await env.db.has_event_rsvp('first', 2)
     assert not await env.db.has_event_rsvp('second', 2)
+
+
+async def test_republish_reuses_event_and_skips_successful_sends_after_pin_failure(env):
+    item = await create(env, {**fields(), "poll": {"question": "Что берём?", "options": ["Шахматы", "Карты"]}})
+    eid = item["id"]
+    await env.db.execute("UPDATE studio_events SET message_id=45,status='active' WHERE event_id=?", (eid,))
+    cfg = await config(env.db, eid)
+    await env.db.set_bot_state(f"event_config:{eid}", json.dumps({
+        **cfg, "pinned": True, "poll_sent": True, "notify_0": True, "media_id": "cover", "media_type": "photo",
+    }))
+    await env.db.add_rsvp(eid, 2, 0, kind="rsvp")
+    env.bot.pin_chat_message.side_effect = [TimeoutError("pin response lost"), True]
+    calls = Mock()
+    for method in ("send_rich_message", "send_poll", "pin_chat_message", "unpin_chat_message", "send_message"):
+        calls.attach_mock(getattr(env.bot, method), method)
+    request = Request(env, {"id": eid, "revision": 1})
+    with pytest.raises(TimeoutError):
+        await publish(request, replace_legacy=True)
+    for _ in range(2):
+        result = await publish(request, replace_legacy=True)
+        assert json.loads(result.body)["message_id"] == 123
+    assert [call[0] for call in calls.mock_calls] == [
+        "send_rich_message", "send_poll", "pin_chat_message", "pin_chat_message", "unpin_chat_message",
+    ]
+    blocks = env.bot.send_rich_message.await_args.kwargs["rich_message"].blocks
+    assert blocks[0].photo.media == "cover" and blocks[-1].buttons[0].text == "Я буду (1)"
+    assert await env.db.has_event_rsvp(eid, 2)
+    assert (await config(env.db, eid))["legacy_unpinned"]

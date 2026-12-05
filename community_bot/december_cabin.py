@@ -110,7 +110,6 @@ async def publish_meetup(db, settings, bot):
     await events_api.publish(
         EventRequest(db, settings, bot, {"id": EVENT_ID, "revision": event["revision"]}),
         photo=FSInputFile(COVER) if event["message_id"] < 0 else None,
-        send_sticker=False,
     )
     event = await db.get_studio_event(EVENT_ID)
     logger.info("December meetup published and pinned: chat=%s message=%s", event["chat_id"], event["message_id"])
@@ -139,7 +138,7 @@ async def upgrade_meetup(db, settings, bot):
         if cfg.get("rich_post") and not cfg.get("previous_message_id"):
             return
         if not cfg.get("rich_post"):
-            payload = await events_api.rich_registration_payload(db, event, cfg)
+            payload = await events_api.rich_event_payload(db, event, cfg)
             with keep_in_chat():
                 await apply_rich_post(db, bot, event, cfg, payload)
 

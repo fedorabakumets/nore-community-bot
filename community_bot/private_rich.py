@@ -183,7 +183,7 @@ class RichHTML(HTMLParser):
             if isinstance(part, dict) and "_block" in part:
                 flush()
                 kind = part["_block"]
-                if kind in {"pre", "expandable_blockquote"}:
+                if kind == "pre":
                     result.append({"type": kind, "text": part["text"]})
                 else:
                     result.append({"type": kind, "blocks": [{"type": "paragraph", "text": part["text"]}]})

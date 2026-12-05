@@ -164,6 +164,18 @@ _like_limit_notices: dict[int, float] = {}
 _LIKE_NOTICE_COOLDOWN = 1800
 
 
+@router.message(F.pinned_message)
+async def hide_event_pin_notice(message: Message, db: Database, settings: Settings, bot: Bot) -> None:
+    if message.chat.id != settings.community_chat_id or not message.from_user or message.from_user.id != bot.id:
+        raise SkipHandler
+    from community_bot.events_api import is_rich_event_post
+
+    if not await is_rich_event_post(db, message.chat.id, message.pinned_message.message_id):
+        raise SkipHandler
+    with contextlib.suppress(TelegramAPIError):
+        await message.delete()
+
+
 @router.chat_join_request()
 async def community_join_request(request: ChatJoinRequest, db: Database, settings: Settings) -> None:
     """Record referrals while Telegram admins review requests."""
