@@ -340,7 +340,8 @@ window.NoraLiquidNav = (() => {
     const position = state(), stretch = state(), lift = state();
     let selected, box, geometry, optics, pointer, frame = 0, last = 0, lastSample = -Infinity;
     let waitingSample = true, measure = true, initialized = false, dynamic = false;
-    let retry = true, suppressClick = false, trackUntil = 0;
+    let retry = true, suppressClick = false, trackUntil = 0, scrollEnd = 0;
+    let previousY = scrollY, scrollRun = 0, lastGeometry;
 
     function wake() {
       if (!controller.signal.aborted && !frame && !document.hidden) frame = requestAnimationFrame(paint);
@@ -351,6 +352,38 @@ window.NoraLiquidNav = (() => {
     }
     function invalidateBackdrop() {
       if (optics) invalidate();
+    }
+    function showDock() {
+      clearTimeout(scrollEnd);
+      scrollRun = 0;
+      if (!nav.hasAttribute('data-scroll-away')) return;
+      nav.removeAttribute('data-scroll-away');
+      invalidate();
+    }
+    function onScroll(event) {
+      // Only document scrolling can move the dock. Carousel and sheet scroll
+      // events still invalidate the optics when it is on screen.
+      if (event.target !== document) {
+        invalidateBackdrop();
+        return;
+      }
+      const y = Math.max(0, scrollY);
+      const delta = y - previousY;
+      previousY = y;
+      if (!delta) return;
+      if (y < 12 || nav.inert || pointer || nav.matches(':has(:focus-visible)') ||
+          document.querySelector('dialog[open]')) {
+        showDock();
+        invalidateBackdrop();
+        return;
+      }
+      scrollRun = Math.sign(delta) === Math.sign(scrollRun) ? scrollRun + delta : delta;
+      if (scrollRun < -9) showDock();
+      else if (scrollRun > 26) nav.setAttribute('data-scroll-away', '');
+      if (nav.hasAttribute('data-scroll-away')) {
+        clearTimeout(scrollEnd);
+        scrollEnd = setTimeout(showDock, 420);
+      } else invalidateBackdrop();
     }
     function resize() {
       measure = true;
@@ -365,14 +398,17 @@ window.NoraLiquidNav = (() => {
     function paint(now) {
       frame = 0;
       const introducing = document.body.classList.contains('intro-playing');
-      if (!selected || (nav.inert && !introducing) || nav.offsetWidth === 0 ||
+      if (!selected || nav.hasAttribute('data-scroll-away') || (nav.inert && !introducing) || nav.offsetWidth === 0 ||
           getComputedStyle(nav).visibility !== 'visible' || (initialized && document.querySelector('dialog[open]'))) {
         last = 0;
         pointer = null;
         return;
       }
       if (measure || !geometry) {
-        box = nav.getBoundingClientRect();
+        const rect = nav.getBoundingClientRect();
+        const transform = getComputedStyle(nav).transform;
+        const offset = transform === 'none' ? 0 : new DOMMatrixReadOnly(transform).m42;
+        box = new DOMRect(rect.left, rect.top - offset, rect.width, rect.height);
         geometry = buttons.map(button => ({
           x: button.offsetLeft + button.offsetWidth / 2, y: button.offsetTop + button.offsetHeight / 2,
           width: button.offsetWidth, height: button.offsetHeight
@@ -405,24 +441,36 @@ window.NoraLiquidNav = (() => {
       const height = slot.height * (1 - stretch.value * .46 + raised * .19);
       const center = clamp(position.value, width / 2 - 3, box.width - width / 2 + 3);
       const y = slot.y - 7 * raised;
-      lens.style.width = slot.width + 'px';
-      lens.style.height = slot.height + 'px';
-      lens.style.transform = `translate3d(${center - slot.width / 2}px,${y - slot.height / 2}px,0)
-        scale(${width / slot.width},${height / slot.height})`;
-      const light = clamp(.20 + (center / box.width - .5) * .78 + position.velocity / 4200, -.77, .77);
-      nav.style.setProperty('--nav-light', `${(1 - center / box.width) * 100}%`);
-      if (optics) {
+      const shape = [center, y, width, height, raised];
+      const changed = !lastGeometry || shape.some((value, i) => value !== lastGeometry[i]);
+      const moving = move || deform || press;
+      const needsSample = waitingSample || dynamic || now < trackUntil;
+      let sampled = false;
+      // Reuse the last scene while the spring moves. The optical shape still
+      // follows the display, without rebuilding the DOM strip on its frames.
+      if (optics && needsSample && (!moving || lastSample === -Infinity) && now - lastSample >= 30) {
         try {
-          if ((waitingSample || dynamic || now < trackUntil) && now - lastSample >= 30) {
-            dynamic = optics.sample(getComputedStyle(canvas).color);
-            waitingSample = false;
-            lastSample = now;
-          }
+          dynamic = optics.sample(getComputedStyle(canvas).color);
+          waitingSample = false;
+          lastSample = now;
+          sampled = true;
+        } catch { fallback(); }
+      }
+      if (changed) {
+        lens.style.width = slot.width + 'px';
+        lens.style.height = slot.height + 'px';
+        lens.style.transform = `translate3d(${center - slot.width / 2}px,${y - slot.height / 2}px,0)
+          scale(${width / slot.width},${height / slot.height})`;
+        lastGeometry = shape;
+      }
+      if (optics && (changed || sampled)) {
+        try {
+          const light = clamp(.20 + (center / box.width - .5) * .78 + position.velocity / 4200, -.77, .77);
           optics.draw(center, y, width, height, raised, light);
           if (!nav.hasAttribute('data-refracting')) nav.setAttribute('data-refracting', '');
         } catch { fallback(); }
       }
-      if (move || deform || press || optics && (waitingSample || dynamic || now < trackUntil)) wake();
+      if (moving || optics && (waitingSample || dynamic || now < trackUntil)) wake();
       else last = 0;
     }
 
@@ -503,23 +551,29 @@ window.NoraLiquidNav = (() => {
     document.querySelectorAll('dialog').forEach(dialog => observers.observe(dialog, {
       attributes:true, attributeFilter:['open']
     }));
-    // Keep using the same optical layer during native scrolling. Multiple
-    // scroll events coalesce into the frame loop and its texture upload limit.
-    window.addEventListener('scroll', invalidateBackdrop, {...options,passive:true,capture:true});
+    window.addEventListener('scroll', onScroll, {...options,passive:true,capture:true});
     app.addEventListener('load', invalidateBackdrop, {...options,capture:true});
     app.addEventListener('play', invalidateBackdrop, {...options,capture:true});
     document.addEventListener('visibilitychange', invalidate, options);
-    document.addEventListener('focusin', keyboard, options);
-    document.addEventListener('focusout', () => requestAnimationFrame(keyboard), options);
+    document.addEventListener('focusin', event => {
+      if (nav.contains(event.target) && event.target.matches(':focus-visible')) showDock();
+      if (editable(event.target)) keyboard();
+    }, options);
+    document.addEventListener('focusout', event => {
+      if (editable(event.target)) requestAnimationFrame(keyboard);
+    }, options);
     window.visualViewport?.addEventListener('resize', keyboard, options);
     window.addEventListener('resize', keyboard, options);
     let viewportWidth = innerWidth, restingHeight = innerHeight;
     const viewportEvents = ['viewportChanged', 'safeAreaChanged', 'contentSafeAreaChanged', 'fullscreenChanged'];
     for (const event of viewportEvents) telegram?.onEvent?.(event, keyboard);
 
+    function editable(element) {
+      return element?.matches('input:not([type=button],[type=checkbox],[type=radio]),textarea,[contenteditable=true]');
+    }
     function keyboard() {
       if (controller.signal.aborted) return;
-      const input = document.activeElement?.matches('input:not([type=button],[type=checkbox],[type=radio]),textarea,[contenteditable=true]');
+      const input = editable(document.activeElement);
       const height = Math.min(innerHeight, visualViewport?.height || innerHeight, telegram?.viewportHeight || innerHeight);
       if (Math.abs(viewportWidth - innerWidth) > 40) {
         viewportWidth = innerWidth;
@@ -537,6 +591,7 @@ window.NoraLiquidNav = (() => {
         dimensions.disconnect();
         observers.disconnect();
         cancelAnimationFrame(frame);
+        showDock();
         for (const event of viewportEvents) telegram?.offEvent?.(event, keyboard);
         root.removeAttribute('data-nav-keyboard');
         fallback();
@@ -545,6 +600,7 @@ window.NoraLiquidNav = (() => {
         const button = buttons.find(item => item.dataset.tab === id);
         if (!button) return;
         if (selected !== button) {
+          showDock();
           selected = button;
           trackUntil = performance.now() + 290;
         }
