@@ -623,7 +623,7 @@ form label{font-size:14px;color:var(--poster-muted)}
   box-shadow:inset 0 1px 1px #ffffff96,inset 0 -1px 2px #ffffff3d,
     inset 0 0 0 1px #ffffff38,inset 0 4px 11px #ffffff12;
 }
-#nav[data-refracting]::before { opacity:0 }
+#nav[data-refracting]::before { visibility:hidden }
 #nav .nav-optics {
   position:absolute;
   inset:-20px;
@@ -634,6 +634,7 @@ form label{font-size:14px;color:var(--poster-muted)}
   opacity:0;
 }
 #nav[data-refracting] .nav-optics { opacity:1 }
+/* The red tint is clipped to the lens in both rendering modes. */
 #nav .nav-lens {
   position:absolute;
   inset:0 auto auto 0;
@@ -641,13 +642,10 @@ form label{font-size:14px;color:var(--poster-muted)}
   pointer-events:none;
   background:
     radial-gradient(ellipse at var(--nav-light,40%) 0%,#ffffff59,transparent 53%),
-    color-mix(in srgb,var(--nora-logo-red) 86%,transparent);
-  -webkit-backdrop-filter:blur(2px) saturate(135%);
-  backdrop-filter:blur(2px) saturate(135%);
+    color-mix(in srgb,var(--nora-logo-red) 82%,transparent);
   box-shadow:inset 0 1px 1px #ffffffaa,inset 0 -1px 2px #ffffff6b,
     inset 0 -5px 12px #60001c36,0 2px 7px #0005;
 }
-#nav[data-refracting] .nav-lens { opacity:0 }
 #nav button {
   position:relative;
   display:flex;
@@ -655,7 +653,6 @@ form label{font-size:14px;color:var(--poster-muted)}
   flex-direction:column;
   align-items:center;
   justify-content:center;
-  gap:3px;
   min-width:0;
   max-width:none;
   min-height:50px;
@@ -667,20 +664,14 @@ form label{font-size:14px;color:var(--poster-muted)}
   color:var(--nora-text,#f5f1ed);
   opacity:.86;
   touch-action:pan-y;
+  -webkit-tap-highlight-color:transparent;
   transition:opacity .18s ease, color .18s ease;
 }
 #nav button[aria-disabled="true"],#nav button.nav-preview-locked { opacity:.58 }
 #nav button.active { opacity:1;color:#fff;text-shadow:0 1px 2px #2c001a }
-#nav button .nav-label {
-  display:block;
-  margin:0;
-  color:inherit;
-  white-space:nowrap;
-  font:650 clamp(10px,2.8vw,11px)/1.1 var(--body-font,system-ui);
-}
 #nav button > svg,#nav .nav-profile-wrap {
-  width:23px;
-  height:23px;
+  width:28px;
+  height:28px;
   margin:0;
   color:inherit;
   transition:transform .19s cubic-bezier(.2,.8,.3,1);
@@ -688,20 +679,21 @@ form label{font-size:14px;color:var(--poster-muted)}
 #nav button.active > :is(svg,.nav-profile-wrap) { transform:scale(1.07) }
 #nav button:active > :is(svg,.nav-profile-wrap) { transform:scale(.91) }
 #nav button .nav-profile-photo {
-  width:23px;
-  height:23px;
+  width:28px;
+  height:28px;
   margin:0;
   border:1px solid var(--nora-divider);
   background:var(--nav-tint);
   color:var(--nora-text,#f5f1ed);
-  font-size:11px;
+  font-size:13px;
 }
+#nav button .nav-profile-photo:has(img) { border:0 }
 #nav button:focus-visible { outline:2px solid currentColor;outline-offset:-3px }
 body.nora-profile-music:has(#app[data-screen="lk"]) #nav { --nav-tint:var(--theme-music-control) }
 :root[data-nav-keyboard] :is(#nav,#nora-mini-player,#scroll-jump) { display:none!important }
 @media(prefers-reduced-transparency:reduce) {
   #nav::before { background:var(--nav-tint);backdrop-filter:none;-webkit-backdrop-filter:none }
-  #nav .nav-lens { background:var(--nora-logo-red);backdrop-filter:none;-webkit-backdrop-filter:none }
+  #nav .nav-lens { background:var(--nora-logo-red) }
 }
 @media(prefers-reduced-motion:reduce) {
   #nav button,#nav button > svg,#nav .nav-profile-wrap { transition:none }

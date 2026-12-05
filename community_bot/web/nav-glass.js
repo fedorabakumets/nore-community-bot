@@ -19,7 +19,6 @@ window.NoraLiquidNav = (() => {
     uniform vec2 density;
     uniform vec4 lens;
     uniform vec3 tint;
-    uniform vec3 brand;
     uniform vec2 light;
     uniform float lift;
 
@@ -76,15 +75,11 @@ window.NoraLiquidNav = (() => {
       // A quiet internal shadow separates the moving lens from the dock.
       base *= 1. - .18 * exp(-pow(max(0.,active.z-1.) * .31,2.));
       vec2 magnified = mix(p, lens.xy, .035 + lift * .055);
-      vec3 refracted = glass(magnified, active, 11. + 3. * lift, 31. + 8. * lift, .13);
-      float detail = dot(refracted - tint, vec3(.299,.587,.114));
-      // Keep the wordmark hue as the material. The scene modulates its
-      // brightness and the bevel adds the clear reflection.
-      vec3 focus = brand * (1. + clamp(detail, -.22, .42) * .28);
-      float reflection = pow(max(0.,dot(active.xy,light)),3.);
-      focus += vec3(1.,.88,.94) * exp(-max(0.,-active.z) * .43) * (.10 + .32 * reflection);
+      vec3 focus = glass(magnified, active, 11. + 3. * lift, 31. + 8. * lift, .13);
       float bridge = smoothstep(-.9,1.2,shell.z) * smoothstep(0.,2.8,join);
-      gl_FragColor = vec4(mix(base, focus, max(lensMask,bridge)), mask * (.67 + .24 * lensMask));
+      float alpha = mask * (.67 + .24 * lensMask);
+      vec3 color = mix(base, focus, max(lensMask,bridge));
+      gl_FragColor = vec4(color * alpha, alpha);
     }
   `;
 
@@ -234,7 +229,7 @@ window.NoraLiquidNav = (() => {
   }
 
   function renderer(canvas, app, wake) {
-    const gl = canvas.getContext('webgl', {alpha: true, antialias: false, premultipliedAlpha: false,
+    const gl = canvas.getContext('webgl', {alpha: true, antialias: false, premultipliedAlpha: true,
       depth: false, stencil: false, powerPreference: 'low-power'});
     if (!gl) return null;
     const compile = (type, src) => {
@@ -261,10 +256,9 @@ window.NoraLiquidNav = (() => {
     for (const axis of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, axis, gl.CLAMP_TO_EDGE);
     for (const filter of [gl.TEXTURE_MAG_FILTER, gl.TEXTURE_MIN_FILTER]) gl.texParameteri(gl.TEXTURE_2D, filter, gl.LINEAR);
 
-    const loc = Object.fromEntries(['size','density','lens','tint','brand','light','lift']
+    const loc = Object.fromEntries(['size','density','lens','tint','light','lift']
       .map(key => [key, gl.getUniformLocation(program, key)]));
     const band = document.createElement('canvas'), sample = backdrop(band, app, wake);
-    gl.uniform3fv(loc.brand, sample.tint(getComputedStyle(canvas).getPropertyValue('--nora-logo-red').trim()));
     let rect, currentColor, allocated = false, recovered = false;
     return {
       resize(box) {

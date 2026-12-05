@@ -593,9 +593,9 @@ function renderNav(selected, name) {
   const nav = $('#nav');
   if (!nav.firstElementChild) {
     nav.innerHTML = '<canvas class="nav-optics" aria-hidden="true"></canvas><i class="nav-lens" aria-hidden="true"></i>' +
-      navTabs.map(([id, title]) => `<button type="button" data-tab="${id}" aria-current="false">${id === 'lk' ?
+      navTabs.map(([id, title]) => `<button type="button" data-tab="${id}" aria-label="${NoraI18n.html(title)}" aria-current="false">${id === 'lk' ?
         '<span class="nav-profile-wrap"><span class="nav-profile-photo" data-own-avatar></span><i class="nav-unread-dot" aria-hidden="true"></i></span>' :
-        navTabIcon(id)}<span class="nav-label">${NoraI18n.html(title)}</span></button>`).join('');
+        navTabIcon(id)}</button>`).join('');
     liquidNav = window.NoraLiquidNav?.mount(nav, $('#app'), tg, selectDockTab);
   }
   const photo = nav.querySelector('[data-own-avatar]');
