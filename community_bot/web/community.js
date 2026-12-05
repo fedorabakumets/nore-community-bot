@@ -56,13 +56,28 @@ window.NoraCommunity = (() => {
       ${tile('chat',NoraI18n.html("Чат Норы"),chat,'data-tab="staffchat"')}
     </div>`;
   }
-  function screen() {
+  function nowMarkup() {
+    const live = window.NoraInteractive?.communityNow?.();
+    if (live) return live;
     const nextMeeting = data.events?.[0];
+    return nextMeeting ? `<button type="button" class="secondary community-next-meeting" data-home-event="${esc(nextMeeting.id)}">
+      ${navIcon('events')}<span><small>${NoraI18n.html("Ближайшая встреча")}</small><b>${esc(nextMeeting.title)}</b></span><i aria-hidden="true">›</i>
+    </button>` : '';
+  }
+  function refreshNow() {
+    const slot = $('#community-now');
+    if (!slot) return;
+    const html = nowMarkup();
+    if (slot.noraMarkup === html) return;
+    const focused = slot.contains(document.activeElement) && document.activeElement.id;
+    slot.noraMarkup = html;
+    slot.innerHTML = html;
+    if (focused) (document.getElementById(focused) || $('#community-friends-summary'))?.focus({preventScroll:true});
+  }
+  function screen() {
     return `<div class="community-heading nora-page-heading"><h1>${NoraI18n.html("Коммьюнити")}</h1>${NoraI18n.button()}</div>
+      <div id="community-now">${nowMarkup()}</div>
       <div class="community-actions">${window.NoraInteractive?.screen('friends') || ''}<section id="community-staff">${staff()}</section></div>
-      ${nextMeeting ? `<button type="button" class="secondary community-next-meeting" data-home-event="${esc(nextMeeting.id)}">
-        ${navIcon('events')}<span><small>${NoraI18n.html("Ближайшая встреча")}</small><b>${esc(nextMeeting.title)}</b></span><i aria-hidden="true">›</i>
-      </button>` : ''}
       ${launchTiles()}
       <section id="community-leaders" tabindex="-1" aria-labelledby="community-top-title">${leaders()}</section>
       <p class="footer-note" id="community-updated">${updatedLabel()}</p>
@@ -117,5 +132,5 @@ window.NoraCommunity = (() => {
     $('#community-top-results').innerHTML=leaderResults();
   });
   document.addEventListener('close',()=>{generation++;clearTimeout(debounce)},true);
-  return {screen,mount,search};
+  return {screen,mount,refreshNow,search};
 })();

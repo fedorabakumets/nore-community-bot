@@ -5388,6 +5388,64 @@ body.nora-mini-player-active:not(.nora-desktop):has(#nora-mini-player:not([hidde
   gap:6px 12px;
 }
 .community-heading:has(> .nora-language) h1 { margin:0 }
+#community-now:empty { display:none }
+:is(.community-online-friends,.community-open-lobby) {
+  margin:10px 0;
+  padding:10px 12px;
+  border:1px solid var(--nora-divider);
+  border-radius:18px;
+  background:var(--nora-surface);
+}
+#community-now :is(.community-online-friends,.community-open-lobby) h2 {
+  margin:0 0 6px;
+  font:700 15px/1.3 var(--body-font,system-ui);
+  color:var(--nora-secondary);
+}
+.community-online-list {
+  display:flex;
+  align-items:flex-start;
+  gap:8px;
+}
+.community-online-friend {
+  display:grid;
+  justify-items:center;
+  gap:5px;
+  flex:0 1 54px;
+  min-width:0;
+  padding:2px 0;
+  background:none;
+  color:var(--nora-text);
+}
+.community-online-avatar { position:relative }
+.community-online-avatar .person-avatar { width:40px;height:40px;margin:0 }
+.community-online-avatar::after {
+  content:"";
+  position:absolute;
+  right:0;
+  bottom:0;
+  width:12px;
+  height:12px;
+  border:2px solid var(--nora-surface);
+  border-radius:50%;
+  background:var(--nora-online,#39c77c);
+}
+.community-online-name {
+  max-width:100%;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  font:650 11px/1.3 var(--body-font,system-ui);
+}
+.community-online-more {
+  align-self:flex-start;
+  min-width:44px;
+  min-height:44px;
+  border-radius:50%;
+  background:var(--nora-control);
+  color:var(--nora-text);
+  font:700 12px/1 var(--body-font,system-ui);
+}
+.community-open-lobby .game-lobby-row { margin:0 }
 .community-next-meeting {
   display:flex;
   align-items:center;

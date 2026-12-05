@@ -101,6 +101,7 @@ window.NoraInteractive = (() => {
   const gameChoices = ["durak", "barricade", "poker", "dot", "dice", "rocket"];
   const lobbyLimit = 5;
   let lobbyRooms = null, lobbyLoading = false, lobbyError = "", showAllLobbies = false;
+  let lobbyCheckedAt = -Infinity;
 
   const gameGlyphs = {
     dice: `<g transform="rotate(-12 45 46)"><rect x="18" y="19" width="54" height="54" rx="11" fill="#2d303d" stroke="currentColor"/><rect x="22" y="23" width="46" height="46" rx="8" stroke="#ffffff" opacity=".25"/><g fill="#f1edf6" stroke="none"><circle cx="31" cy="32" r="4"/><circle cx="45" cy="46" r="4"/><circle cx="59" cy="60" r="4"/></g></g><g transform="rotate(15 76 64)"><rect x="58" y="46" width="34" height="34" rx="7" fill="#4b2633" stroke="#ff7895"/><circle cx="75" cy="63" r="5" fill="#ff9ab0" stroke="none"/></g>`,
@@ -237,8 +238,10 @@ window.NoraInteractive = (() => {
   }
 
   async function reloadLobbies() {
-    if (tab !== "games" || lobbyLoading) return;
+    if (lobbyLoading || !["games", "community"].includes(tab)) return;
+    if (tab === "community" && performance.now() - lobbyCheckedAt < 60000) return;
     lobbyLoading = true;
+    lobbyCheckedAt = performance.now();
     const refresh = $("#games-refresh");
     refresh?.setAttribute("aria-busy", "true");
     const previous = lobbyList();
@@ -251,6 +254,7 @@ window.NoraInteractive = (() => {
       lobbyLoading = false;
       refresh?.removeAttribute("aria-busy");
       if (previous !== lobbyList()) patchLobbies();
+      if (tab === "community") window.NoraCommunity?.refreshNow();
     }
   }
 
@@ -330,10 +334,42 @@ window.NoraInteractive = (() => {
     }[section];
     return `<article class="friend-row"><div class="friend-person"><button class="person-visit" data-person-view="${person.id}" aria-label="${NoraI18n.html("Открыть профиль")} ${esc(person.name)}"><span class="person-avatar" data-person-avatar="${person.id}" ${person.has_avatar===false?"data-avatar-unavailable":""}>${initials(person.name)}</span><span><b>${NoraPrefix(person.prefix)}${esc(person.name)}</b><small>${person.username ? "@" + esc(person.username) : NoraI18n.t("Участник Норы")}</small>${section==='friends'?`<small class="person-presence ${person.presence?.online?'online':''}">${esc(window.NoraPeople?.presenceLine(person.presence)||'')}</small>`:''}</span></button>${section === "friends" && person.available !== false ? `<button class="icon-button" data-friend-play="${person.id}" aria-label="${NoraI18n.html("Пригласить")} ${esc(person.name)} ${NoraI18n.html("в игру")}">${icon("game")}</button>` : ""}</div><div class="friend-row-actions">${section==='friends'?`<button class="text-btn" data-friend-transfer="${person.id}" data-friend-name="${esc(person.name)}">${NoraI18n.html("Перевести 🍪")}</button>`:''}${actions.map(([action, label]) => `<button class="${action === "accept" ? "friend-accept" : "text-btn"}" data-friend-action="${action}" data-person-id="${person.id}" ${pending ? "disabled" : ""}>${label}</button>`).join("")}</div></article>`;
   }
+  function onlineFriends() {
+    return (state.friends?.friends || []).filter(person => person.presence?.visible && person.presence.online);
+  }
+
+  function communityNow() {
+    const friends = onlineFriends();
+    if (friends.length) {
+      const shown = 4;
+      return `<section class="community-online-friends" aria-labelledby="community-online-title">
+        <h2 id="community-online-title">${NoraI18n.html("Друзья онлайн")}</h2>
+        <div class="community-online-list">
+          ${friends.slice(0, shown).map(person => `<button type="button" class="community-online-friend" id="online-friend-${person.id}"
+            data-person-view="${person.id}" aria-label="${NoraI18n.html("Открыть профиль")} ${esc(person.name)}">
+            <span class="community-online-avatar" aria-hidden="true">
+              <span class="person-avatar" data-person-avatar="${person.id}" ${person.has_avatar === false ? "data-avatar-unavailable" : ""}>${initials(person.name)}</span>
+            </span>
+            <span class="community-online-name">${esc(person.name)}</span>
+          </button>`).join("")}
+          ${friends.length > shown ? `<button type="button" class="community-online-more" data-tab="friends"
+            aria-label="${NoraI18n.html("Все друзья")}">+${number(friends.length - shown)}</button>` : ""}
+        </div>
+      </section>`;
+    }
+    const room = !lobbyError && lobbyRooms?.find(room =>
+      !room.locked && room.players < room.capacity &&
+      ((room.game === "durak" && room.action === "preview") || (room.game === "barricade" && room.action === "invite")));
+    return room ? `<section class="community-open-lobby" aria-labelledby="community-open-lobby-title">
+      <h2 id="community-open-lobby-title">${NoraI18n.html("Открытая игра")}</h2>
+      <ul class="game-lobby-list">${lobbyRow(room)}</ul>
+    </section>` : "";
+  }
+
   function friendsScreen() {
     const f = state.friends;
     const count = f?.friends?.length || 0;
-    const online = f?.friends?.filter((p) => p.presence?.online).length || 0;
+    const online = onlineFriends().length;
     const incoming = f?.incoming?.length || 0;
     const embedded = tab === "community";
     const search = ("<button class=\"secondary community-find\" data-community-search>" + NoraI18n.html("⌕ Найти участников") + "</button>");
@@ -591,7 +627,13 @@ window.NoraInteractive = (() => {
     }
     loadedAt[view] = performance.now();
     delete errors[view];
-    if (view === "friends") window.NoraDesktop?.renderContext();
+    if (view === "friends") {
+      window.NoraDesktop?.renderContext();
+      if (tab === "community") {
+        window.NoraCommunity?.refreshNow();
+        if (!onlineFriends().length) void reloadLobbies();
+      }
+    }
   }
   async function load(view, force = false, roomId = undefined) {
     if (!liveViews.has(view) || !auth || !data) return;
@@ -1103,6 +1145,7 @@ window.NoraInteractive = (() => {
     friendsCount: () => state.friends?.counts?.incoming || 0,
     gameShortcuts,
     activityBadge,
+    communityNow,
     loadDesktopFriends() {
       if (!fetching.friends && performance.now() - (loadedAt.friends ?? -Infinity) >= 30000) load("friends");
     },
