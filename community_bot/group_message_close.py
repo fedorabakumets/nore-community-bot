@@ -223,6 +223,10 @@ async def normalize_current_pin(bot, settings):
             chat = await bot.get_chat(settings.community_chat_id)
         post = chat.pinned_message
         if isinstance(post, Message) and post.from_user and post.from_user.id == bot.id:
+            from community_bot.events_api import is_rich_event_post
+
+            if await is_rich_event_post(bot.community_db, chat.id, post.message_id):
+                return
             await _migrate_current_pin(bot, post)
             await _set_pin_button(lambda client, method: client(method), bot, chat.id, post.message_id, pinned=True)
     except (TelegramAPIError, TimeoutError, OSError) as error:

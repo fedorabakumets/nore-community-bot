@@ -17,15 +17,17 @@ from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramFor
 from aiogram.types import (
     BufferedInputFile,
     InputMediaPhoto,
+    InputMediaVideo,
     InputRichBlockButtons,
     InputRichBlockPhoto,
+    InputRichBlockVideo,
     InputRichMessage,
     RichMessageButton,
 )
 from aiohttp import web
-from pydantic import ValidationError
 
 from community_bot.ephemeral import keep_in_chat
+from community_bot.group_message_close import without_group_close
 from community_bot.helpers import can_view_profile, has_permission, rank_of_user
 from community_bot.permissions import PERM_ADMIN_PANEL, PERM_MENTION, PERM_POST
 from community_bot.rsvp import event_lock, event_url, refresh_event_markup
@@ -126,25 +128,36 @@ def render_post(event, cfg, price):
     return text
 
 
-async def rich_registration_payload(db, event, cfg):
+async def rich_event_payload(db, event, cfg, *, photo=None):
     from community_bot.posting import compose_post_markup
     from community_bot.private_rich import text_blocks
 
+    eid = event["event_id"]
     active = event["status"] == "active"
-    state = {"cancelled": "❌ Мероприятие отменено", "disabled": "⏸ Запись приостановлена"}
+    state = {"cancelled": "Мероприятие отменено", "disabled": "⏸ Запись приостановлена"}
     banner = f"<b>{state[event['status']]}</b>\n" if not active else ""
+    offer = await db.get_event_offer(eid)
+    price = int(offer["price"]) if offer else 0
     blocks = []
-    if cfg.get("media_id"):
-        blocks.append(InputRichBlockPhoto(photo=InputMediaPhoto(media=cfg["media_id"])))
-    blocks.extend(text_blocks(banner + render_post(event, cfg, 0), "HTML", compact=False))
-    if active:
-        count = await db.event_participant_count(event["event_id"])
+    media_id = photo or cfg.get("media_id")
+    if media_id:
+        if cfg.get("media_type", event.get("media_type")) == "video" and not photo:
+            blocks.append(InputRichBlockVideo(video=InputMediaVideo(media=media_id)))
+        else:
+            blocks.append(InputRichBlockPhoto(photo=InputMediaPhoto(media=media_id)))
+    blocks.extend(text_blocks(banner + render_post(event, cfg, price), "HTML", compact=False))
+    if active and offer:
         blocks.append(InputRichBlockButtons(buttons=[
-            RichMessageButton(text=f"Я буду ({count})", callback_data=f"rsvp:{event['event_id']}", style="success"),
+            RichMessageButton(text=offer["button_text"], callback_data=f"evpay:{eid}", style="success"),
+        ]))
+    if active and event["rsvp_enabled"]:
+        count = await db.event_participant_count(eid)
+        blocks.append(InputRichBlockButtons(buttons=[
+            RichMessageButton(text=f"Я буду ({count})", callback_data=f"rsvp:{eid}", style="success"),
         ]))
     return {
         "rich_message": InputRichMessage(blocks=blocks, skip_entity_detection=True),
-        "reply_markup": compose_post_markup(cfg.get("post_buttons")) if active else None,
+        "reply_markup": compose_post_markup(cfg.get("post_buttons")),
     }
 
 
@@ -371,7 +384,8 @@ async def save(request, *, organizer_id=None, registration_only=False):
             raise ValueError("Для опубликованного поста сохраняется тип медиа. Создай новый пост для другого типа")
         cfg.update({k: values[k] for k in ("location", "capacity", "links", "poll")})
         text = render_post(values, cfg, values["price"])
-        check_post_length(text, bool(cfg.get("media_type")))
+        check_post_length(text, bool(old and old["message_id"] > 0 and not cfg.get("rich_post")
+                                     and cfg.get("media_type")))
         async with db.connect() as conn:
             await conn.execute("BEGIN IMMEDIATE")
             # Capacity/price rechecked under SQLite lock against native bot registrations too.
@@ -496,7 +510,7 @@ async def upload(request):
     return web.json_response({"token": token, "type": media["media_type"]})
 
 
-async def publish(request, *, photo=None, send_sticker=True):
+async def publish(request, *, photo=None, replace_legacy=False):
     await authorize(request)
     body = await request.json()
     db, bot, settings, uid = request.app["db"], request.app["bot"], request.app["settings"], request["actor"]["id"]
@@ -509,17 +523,22 @@ async def publish(request, *, photo=None, send_sticker=True):
             raise ValueError("Чат сообщества не настроен")
         if body.get("notify") and not await has_permission(db, settings, uid, PERM_MENTION):
             raise web.HTTPForbidden(reason="Для уведомлений нужно право упоминать участников")
-        offer = await db.get_event_offer(eid)
-        price = int(offer["price"]) if offer else 0
-        from community_bot.posting import compose_post_markup, send_studio_poll, send_studio_post
+        from community_bot.posting import send_studio_poll
+
+        replacing = replace_legacy and event["message_id"] > 0
+        if replacing and cfg.get("rich_post") and not cfg.get("legacy_message_id"):
+            raise ValueError("Для замены нужен исходный пост мероприятия")
+        post_key = "replacement_post_sent" if replacing else "post_sent"
+        poll_key = "replacement_poll_sent" if replacing else "poll_sent"
+        pin_key = "replacement_pinned" if replacing else "pinned"
 
         async def persist():
             await db.set_bot_state(config_key(eid), json.dumps(cfg, ensure_ascii=False))
 
         async def once(key, action):
-            stage = {"post_sent": "пост", "pinned": "закрепление", "poll_sent": "опрос"}.get(key, "уведомления")
+            stage = {post_key: "пост", pin_key: "закрепление", poll_key: "опрос"}.get(key, "уведомления")
             state = cfg.get(key)
-            if state == "sending" and key != "pinned":
+            if state == "sending" and key != pin_key:
                 raise ValueError(f"Доставка не подтверждена ({stage}). Проверь чат перед повторной публикацией")
             if state and state != "sending":
                 return None
@@ -529,78 +548,84 @@ async def publish(request, *, photo=None, send_sticker=True):
             try:
                 result = await action()
             except (TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter) as error:
-                cfg[key] = False
-                await persist()
-                logging.getLogger(__name__).warning("Event %s: %s rejected (%s)", eid, key, type(error).__name__)
-                raise ValueError(
-                    f"Telegram отклонил действие ({stage}). Проверь права бота и настройки поста"
-                ) from None
+                already_pinned = key == pin_key and isinstance(error, TelegramBadRequest) and any(
+                    reason in error.message.casefold() for reason in ("already pinned", "not modified")
+                )
+                if not already_pinned:
+                    cfg[key] = False
+                    await persist()
+                    logging.getLogger(__name__).warning("Event %s: %s rejected (%s)", eid, key, error.message)
+                    raise ValueError(
+                        f"Telegram отклонил действие ({stage}). Проверь права бота и настройки поста"
+                    ) from None
+                result = None
             cfg[key] = True
-            if key == "post_sent":
-                cfg["applied_media_id"] = cfg.get("media_id", "")
             await persist()
             return result
 
-        if event["message_id"] < 0:
-            if cfg.get("registration_only") and not cfg.get("post_buttons"):
-                username = (await bot.me()).username
-                if not username:
-                    raise ValueError("Для кнопки Норы нужно имя бота в Telegram")
-                cfg["post_buttons"] = [{"text": "Нора", "url": event_url(username, eid)}]
-            text = render_post(event, cfg, price)
+        if event["message_id"] < 0 or (replacing and not cfg.get("legacy_message_id")):
+            username = (await bot.me()).username
+            if not username:
+                raise ValueError("Для кнопки Норы нужно имя бота в Telegram")
+            cfg["post_buttons"] = [{"text": "НОРА", "url": event_url(username, eid)}]
             media_type = "photo" if photo else cfg.get("media_type", "")
-            check_post_length(text, bool(media_type))
-            markup = compose_post_markup(
-                cfg.get("post_buttons"), None if price else eid, pay=(f"Билет · {price} 🍪", eid) if price else None
-            )
-            with keep_in_chat():
-                # Persist Telegram's message ID before marking the send complete.
-                async def send():
-                    sent = await send_studio_post(
-                        bot,
-                        settings.community_chat_id,
-                        text,
-                        media_type,
-                        photo or cfg.get("media_id"),
-                        markup,
-                    )
-                    if photo:
-                        file_id = sent.photo[-1].file_id
-                        cfg.update(media_id=file_id, media_type="photo", cover_id=file_id)
-                    async with db.connect() as conn:
-                        await conn.execute(
-                            "UPDATE studio_events SET message_id=?,status='active',content_dirty=0,"
-                            "media_type=?,buttons_json=? WHERE event_id=?",
-                            (sent.message_id, media_type, json.dumps(cfg.get("post_buttons", [])), eid),
-                        )
-                        await conn.execute(
-                            "UPDATE event_offers SET message_id=? WHERE event_id=?", (sent.message_id, eid)
-                        )
-                        await conn.execute(
-                            "UPDATE bot_state SET value=? WHERE key=?",
-                            (json.dumps(cfg, ensure_ascii=False), config_key(eid)),
-                        )
-                        await conn.commit()
-                    event.update(message_id=sent.message_id, status="active")
+            payload = await rich_event_payload(db, {**event, "status": "active"}, cfg, photo=photo)
 
-                await once("post_sent", send)
+            async def send():
+                sent = await bot.send_rich_message(settings.community_chat_id, **payload)
+                if photo:
+                    file_id = sent.rich_message.blocks[0].photo[-1].file_id
+                    cfg.update(media_id=file_id, media_type="photo", cover_id=file_id)
+                if replacing:
+                    cfg["legacy_message_id"] = event["message_id"]
+                cfg.update(rich_post=True, applied_media_id=cfg.get("media_id", ""))
+                cfg[post_key] = True
+                async with db.connect() as conn:
+                    await conn.execute(
+                        "UPDATE studio_events SET message_id=?,status='active',content_dirty=0,markup_dirty=0,"
+                        "media_type=?,buttons_json=? WHERE event_id=?",
+                        (sent.message_id, media_type, json.dumps(cfg["post_buttons"]), eid),
+                    )
+                    await conn.execute(
+                        "UPDATE event_offers SET message_id=? WHERE event_id=?", (sent.message_id, eid)
+                    )
+                    await conn.execute(
+                        "UPDATE bot_state SET value=? WHERE key=?",
+                        (json.dumps(cfg, ensure_ascii=False), config_key(eid)),
+                    )
+                    await conn.commit()
+                event.update(message_id=sent.message_id, status="active")
+
+            with keep_in_chat(), without_group_close():
+                await once(post_key, send)
         elif event["status"] != "active":
             await db.execute(
                 "UPDATE studio_events SET status='active',content_dirty=1,markup_dirty=1 WHERE event_id=?", (eid,)
             )
-        await db.set_bot_state("current_studio_event", eid)
-        try:
             await refresh_event_markup(bot, db, eid)
-        except ValidationError:
-            # The post is already delivered; keep the dirty flag for synchronization.
-            logging.getLogger(__name__).warning("Event %s: Rich markup update deferred", eid)
-        await once(
-            "pinned",
-            lambda: bot.pin_chat_message(settings.community_chat_id, event["message_id"], disable_notification=False),
-        )
-        if cfg.get("poll"):
-            with keep_in_chat():
-                await once("poll_sent", lambda: send_studio_poll(bot, settings.community_chat_id, cfg["poll"]))
+
+        with keep_in_chat(), without_group_close():
+            if cfg.get("poll"):
+                await once(poll_key, lambda: send_studio_poll(bot, settings.community_chat_id, cfg["poll"]))
+            await once(
+                pin_key,
+                lambda: bot.pin_chat_message(
+                    settings.community_chat_id, event["message_id"], disable_notification=True,
+                ),
+            )
+            if replacing and not cfg.get("legacy_unpinned"):
+                try:
+                    await bot.unpin_chat_message(settings.community_chat_id, message_id=cfg["legacy_message_id"])
+                except TelegramBadRequest as error:
+                    if not any(reason in error.message.casefold() for reason in ("not pinned", "not found")):
+                        raise
+                cfg["legacy_unpinned"] = True
+                cfg["pinned"] = True
+                cfg["poll_sent"] = bool(cfg.get("poll"))
+                await persist()
+
+        if not replacing:
+            await db.set_bot_state("current_studio_event", eid)
         if body.get("notify"):
             if "notify_ids" not in cfg:
                 from community_bot.community_api import people
@@ -612,7 +637,7 @@ async def publish(request, *, photo=None, send_sticker=True):
                 text = "🎉 <b>Встречаемся в Норе!</b>\n" + " ".join(
                     f'<a href="tg://user?id={i}">🎟</a>' for i in ids[offset : offset + 25]
                 )
-                with keep_in_chat():
+                with keep_in_chat(), without_group_close():
                     await once(
                         f"notify_{offset}",
                         lambda t=text: bot.send_message(
@@ -620,12 +645,16 @@ async def publish(request, *, photo=None, send_sticker=True):
                         ),
                     )
                 await asyncio.sleep(0.05)
-        if send_sticker:
-            from community_bot.stickers import send_context_sticker
-
-            await send_context_sticker(bot, db, settings.community_chat_id, "event", event["message_id"])
     await db.log_admin_action(uid, "event_publish", eid, f"post={event['message_id']}")
     return web.json_response({"ok": True, "message": "Пост опубликован и закреплён", "message_id": event["message_id"]})
+
+
+async def is_rich_event_post(db, chat_id, message_id):
+    row = await db.fetchone(
+        "SELECT event_id FROM studio_events WHERE chat_id=? AND message_id=?",
+        (chat_id, message_id),
+    )
+    return bool(row and (await config(db, row["event_id"])).get("rich_post"))
 
 
 async def delete(request):
@@ -642,7 +671,8 @@ async def delete(request):
         if event["message_id"] > 0:
             await refresh_event_markup(request.app["bot"], db, eid)
             try:
-                await request.app["bot"].unpin_chat_message(event["chat_id"], event["message_id"])
+                with without_group_close():
+                    await request.app["bot"].unpin_chat_message(event["chat_id"], event["message_id"])
             except TelegramAPIError:
                 pass
     await db.log_admin_action(request["actor"]["id"], "event_cancel", eid, f"Возвращено {refund} 🍪")

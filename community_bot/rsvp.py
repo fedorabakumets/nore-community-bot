@@ -85,15 +85,17 @@ async def refresh_event_markup(bot, db: Database, event_id: str) -> bool:
     if not event:
         return False
     from community_bot.event_manager import sync_content
-    from community_bot.events_api import config, rich_registration_payload
+    from community_bot.events_api import config, rich_event_payload
+    from community_bot.group_message_close import without_group_close
+    from community_bot.reply_rich import bot_publication
 
     cfg = await config(db, event_id)
     if cfg.get("rich_post"):
         try:
-            with keep_in_chat():
+            with keep_in_chat(), without_group_close(), bot_publication():
                 await bot.edit_message_text(
                     chat_id=event["chat_id"], message_id=event["message_id"], parse_mode=None,
-                    **await rich_registration_payload(db, event, cfg),
+                    **await rich_event_payload(db, event, cfg),
                 )
         except TelegramBadRequest as error:
             if "message is not modified" not in error.message.casefold():
