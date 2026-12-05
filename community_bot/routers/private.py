@@ -82,7 +82,6 @@ from community_bot.keyboards import (
     ticket_keyboard,
 )
 from community_bot.permissions import (
-    PERMISSION_KEYS,
     PERM_ADMIN_PANEL,
     PERM_APPLICATIONS,
     PERM_AUDIT,
@@ -97,6 +96,7 @@ from community_bot.permissions import (
     PERM_ROLES_ASSIGN,
     PERM_ROLES_EDIT,
     PERM_TICKETS,
+    PERMISSION_KEYS,
     slugify_role,
 )
 from community_bot.private_rich import fresh_private_panel, send_private_copy, standalone_rich_message
