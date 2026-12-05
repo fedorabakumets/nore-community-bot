@@ -50,7 +50,7 @@ async def set_reaction(request: web.Request) -> web.Response:
     db, settings = request.app["db"], request.app["settings"]
     uid = request["actor"]["id"]
     if not await staff_allowed(db, settings, uid):
-        return web.json_response({"error": "Реакции доступны только команде Норы"}, status=403)
+        return web.json_response({"error": "Для реакций нужен доступ к расширенному режиму чата"}, status=403)
     chat_id = settings.community_chat_id
     if type(chat_id) is not int:
         return web.json_response({"error": "Чат Норы не настроен"}, status=503)

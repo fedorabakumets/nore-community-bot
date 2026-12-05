@@ -548,6 +548,46 @@ async def test_catalog_and_role_creation_use_shared_database(env):
     assert (await env.db.get_staff_role(role['slug']))['prefix_color'] == ''
 
 
+async def test_tester_access_is_configurable_from_admin_panel(env):
+    from community_bot.beta_games import dice_access
+    from community_bot.miniapp import overview
+    from community_bot.staff_chat import open_chat
+
+    class Request(dict):
+        app = {"db": env.db, "settings": env.settings, "bot": env.bot}
+
+    request = Request(actor={"id": 8})
+    await env.db.set_role(8, "tester")
+    await env.db.execute(
+        "UPDATE users SET profile_name='Тест', city='Москва', age=25 WHERE user_id=8",
+    )
+    view = await click(env, await env.bridge.open(env.actor), "Люди")
+    view = await click(env, view, "Права")
+    view = await click(env, view, "Список ролей")
+    view = await click(env, view, "Тестер")
+
+    async def assert_access(dice, chat):
+        assert (await dice_access(request)).status == (200 if dice else 403)
+        assert json.loads((await open_chat(request)).body)["mode"] == ("staff" if chat else "read")
+        data = json.loads((await overview(request)).body)
+        assert data["beta_games_available"] is dice
+        assert data["staff_chat_available"] is chat
+        assert data["admin_available"] is False
+        assert not await env.bridge.allowed(8)
+
+    await assert_access(False, False)
+    view = await click(env, view, "Dice · закрытая игра")
+    await assert_access(True, False)
+    view = await click(env, view, "Чат Норы · сообщения и реакции")
+    await assert_access(True, True)
+    await env.db.initialize()
+    await assert_access(True, True)
+    view = await click(env, view, "Dice · закрытая игра")
+    await assert_access(False, True)
+    await click(env, view, "Чат Норы · сообщения и реакции")
+    await assert_access(False, False)
+
+
 async def test_broadcast_copies_web_text_to_real_recipients_once(env):
     view = await click(env, await env.bridge.open(env.actor), 'Чат')
     view = await click(env, view, 'Рассылка')

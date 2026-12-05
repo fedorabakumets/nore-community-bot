@@ -82,6 +82,7 @@ from community_bot.keyboards import (
     ticket_keyboard,
 )
 from community_bot.permissions import (
+    PERMISSION_KEYS,
     PERM_ADMIN_PANEL,
     PERM_APPLICATIONS,
     PERM_AUDIT,
@@ -1730,6 +1731,9 @@ async def admin_role_toggle(callback: CallbackQuery, db: Database, settings: Set
     if not callback.data or not await _admin_callback(callback, db, settings, PERM_ROLES_EDIT):
         return
     _, _, slug, perm = callback.data.split(":", 3)
+    if perm not in PERMISSION_KEYS:
+        await callback.answer("Право не найдено.", show_alert=True)
+        return
     role = await db.get_staff_role(slug)
     if not role or slug == "owner":
         await callback.answer("Эту роль нельзя менять.", show_alert=True)

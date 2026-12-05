@@ -28,9 +28,13 @@ PERM_SEE_PRIVATE = "profile.see_private"
 PERM_PURGE = "mod.purge"
 PERM_CONTEST = "contest.cookies"
 PERM_COMMANDS = "commands.studio"
+PERM_DICE_ACCESS = "access.dice"
+PERM_STAFF_CHAT_ACCESS = "access.staff_chat"
 
 PERMISSIONS: tuple[tuple[str, str], ...] = (
     (PERM_ADMIN_PANEL, "Админ-панель"),
+    (PERM_DICE_ACCESS, "Dice · закрытая игра"),
+    (PERM_STAFF_CHAT_ACCESS, "Чат Норы · сообщения и реакции"),
     (PERM_APPLICATIONS, "Анкеты"),
     (PERM_PAYMENTS, "Платежи СБП"),
     (PERM_TICKETS, "Тикеты"),
@@ -67,18 +71,20 @@ _MODERATOR = [
     PERM_WARN,
     PERM_KICK,
     PERM_SEE_PRIVATE,
+    PERM_STAFF_CHAT_ACCESS,
 ]
 _OWNER_ONLY_DEFAULT = {PERM_ROLES_EDIT, PERM_CONTEST}
 _ADMIN = [key for key in PERMISSION_KEYS if key not in _OWNER_ONLY_DEFAULT]
 
 DEFAULT_STAFF_ROLES: tuple[tuple[str, str, int, list[str], int], ...] = (
     ("member", "Участник", 0, [], 1),
+    ("tester", "Тестер", 0, [], 1),
     ("moderator", "Модератор", 40, _MODERATOR, 1),
     ("admin", "Админ", 70, _ADMIN, 1),
     ("owner", "Владелец", 100, ["*"], 1),
 )
 
-BUILTIN_ROLE_SLUGS = {"member", "moderator", "admin", "owner"}
+BUILTIN_ROLE_SLUGS = {"member", "tester", "moderator", "admin", "owner"}
 
 _CYRILLIC = {
     "а": "a",

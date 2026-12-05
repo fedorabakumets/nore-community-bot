@@ -1,21 +1,30 @@
 """Closed game access checks without real bot or wallet writes."""
-from unittest.mock import AsyncMock
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
 from community_bot import beta_games, poker_api
+from community_bot.database import Database
 
 
-@pytest.mark.parametrize("role,expected", [("owner", True), ("admin", True), ("moderator", False), ("user", False)])
-async def test_beta_role(monkeypatch, role, expected):
-    monkeypatch.setattr(beta_games, "effective_role", AsyncMock(return_value=role))
-    assert await beta_games.allowed(None, None, 1) is expected
-    req = {"actor": {"id": 1}}
+async def test_dice_default_permissions(tmp_path):
+    db = Database(tmp_path / "dice-access.db")
+    await db.initialize()
+    settings = SimpleNamespace(is_owner=lambda uid: uid == 1, moderator_ids=frozenset())
+
     class Request(dict):
-        app = {"db": None, "settings": None}
-    response = await beta_games.dice_access(Request(req))
-    assert response.status == (200 if expected else 403)
+        app = {"db": db, "settings": settings}
+
+    for uid, role, status in (
+        (1, "member", 200), (2, "admin", 200), (3, "moderator", 403),
+        (4, "member", 403), (5, "tester", 403),
+    ):
+        await db.ensure_user(uid)
+        await db.set_role(uid, role)
+        response = await beta_games.dice_access(Request(actor={"id": uid}))
+        assert response.status == status
 
 
 @pytest.mark.parametrize("kind", ["state", "join", "link", "invite"])
