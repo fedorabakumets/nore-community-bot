@@ -532,7 +532,9 @@ async def publish(request, *, photo=None, send_sticker=True):
                 cfg[key] = False
                 await persist()
                 logging.getLogger(__name__).warning("Event %s: %s rejected (%s)", eid, key, type(error).__name__)
-                raise ValueError(f"Telegram отклонил действие ({stage}). Проверь права бота и настройки поста") from None
+                raise ValueError(
+                    f"Telegram отклонил действие ({stage}). Проверь права бота и настройки поста"
+                ) from None
             cfg[key] = True
             if key == "post_sent":
                 cfg["applied_media_id"] = cfg.get("media_id", "")
