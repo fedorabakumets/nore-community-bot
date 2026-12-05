@@ -96,6 +96,7 @@ from community_bot.permissions import (
     PERM_ROLES_ASSIGN,
     PERM_ROLES_EDIT,
     PERM_TICKETS,
+    PERMISSION_KEYS,
     slugify_role,
 )
 from community_bot.private_rich import fresh_private_panel, send_private_copy, standalone_rich_message
@@ -1730,6 +1731,9 @@ async def admin_role_toggle(callback: CallbackQuery, db: Database, settings: Set
     if not callback.data or not await _admin_callback(callback, db, settings, PERM_ROLES_EDIT):
         return
     _, _, slug, perm = callback.data.split(":", 3)
+    if perm not in PERMISSION_KEYS:
+        await callback.answer("Право не найдено.", show_alert=True)
+        return
     role = await db.get_staff_role(slug)
     if not role or slug == "owner":
         await callback.answer("Эту роль нельзя менять.", show_alert=True)

@@ -91,7 +91,7 @@ async def _member(request: web.Request):
     uid = request["actor"]["id"]
     if not await staff_allowed(db, settings, uid):
         return None, web.json_response(
-            {"error": "Писать в тестовом чате могут только администраторы и модераторы"},
+            {"error": "Для отправки сообщений нужен доступ к расширенному режиму чата"},
             status=403,
         )
     # Posts through the Mini App are sent by the bot itself and would bypass

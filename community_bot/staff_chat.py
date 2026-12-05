@@ -18,7 +18,8 @@ from aiogram.exceptions import TelegramAPIError
 from aiogram.types import Message, TelegramObject, Update
 from aiohttp import web
 
-from community_bot.helpers import effective_role
+from community_bot.helpers import has_permission
+from community_bot.permissions import PERM_STAFF_CHAT_ACCESS
 from community_bot.staff_chat_delivery import SCHEMA as DELIVERY_SCHEMA
 
 logger = logging.getLogger(__name__)
@@ -61,8 +62,7 @@ CREATE INDEX IF NOT EXISTS idx_staff_chat_reactions_message
 
 
 async def staff_allowed(db, settings, uid: int) -> bool:
-    """Check authoritative server-side roles, not a browser-provided flag."""
-    return await effective_role(db, settings, uid) in {"owner", "admin", "moderator"}
+    return await has_permission(db, settings, uid, PERM_STAFF_CHAT_ACCESS)
 
 
 async def chat_membership(app, uid: int) -> str:

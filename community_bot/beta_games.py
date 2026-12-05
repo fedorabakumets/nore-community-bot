@@ -1,11 +1,12 @@
 """Authorization for closed game alphas."""
 from aiohttp import web
 
-from community_bot.helpers import effective_role
+from community_bot.helpers import has_permission
+from community_bot.permissions import PERM_DICE_ACCESS
 
 
 async def allowed(db, settings, uid: int) -> bool:
-    return await effective_role(db, settings, uid) in {"owner", "admin"}
+    return await has_permission(db, settings, uid, PERM_DICE_ACCESS)
 
 
 async def dice_access(request):

@@ -299,7 +299,13 @@ async def overview(request):
                            description=events[0]['title'] if events else 'Следи за анонсами в сообществе',
                            reason='' if events else 'Сейчас нет опубликованного мероприятия')
     from community_bot.domain import reputation_tier
-    from community_bot.helpers import effective_role, has_permission, role_title
+    from community_bot.helpers import effective_role, role_title, user_permissions
+    from community_bot.permissions import (
+        PERM_ADMIN_PANEL,
+        PERM_DICE_ACCESS,
+        PERM_STAFF_CHAT_ACCESS,
+        role_has_permission,
+    )
     from community_bot.profile_fields import profile_revision
     from community_bot.profile_fill import profile_block_states, profile_fill_percent, reputation_cap
 
@@ -336,6 +342,7 @@ async def overview(request):
                   (90, 'Золото', '90–100'),
               ]]
     history = await db.list_transactions(user['user_id'], 4)
+    permissions = await user_permissions(db, settings, user['user_id'])
     from community_bot.economy import describe_transactions
 
     return web.json_response({
@@ -344,11 +351,9 @@ async def overview(request):
                                         'birth_date', 'city', 'tg_channel_url',
                                         'warnings', 'profile_private',
                                         'hate_shields', 'hate_immunity_until')} | {'age': profile_age(user)},
-        'staff_chat_available': role in {'owner', 'admin', 'moderator'},
-        'beta_games_available': role in {'owner', 'admin'},
-        'admin_available': await has_permission(
-            db, settings, user['user_id'], 'admin.panel',
-        ),
+        'staff_chat_available': role_has_permission(permissions, PERM_STAFF_CHAT_ACCESS),
+        'beta_games_available': role_has_permission(permissions, PERM_DICE_ACCESS),
+        'admin_available': role_has_permission(permissions, PERM_ADMIN_PANEL),
         'levels': levels,
         'profile': stats, 'revision': profile_revision(user),
         'profile_track': await saved_track_summary(db, user['user_id'], await get_track(db, user['user_id'])),

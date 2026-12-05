@@ -1529,7 +1529,8 @@ class Database:
                     """,
                     (slug, name, rank, dump_permissions(perms), is_system, now),
                 )
-                if is_system:
+                # Keep the tester role editable across restarts.
+                if is_system and slug != "tester":
                     await db.execute(
                         """
                         UPDATE staff_roles SET name = ?, rank = ?, permissions_json = ?
