@@ -1293,7 +1293,7 @@ window.NoraProfileTrack = (() => {
     const library = dialog.open && dialog.querySelector('#music-library-profile');
     const full = dialog.open && dialog.querySelector('#nora-now-playing');
     const docked = Boolean(library && active);
-    mini.inert = Boolean(full);
+    mini.inert = Boolean(full && !dialog.classList.contains('nora-player-dragging'));
     const wasDocked = dialog.classList.contains('music-mini-docked');
     // Keep the actual touched element mounted throughout a swipe into the
     // full player. Moving it during a touch sequence cancels gestures on iOS.
@@ -1775,7 +1775,7 @@ window.NoraProfileTrack = (() => {
     }
   }
 
-  function openNowPlaying({dragging = false, trackChanged = false} = {}) {
+  function openNowPlaying({animatePanel = true, trackChanged = false} = {}) {
     const state = active;
     if (!state || closeMotion) return;
     const dialog = $('#sheet'), library = dialog.querySelector('#music-library-profile');
@@ -1812,7 +1812,7 @@ window.NoraProfileTrack = (() => {
     }
     panel.focus({preventScroll:true});
     window.NoraShop?.syncBack();
-    if (!dragging) animateContent(trackChanged ? panel.querySelector('.nora-now-playing-art') : panel);
+    if (animatePanel) animateContent(trackChanged ? panel.querySelector('.nora-now-playing-art') : panel);
     paint(state);
     paintNowSaved(state);
     void loadNowSaved(state);
@@ -1842,7 +1842,6 @@ window.NoraProfileTrack = (() => {
   }
 
   miniShare.addEventListener('click', () => void shareCurrent());
-  miniOpen.addEventListener('click', () => openNowPlaying());
   miniToggle.addEventListener('click', () => void toggleActive(active));
   document.addEventListener('click', event => {
     if (event.target.closest('[data-now-collapse]')) { closeNowPlaying({animate:true}); return; }

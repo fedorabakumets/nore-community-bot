@@ -1386,6 +1386,7 @@ window.NoraPrefix = p => {
     player.style.removeProperty('transform');
     player.style.removeProperty('--nora-drag-shade');
     player.classList.remove('nora-player-dragging');
+    mini.inert = full();
   };
   function animate(el, x, y, endX, endY, duration, done) {
     if (navReducedMotion.matches || typeof el.animate !== 'function') { done(); return; }
@@ -1405,6 +1406,20 @@ window.NoraPrefix = p => {
     shift(player, 0, t.offset);
     shade(t.offset, t.height);
   }
+  function openFromMini(miniTop) {
+    window.NoraProfileTrack?.openNowPlaying({animatePanel:false});
+    if (!full()) return null;
+    const rect = player.getBoundingClientRect();
+    const height = Math.max(1, rect.height);
+    return {height, origin:Math.max(0, Math.min(height, miniTop - rect.top))};
+  }
+  mini.querySelector('[data-mini-open]').addEventListener('click', () => {
+    if (settling || full()) return;
+    const opened = openFromMini(mini.getBoundingClientRect().top);
+    if (!opened) return;
+    settling = true;
+    animate(player, 0, opened.origin, 0, 0, 340, () => { settling = false; });
+  });
   function start(event) {
     if (touch && event.touches.length > 1) finish(null, true);
     if (event.touches.length === 1) suppressUntil = 0;
@@ -1436,6 +1451,9 @@ window.NoraPrefix = p => {
     if (!p) return;
     const dx = p.clientX - t.x, dy = p.clientY - t.y;
     t.dx = dx; t.dy = dy;
+    // Keep the WebView from choosing native page scrolling before we have
+    // enough movement to tell a tap from a swipe.
+    if (t.kind === 'open' && (dx || dy) && event.cancelable) event.preventDefault();
     if (!t.locked) {
       if (Math.max(Math.abs(dx), Math.abs(dy)) < 9) return;
       const horizontal = Math.abs(dx) > Math.abs(dy) * 1.25;
@@ -1463,11 +1481,10 @@ window.NoraPrefix = p => {
       } else if (t.kind === 'open' || t.kind === 'close') {
         player.classList.add('nora-player-dragging');
         if (t.kind === 'open') {
-          const miniTop = mini.getBoundingClientRect().top;
-          window.NoraProfileTrack?.openNowPlaying({dragging:true});
-          if (!full()) { resetPlayer(); touch = null; return; }
-          t.height = Math.max(1, player.offsetHeight);
-          t.origin = Math.max(0, Math.min(t.height, miniTop - player.offsetTop));
+          const opened = openFromMini(mini.getBoundingClientRect().top);
+          if (!opened) { resetPlayer(); touch = null; return; }
+          Object.assign(t, opened);
+          movePlayer(t, dy);
         } else t.height = Math.max(1, player.offsetHeight);
       }
     }
