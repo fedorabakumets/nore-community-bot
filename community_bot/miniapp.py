@@ -114,16 +114,30 @@ async def protection(request, handler):
             limit = 'Слишком большой запрос'
         response = web.json_response({'error': limit}, status=413)
     except ValueError as error:
-        if request.path.startswith(('/api/shop/', '/api/pet/', '/api/wallet/', '/api/notices',
+        if request.path.startswith('/api/events/'):
+            from pydantic import ValidationError
+
+            if isinstance(error, ValidationError):
+                import logging
+
+                logging.getLogger(__name__).warning(
+                    'Event API validation failed on %s (%s)', request.path, type(error).__name__,
+                )
+                message = 'Не удалось подготовить сообщение мероприятия. Проверь медиа и настройки публикации'
+            else:
+                message = str(error) or 'Проверь настройки мероприятия'
+            response = web.json_response({'error': message}, status=400)
+        elif request.path.startswith(('/api/shop/', '/api/pet/', '/api/wallet/', '/api/notices',
                                     '/api/nora-game', '/api/friends', '/api/mafia', '/api/rocket',
                                     '/api/sea', '/api/durak', '/api/barricade', '/api/dot/', '/api/poker/',
                                     '/api/games/', '/api/seasonal',
                                     '/api/people', '/api/presence', '/api/community', '/api/story/')):
             return web.json_response({'error': str(error) or 'Проверь данные покупки'}, status=400,
                                      headers={'Cache-Control': 'no-store'})
-        response = web.json_response(
-            {'error': 'Проверь поля профиля'}, status=400,
-        )
+        else:
+            response = web.json_response(
+                {'error': 'Проверь поля профиля'}, status=400,
+            )
     except (KeyError, TypeError, json.JSONDecodeError):
         response = web.json_response({'error': 'Проверьте данные запроса'}, status=400)
     if request.path.startswith('/inline-icons/v1/'):
