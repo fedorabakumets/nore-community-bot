@@ -212,7 +212,7 @@ async def test_local_send_and_replies_stay_in_room_without_telegram(tmp_path, mo
 
 
 @pytest.mark.asyncio
-async def test_signed_profile_link_posts_public_profile_in_configured_group(tmp_path):
+async def test_signed_profile_link_respects_chat_profile_privacy(tmp_path):
     db = Database(tmp_path / 'profiles.db')
     await db.initialize()
     await db.ensure_user(42, 'hidden_handle', 'Имя из Telegram')
@@ -222,6 +222,7 @@ async def test_signed_profile_link_posts_public_profile_in_configured_group(tmp_
         get_chat_member=AsyncMock(return_value=SimpleNamespace(status=ChatMemberStatus.MEMBER)),
         me=AsyncMock(return_value=SimpleNamespace(username='nora_bot')),
         send_rich_message=AsyncMock(return_value=telegram_message(99, None, bot=True)),
+        send_message=AsyncMock(return_value=telegram_message(100, None, bot=True)),
     )
     chat = nora_game_chat.GameChat(bot, GROUP)
     settings = SimpleNamespace(bot_token='testing', restricted_reputation_threshold=15)
@@ -238,14 +239,22 @@ async def test_signed_profile_link_posts_public_profile_in_configured_group(tmp_
     token = nora_game_chat._profile_signature('Pixel', settings.bot_token)
     request.json.return_value = {'card': f'Pixel_{token}', 'chat_id': 42}
     await db.update_profile(42, 'profile_private', 1)
-    with pytest.raises(ValueError, match='скрыт'):
-        await nora_game_chat.profile_card(request)
+    result = await nora_game_chat.profile_card(request)
+    assert json.loads(result.text) == {'ok': True}
     bot.send_rich_message.assert_not_called()
+    assert bot.send_message.await_args.kwargs['ephemeral_message_parameters'].receiver_user_id == 81
+
+    await db.update_profile(42, 'profile_bio', 'Видимое описание')
+    await db.set_bot_state('profile_visibility:42', '{"bio": true}')
+    result = await nora_game_chat.profile_card(Request(request, actor={'id': 82}))
+    assert json.loads(result.text) == {'ok': True}
+    assert 'Видимое описание' in bot.send_rich_message.await_args.kwargs['rich_message'].model_dump_json()
+    assert bot.send_rich_message.await_args.kwargs.get('ephemeral_message_parameters') is None
 
     await db.update_profile(42, 'profile_private', 0)
-    result = await nora_game_chat.profile_card(request)
+    result = await nora_game_chat.profile_card(Request(request, actor={'id': 83}))
     assert json.loads(result.text) == {'ok': True}
     assert bot.send_rich_message.call_args.args[0] == GROUP
     card = bot.send_rich_message.call_args.kwargs['rich_message']
-    assert card.blocks[1].text[0].text == 'Имя Норы'
+    assert card.blocks[1].text == 'Имя Норы'
     assert 'hidden_handle' not in card.model_dump_json()

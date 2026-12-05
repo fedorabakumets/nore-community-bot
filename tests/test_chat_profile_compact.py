@@ -7,11 +7,13 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.methods import SendRichMessage
 from aiogram.types import Chat, Message, RichMessage, User
 
-from community_bot import friends_api
+from community_bot import friends_api, group_profile, recipient_errors
 from community_bot.database import Database
 from community_bot.domain import reputation_tier
 from community_bot.group_friendship import group_friend_decision
 from community_bot.group_profile import send_group_profile
+from community_bot.profile_track import track_key
+from community_bot.profile_visibility import STATE_PREFIX
 from community_bot.routers import group, profile
 
 
@@ -283,30 +285,126 @@ async def test_reputation_button_pings_target_only_on_success(tmp_path, monkeypa
 
 
 @pytest.mark.parametrize("fallback", [False, True])
-async def test_hidden_group_profile_has_social_actions_without_private_data(tmp_path, fallback):
+async def test_hidden_group_profile_only_delivers_data_to_owner(tmp_path, fallback):
     db = Database(tmp_path / "hidden.db")
     await db.initialize()
     await db.ensure_user(2, telegram_name="Участник")
     await db.execute("UPDATE users SET profile_private=1, profile_bio='SECRET', cookies=12345 WHERE user_id=2")
+    await db.set_bot_state(track_key(2), '{"file_id": "private-song", "title": "Secret song", "artist": ""}')
     chat = Chat(id=-100123, type="supergroup")
     message = Message(message_id=1, date=1725000000, chat=chat)
     sent = message.model_copy(update={"message_id": 10})
     bot = SimpleNamespace(
+        me=AsyncMock(return_value=SimpleNamespace(username="nora_bot")),
         send_rich_message=AsyncMock(return_value=sent),
         send_message=AsyncMock(return_value=sent),
+        send_audio=AsyncMock(return_value=sent),
     )
     if fallback:
         bot.send_rich_message.side_effect = TelegramBadRequest(
             SendRichMessage(chat_id=chat.id, rich_message={"blocks": []}), "Rich message rejected",
         )
-    await send_group_profile(message.as_(bot), db, SimpleNamespace(), await db.get_user(2), 1)
+    settings = SimpleNamespace(restricted_reputation_threshold=15)
+    target = await db.get_user(2)
+    await send_group_profile(message.as_(bot), db, settings, target, 1)
+    bot.send_rich_message.assert_not_awaited()
+    error = bot.send_message.await_args
+    assert error.kwargs["ephemeral_message_parameters"].receiver_user_id == 1
+    assert error.args[1] == "🔒 Этот профиль скрыт."
+
+    await send_group_profile(message.as_(bot), db, settings, target, 2)
+    for request in bot.send_rich_message.await_args_list:
+        assert request.kwargs["ephemeral_message_parameters"].receiver_user_id == 2
+    answer = bot.send_message.await_args if fallback else bot.send_rich_message.await_args
+    assert answer.kwargs["ephemeral_message_parameters"].receiver_user_id == 2
     if fallback:
-        payload = bot.send_message.await_args.kwargs
-        buttons = payload["reply_markup"].inline_keyboard[0]
+        assert "SECRET" in answer.args[1] and "12\u202f345" in answer.args[1]
+        assert bot.send_audio.await_args.kwargs["ephemeral_message_parameters"].receiver_user_id == 2
     else:
-        payload = bot.send_rich_message.await_args.kwargs
-        buttons = payload["rich_message"].blocks[2].buttons
-    assert {button.callback_data for button in buttons} == {
-        "gprofile:like:2", "profile_action:rep_up:2", "profile_action:rep_down:2",
-    }
-    assert "SECRET" not in str(payload) and "12345" not in str(payload)
+        blocks = answer.kwargs["rich_message"].blocks
+        about = next(block for block in blocks if block.type == "details")
+        stats = next(block for block in blocks if block.type == "table")
+        audio = next(block for block in blocks if block.type == "audio")
+        assert about.blocks[0].text == "SECRET" and stats.cells[1][0].text.text == "12\u202f345"
+        assert audio.audio.media == "private-song"
+        bot.send_audio.assert_not_awaited()
+    assert await db.get_ui_owner(chat.id, sent.message_id) is None
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+async def test_partial_group_profile_shares_selected_fields_even_on_owners_request(tmp_path, fallback):
+    db = Database(tmp_path / "partial.db")
+    await db.initialize()
+    await db.ensure_user(2, telegram_name="Анна")
+    await db.execute(
+        "UPDATE users SET profile_private=1, profile_bio='PUBLIC BIO', city='SECRET CITY', "
+        "tg_channel_url='https://t.me/secret_channel', avatar_file_id='SECRET AVATAR', cookies=12345 WHERE user_id=2",
+    )
+    await db.set_bot_state(f"{STATE_PREFIX}2", '{"bio": true, "reputation": true}')
+    chat = Chat(id=-100123, type="supergroup")
+    message = Message(message_id=1, date=1725000000, chat=chat)
+    bot = SimpleNamespace(
+        me=AsyncMock(return_value=SimpleNamespace(username="nora_bot")),
+        send_rich_message=AsyncMock(return_value=message),
+        send_message=AsyncMock(return_value=message),
+    )
+    if fallback:
+        bot.send_rich_message.side_effect = TelegramBadRequest(
+            SendRichMessage(chat_id=chat.id, rich_message={"blocks": []}), "Rich message rejected",
+        )
+    target = await db.get_user(2)
+    for requester in (1, 2):
+        await send_group_profile(
+            message.as_(bot), db, SimpleNamespace(restricted_reputation_threshold=15), target, requester,
+        )
+        request = bot.send_message.await_args if fallback else bot.send_rich_message.await_args
+        assert request.kwargs.get("ephemeral_message_parameters") is None
+        payload = str(request)
+        assert "PUBLIC BIO" in payload and "Репутация" in payload
+        assert not any(word in payload for word in ("SECRET", "secret_channel", "Печеньки", "Лимиты", "скрыт"))
+
+
+async def test_group_profile_cooldown_shared_across_targets_and_expires_ephemeral_errors(tmp_path, monkeypatch):
+    db = Database(tmp_path / "cooldown.db")
+    await db.initialize()
+    await db.ensure_user(1, telegram_name="Автор")
+    await db.ensure_user(2, telegram_name="Анна")
+    self_profile, other_profile = await db.get_user(1), await db.get_user(2)
+    settings = SimpleNamespace(restricted_reputation_threshold=15)
+    chat = Chat(id=-100123, type="supergroup", is_forum=True)
+    message = Message(message_id=1, date=1725000000, chat=chat, message_thread_id=5, is_topic_message=True)
+    now = 100.0
+    monkeypatch.setattr(group_profile, "monotonic", lambda: now)
+    schedule = AsyncMock()
+    monkeypatch.setattr(recipient_errors, "sleep", schedule)
+    bot = SimpleNamespace(
+        me=AsyncMock(return_value=SimpleNamespace(username="nora_bot")),
+        delete_ephemeral_message=AsyncMock(),
+    )
+
+    async def send_rich(chat_id, **kwargs):
+        ephemeral = kwargs.get("ephemeral_message_parameters")
+        if ephemeral:
+            return message.model_copy(update={"message_id": 0, "ephemeral_message_id": int(now)})
+        return message
+
+    bot.send_rich_message = AsyncMock(side_effect=send_rich)
+    event = message.as_(bot)
+    await send_group_profile(event, db, settings, other_profile, 1)
+    for elapsed in (0, 2, 9):
+        now = 100 + elapsed
+        await send_group_profile(event, db, settings, self_profile, 1)
+        request = bot.send_rich_message.await_args.kwargs
+        assert request["ephemeral_message_parameters"].receiver_user_id == 1
+        assert request["message_thread_id"] == 5
+        blocks = request["rich_message"].blocks
+        assert f"через {15 - elapsed} секунд" in blocks[0].text
+        assert blocks[-1].buttons[0].text == "❌"
+    await send_group_profile(event, db, settings, self_profile, 2)
+    assert bot.send_rich_message.await_args.kwargs.get("ephemeral_message_parameters") is None
+    now = 115
+    await send_group_profile(event, db, settings, self_profile, 1)
+    assert bot.send_rich_message.await_args.kwargs.get("ephemeral_message_parameters") is None
+    assert [call.args for call in schedule.await_args_list] == [(15.0,)] * 3
+    deleted = [call.kwargs["ephemeral_message_id"] for call in bot.delete_ephemeral_message.await_args_list]
+    assert deleted == [100, 102, 109]

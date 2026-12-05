@@ -129,13 +129,15 @@ async def send_reputation_error(bot, chat_id, user_id, text, **kwargs):
     return await send_error(bot, chat_id, user_id, text, reputation=True, **kwargs)
 
 
-async def send_error(bot, chat_id, user_id, text, *, reputation=False, **kwargs):
+async def send_error(bot, chat_id, user_id, text, *, reputation=False, deduplicate=True, dismissible=False, **kwargs):
     if chat_id >= 0:
         return await bot.send_message(chat_id, text, **kwargs)
     if not user_id or user_id < 0:
         return None
 
-    if reputation:
+    if not deduplicate:
+        key = None
+    elif reputation:
         key = None if text == REPUTATION_MAX_NOTICE else user_id
     else:
         # Ignore the triggering message ID so repeated commands share the same warning.
@@ -163,7 +165,7 @@ async def send_error(bot, chat_id, user_id, text, *, reputation=False, **kwargs)
     try:
         with without_group_close(), bot_publication(), reply_ttl(None):
             result = await _send_ephemeral_error(
-                bot, chat_id, user_id, text, dismissible=reputation or text == PET_CARE_ERROR, **kwargs,
+                bot, chat_id, user_id, text, dismissible=dismissible or reputation or text == PET_CARE_ERROR, **kwargs,
             )
         maybe_delivered = True
         expire_error(bot, result, user_id)

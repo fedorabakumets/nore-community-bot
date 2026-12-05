@@ -59,7 +59,6 @@ class GameChat:
         self.sent = deque()
         self.next_send = 0.0
         self.local_sent = OrderedDict()
-        self.next_card = 0.0
 
     @staticmethod
     def _trim(lines, now):
@@ -271,12 +270,8 @@ async def profile_card(request):
     await chat.member(actor, fresh=True)
     row = await db.fetchone('SELECT telegram_id FROM nora_game_players WHERE nickname = ?', (match[1],))
     user = await db.get_user(row['telegram_id']) if row else None
-    if not user or user['profile_private']:
-        raise ValueError('Профиль скрыт или недоступен.')
-    now = time.monotonic()
-    if now < chat.next_card:
-        raise ValueError('Подожди несколько секунд перед показом профиля.')
-    chat.next_card = now + 8
+    if not user:
+        raise ValueError('Профиль недоступен.')
     group = Chat(id=chat.group_id, type='supergroup')
     message = Message(message_id=0, date=datetime.now(UTC), chat=group).as_(chat.bot)
     try:

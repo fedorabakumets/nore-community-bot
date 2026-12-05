@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 from asyncio import Lock
+from collections import OrderedDict
 from html import escape
+from math import ceil
+from time import monotonic
 from typing import Any
 from weakref import WeakValueDictionary
 
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramNotFound
 from aiogram.types import (
+    EphemeralMessageParameters,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     InputMediaPhoto,
@@ -37,33 +41,42 @@ from community_bot.ephemeral import keep_in_chat
 from community_bot.helpers import role_title
 from community_bot.keyboards import ibtn
 from community_bot.media_cache import profile_photo_input
-from community_bot.music_library import profile_music_button
+from community_bot.music_library import open_button, profile_music_button
 from community_bot.private_rich import _reusable
 from community_bot.profile_fields import profile_age
 from community_bot.profile_limits import profile_limits
 from community_bot.profile_track import audio_block, get_track
+from community_bot.profile_visibility import FIELDS, public_fields
+from community_bot.recipient_errors import dismiss_button, send_error
 from community_bot.reply_rich import bot_publication
+from community_bot.social_profiles import presence_map
 from community_bot.ui_owner import bind_ui_owner
 
+PROFILE_COOLDOWN = 15
+STAT_LABELS = {"cookies": "🍪 Печеньки", "reputation": "Репутация"}
 FRIEND_PREFIX = "gprofile:friend:"
 LIKE_PREFIX = "gprofile:like:"
 _EDIT_LOCKS: WeakValueDictionary[tuple[int, int], Lock] = WeakValueDictionary()
 
 
-def _stats(user, settings):
-    reputation = int(user["reputation"])
-    tier = reputation_tier(reputation, settings.restricted_reputation_threshold)
-    balance = f'{int(user["cookies"]):,}'.replace(",", "\u202f")
-    return balance, f"{reputation}/100 · {tier.label}"
+def _stats(user, settings, fields):
+    values = {}
+    if "cookies" in fields:
+        values["cookies"] = f'{int(user["cookies"]):,}'.replace(",", "\u202f")
+    if "reputation" in fields:
+        score = int(user["reputation"])
+        tier = reputation_tier(score, settings.restricted_reputation_threshold)
+        values["reputation"] = f"{score}/100 · {tier.label}"
+    return values
 
 
-def _table(user, settings):
-    labels = ("🍪 Печеньки", "Репутация")
+def _table(stats):
     return InputRichBlockTable(
         cells=[
-            [RichBlockTableCell(text=label, align="center", valign="middle", is_header=True) for label in labels],
+            [RichBlockTableCell(text=STAT_LABELS[field], align="center", valign="middle", is_header=True)
+             for field in stats],
             [RichBlockTableCell(text=RichTextBold(text=value), align="center", valign="middle")
-             for value in _stats(user, settings)],
+             for value in stats.values()],
         ],
         is_bordered=True,
         is_striped=True,
@@ -71,6 +84,17 @@ def _table(user, settings):
     )
 
 
+def _claim_profile_request(bot, requester_id: int) -> int:
+    recent = getattr(bot, "_nora_profile_requests", None)
+    if recent is None:
+        recent = bot._nora_profile_requests = OrderedDict()
+    now = monotonic()
+    while recent and next(iter(recent.values())) <= now:
+        recent.popitem(last=False)
+    if requester_id in recent:
+        return ceil(recent[requester_id] - now)
+    recent[requester_id] = now + PROFILE_COOLDOWN
+    return 0
 
 
 async def _limits_detail(db, settings, user):
@@ -116,20 +140,26 @@ async def _avatar(db, user):
 
 async def group_profile_body(
     db: Database, settings: Settings, user: dict[str, Any], requester_id: int,
-    bot, *, show_username: bool = True,
+    bot, *, fields=frozenset(FIELDS), recipient_only: bool = False, show_username: bool = True,
 ):
     uid = int(user["user_id"])
     name = str(user.get("profile_name") or user.get("telegram_name") or "")
     name = (" ".join(name.split()) or f"Участник {uid}")[:100]
     role = await role_title(db, user["role"])
-    age = profile_age(user)
+    age = profile_age(user) if "age" in fields else None
+    city = user.get("city") if "city" in fields else None
+    presence = ""
+    if user.get("profile_private") and "presence" in fields and not recipient_only:
+        online = (await presence_map(db, [uid]))[uid]["online"]
+        presence = "🟢 В сети в Норе" if online else "Не в сети в Норе"
     handle = f"@{user['username']}" if show_username and user.get("username") else ""
     subtitle = " · ".join(filter(None, (
         role, handle, f"Возраст: {age}" if age else "",
-        f"📍 {user['city']}" if user.get("city") else "",
+        f"📍 {city}" if city else "", presence,
     )))
 
-    commands = [ibtn("❌", "ui:close", "danger")]
+    close_data = dismiss_button(uid).callback_data if recipient_only else "ui:close"
+    commands = [ibtn("❌", close_data, "danger")]
     try:
         username = (await bot.me()).username
     except TelegramAPIError:
@@ -138,40 +168,52 @@ async def group_profile_body(
         commands.append(InlineKeyboardButton(
             text="📱", url=f"https://t.me/{username}?startapp=nora_profile_{uid}", style="primary",
         ))
-    commands.append(ibtn(await _friend_icon(db, requester_id, uid), f"{FRIEND_PREFIX}{uid}", "success"))
-    votes = [ibtn("👍", f"profile_action:rep_up:{uid}"), ibtn("👎", f"profile_action:rep_down:{uid}")]
-    keyboard = InlineKeyboardMarkup(inline_keyboard=[votes, commands])
-    like = f"❤️ {await social_likes.count(db, uid)}"
-    reputation, actions = [
-        InputRichBlockButtons(align="center", buttons=[
-            RichMessageButton(**button.model_dump(exclude_none=True)) for button in row
-        ]) for row in keyboard.inline_keyboard
-    ]
-    bio = str(user.get("profile_bio") or "").strip()
+    votes = []
+    if not recipient_only:
+        commands.append(ibtn(await _friend_icon(db, requester_id, uid), f"{FRIEND_PREFIX}{uid}", "success"))
+        votes = [ibtn("👍", f"profile_action:rep_up:{uid}"), ibtn("👎", f"profile_action:rep_down:{uid}")]
+
+    bio = str(user.get("profile_bio") or "").strip() if "bio" in fields else ""
     details = [InputRichBlockDetails(summary="О себе", blocks=[InputRichBlockParagraph(text=bio)])] if bio else []
-    track = await get_track(db, uid) if not user.get("profile_private") else None
-    tgk = (
-        RichMessageButton(text="ТГК", style="link", url=str(user["tg_channel_url"]))
-        if user.get("tg_channel_url")
-        else RichMessageButton(text="ТГК", style="link", callback_data=f"gprofile:tgk:{uid}")
-    )
-    music = profile_music_button(track, uid, requester_id)
-    library = [RichTextButton(button=music)] if music else []
+    track = await get_track(db, uid) if "track" in fields else None
+    channel_url = str(user.get("tg_channel_url") or "") if "channel" in fields else ""
+    links = []
+    if not recipient_only:
+        like = f"❤️ {await social_likes.count(db, uid)}" if "avatar" in fields else "❤️"
+        links.append(RichMessageButton(text=like, style="link", callback_data=f"{LIKE_PREFIX}{uid}"))
+        if "library" in fields and (requester_id == uid or user.get("profile_private")):
+            links.append(open_button(uid))
+        if requester_id != uid and (music := profile_music_button(track, uid, requester_id)):
+            links.append(music)
+    if channel_url:
+        links.append(RichMessageButton(text="ТГК", style="link", url=channel_url))
+    elif "channel" in fields and not user.get("profile_private"):
+        links.append(RichMessageButton(text="ТГК", style="link", callback_data=f"gprofile:tgk:{uid}"))
+
+    summary = [RichTextItalic(text=subtitle)] if subtitle else []
+    for button in links:
+        if summary:
+            summary.append("\n" if len(summary) == 1 and subtitle else "  ")
+        summary.append(RichTextButton(button=button))
+    stats = _stats(user, settings, fields)
+    limits = await _limits_detail(db, settings, user) if not user.get("profile_private") else None
     body = [
-        reputation,
+        *([_button_row(votes)] if votes else []),
         InputRichBlockSectionHeading(text=name, size=2),
-        InputRichBlockParagraph(text=[
-            *([RichTextItalic(text=subtitle), "\n"] if subtitle else []),
-            RichTextButton(button=RichMessageButton(text=like, style="link", callback_data=f"{LIKE_PREFIX}{uid}")),
-            *(["  ", *library] if library else []), "  ", RichTextButton(button=tgk),
-        ]),
+        *([InputRichBlockParagraph(text=summary)] if summary else []),
         *details,
-        _table(user, settings),
-        await _limits_detail(db, settings, user),
-        actions,
+        *([_table(stats)] if stats else []),
+        *([limits] if limits else []),
+        _button_row(commands),
     ]
-    avatar = await _avatar(db, user)
-    return body, avatar, track, name, subtitle, details, like, votes, commands
+    avatar = await _avatar(db, user) if "avatar" in fields else None
+    return body, avatar, track, name, subtitle, details, links, votes, commands
+
+
+def _button_row(buttons):
+    return InputRichBlockButtons(align="center", buttons=[
+        RichMessageButton(**button.model_dump(exclude_none=True)) for button in buttons
+    ])
 
 
 def _fallback_limits_body(body):
@@ -190,6 +232,21 @@ def _fallback_limits_body(body):
     return result
 
 
+def _rich_variants(body, avatar, track):
+    fallback = _fallback_limits_body(body)
+    variants = [body] if fallback == body else [body, fallback]
+    audio = audio_block(track) if track else None
+    for variant in variants:
+        if audio is not None:
+            with_audio = [*variant[:3], audio, *variant[3:]]
+            if avatar is not None:
+                yield [avatar, *with_audio]
+            yield with_audio
+        if avatar is not None:
+            yield [avatar, *variant]
+        yield variant
+
+
 async def send_group_profile(
     message: Message,
     db: Database,
@@ -198,96 +255,84 @@ async def send_group_profile(
     requester_id: int,
     *,
     show_username: bool = True,
-) -> Message:
+) -> Message | None:
     bot = message.bot
-    if user.get("profile_private"):
-        uid = int(user["user_id"])
-        name = " ".join(str(user.get("profile_name") or user.get("telegram_name") or "Участник").split())[:100]
-        votes = [
-            ibtn("❤️", f"{LIKE_PREFIX}{uid}"),
-            ibtn("👍", f"profile_action:rep_up:{uid}"),
-            ibtn("👎", f"profile_action:rep_down:{uid}"),
-        ]
-        commands = [ibtn("❌", "ui:close", "danger")]
-        thread = message.message_thread_id if message.is_topic_message else None
-        rows = [votes, commands]
-        blocks = [
-            InputRichBlockSectionHeading(text=name, size=2),
-            InputRichBlockParagraph(text="🔒 Этот профиль скрыт."),
-            *[InputRichBlockButtons(align="center", buttons=[
-                RichMessageButton(**button.model_dump(exclude_none=True)) for button in row
-            ]) for row in rows],
-        ]
-        try:
-            sent = await bot.send_rich_message(
-                message.chat.id, message_thread_id=thread,
-                rich_message=InputRichMessage(blocks=blocks, skip_entity_detection=True),
-            )
-        except (TelegramBadRequest, TelegramNotFound):
-            with bot_publication():
-                sent = await bot.send_message(
-                    message.chat.id, f"<b>{escape(name)}</b>\n🔒 Этот профиль скрыт.",
-                    message_thread_id=thread, parse_mode="HTML",
-                    reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
-                )
-        await bind_ui_owner(db, sent, requester_id, "profile")
-        return sent
-    body, avatar, track, name, subtitle, details, like, votes, commands = await group_profile_body(
-        db, settings, user, requester_id, bot, show_username=show_username,
-    )
     thread = message.message_thread_id if message.is_topic_message else None
-    sent = None
-    attempts = []
-    for variant in (body, _fallback_limits_body(body)):
-        profile_blocks = (
-            [*variant[:3], audio_block(track), *variant[3:]]
-            if track else variant
+    if wait := _claim_profile_request(bot, requester_id):
+        unit = "секунду" if wait == 1 else "секунды" if wait in {2, 3, 4} else "секунд"
+        return await send_error(
+            bot, message.chat.id, requester_id, f"⏳ Попробуй открыть профиль через {wait} {unit}.",
+            message_thread_id=thread, deduplicate=False, dismissible=True,
         )
-        attempts.extend([[avatar, *profile_blocks], profile_blocks] if avatar else [profile_blocks])
-        if track:
-            attempts.extend([[avatar, *variant], variant] if avatar else [variant])
-    audio_inline = bool(track)
-    for blocks in attempts:
-        audio_inline = bool(track and any(block.type == "audio" for block in blocks))
+
+    uid = int(user["user_id"])
+    fields = await public_fields(db, user)
+    recipient_only = not fields
+    if recipient_only and uid != requester_id:
+        return await send_error(
+            bot, message.chat.id, requester_id, "🔒 Этот профиль скрыт.", message_thread_id=thread,
+        )
+
+    options = {"message_thread_id": thread}
+    if recipient_only:
+        options["ephemeral_message_parameters"] = EphemeralMessageParameters(receiver_user_id=uid)
+        fields = frozenset(FIELDS)
+    body, avatar, track, name, subtitle, details, links, votes, commands = await group_profile_body(
+        db, settings, user, requester_id, bot, fields=fields,
+        recipient_only=recipient_only, show_username=show_username,
+    )
+    sent = None
+    audio_inline = False
+    for blocks in _rich_variants(body, avatar, track):
         try:
             sent = await bot.send_rich_message(
-                message.chat.id, message_thread_id=thread,
-                rich_message=InputRichMessage(blocks=blocks, skip_entity_detection=True),
+                message.chat.id, rich_message=InputRichMessage(blocks=blocks, skip_entity_detection=True), **options,
             )
+            audio_inline = any(block.type == "audio" for block in blocks)
             break
         except (TelegramBadRequest, TelegramNotFound):
             continue
     if sent is None:
-        audio_inline = False
-        balance, score = _stats(user, settings)
-        tgk_url = str(user.get("tg_channel_url") or "")
-        tgk_label = f' · <a href="{escape(tgk_url, quote=True)}">ТГК</a>' if tgk_url else ""
-        text = f"<b>{escape(name)}</b>{tgk_label}\n{escape(subtitle)}"
+        text = f"<b>{escape(name)}</b>\n{escape(subtitle)}"
         for detail in details:
             content = escape(detail.blocks[0].text)
             text += f"\n<blockquote expandable>{detail.summary}\n{content}</blockquote>"
-        text += f"\n🍪 {balance} · Репутация {escape(score)}"
-        limits = await profile_limits(db, settings, user)
-        text += "\n<blockquote expandable>Лимиты\n" + "\n".join(
-            "  │  ".join(f"{icon} {value}" for icon, value in limits[index:index + 2])
-            for index in range(0, len(limits), 2)
-        ) + "</blockquote>"
+        stats = _stats(user, settings, fields)
+        if stats:
+            text += "\n" + " · ".join(f"{STAT_LABELS[field]} {escape(value)}" for field, value in stats.items())
+
+        rows = [[InlineKeyboardButton(**button.model_dump(exclude_none=True)) for button in links]] if links else []
+        if votes:
+            rows.append(votes)
+        if not user.get("profile_private"):
+            limits = await profile_limits(db, settings, user)
+            text += "\n<blockquote expandable>Лимиты\n" + "\n".join(
+                "  │  ".join(f"{icon} {value}" for icon, value in limits[index:index + 2])
+                for index in range(0, len(limits), 2)
+            ) + "</blockquote>"
+            rows.append([
+                ibtn("♻️ Восстановить", f"gprofile:limits:restore:{uid}"),
+                ibtn("🎁 Подарить", f"gprofile:limits:gift:{uid}"),
+            ])
+        rows.append(commands)
         with bot_publication():
             sent = await bot.send_message(
-                message.chat.id, text, message_thread_id=thread, parse_mode="HTML",
-                reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                    [ibtn(like, f"{LIKE_PREFIX}{int(user['user_id'])}")], votes,
-                    [ibtn("♻️ Восстановить", f"gprofile:limits:restore:{int(user['user_id'])}"),
-                     ibtn("🎁 Подарить", f"gprofile:limits:gift:{int(user['user_id'])}")], commands,
-                    *([[ibtn("ТГК", f"gprofile:tgk:{int(user['user_id'])}")]] if not tgk_url else []),
-                ]),
+                message.chat.id, text, parse_mode="HTML",
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=rows), **options,
             )
     if track and not audio_inline and not track['file_id'].startswith('catalog:'):
         try:
-            await sent.reply_audio(track["file_id"], title=track["title"], performer=track["artist"] or None)
+            if recipient_only:
+                await bot.send_audio(
+                    message.chat.id, track["file_id"], title=track["title"], performer=track["artist"] or None,
+                    reply_markup=InlineKeyboardMarkup(inline_keyboard=[[commands[0]]]), **options,
+                )
+            else:
+                await sent.reply_audio(track["file_id"], title=track["title"], performer=track["artist"] or None)
         except TelegramAPIError:
             pass
-    await bind_ui_owner(db, sent, requester_id, "profile")
+    if not recipient_only:
+        await bind_ui_owner(db, sent, requester_id, "profile")
     return sent
 
 
@@ -295,22 +340,14 @@ async def restore_group_profile_card(
     message: Message, db: Database, settings: Settings, user: dict[str, Any], requester_id: int,
 ) -> bool:
     """Return an edited purchase confirmation to the original profile in place."""
-    if user["profile_private"]:
+    fields = await public_fields(db, user)
+    if not fields:
         return False
     body, avatar, track, *_ = await group_profile_body(
-        db, settings, user, requester_id, message.bot,
+        db, settings, user, requester_id, message.bot, fields=fields,
     )
     with keep_in_chat(), bot_publication():
-        attempts = []
-        for variant in (body, _fallback_limits_body(body)):
-            profile_blocks = (
-                [*variant[:3], audio_block(track), *variant[3:]]
-                if track else variant
-            )
-            attempts.extend([[avatar, *profile_blocks], profile_blocks] if avatar else [profile_blocks])
-            if track:
-                attempts.extend([[avatar, *variant], variant] if avatar else [variant])
-        for blocks in attempts:
+        for blocks in _rich_variants(body, avatar, track):
             try:
                 await message.edit_text(
                     parse_mode=None,
@@ -350,7 +387,8 @@ async def refresh_group_profile(message: Message, db: Database, settings: Settin
                     friend["text"] = await _friend_icon(db, owner, target_id)
                     if like is not None:
                         like["text"] = f"❤️ {await social_likes.count(db, target_id)}"
-                    blocks = [_table(user, settings) if block["type"] == "table" else block for block in blocks]
+                    table = _table(_stats(user, settings, FIELDS))
+                    blocks = [table if block["type"] == "table" else block for block in blocks]
                     await message.edit_text(
                         parse_mode=None, rich_message=InputRichMessage(blocks=blocks, skip_entity_detection=True),
                     )
