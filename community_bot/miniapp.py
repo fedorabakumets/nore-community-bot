@@ -308,6 +308,7 @@ async def overview(request):
     )
     from community_bot.profile_fields import profile_revision
     from community_bot.profile_fill import profile_block_states, profile_fill_percent, reputation_cap
+    from community_bot.uno_api import UNO_ROLES
 
     tier = reputation_tier(int(user['reputation']), settings.restricted_reputation_threshold)
     today = datetime.now(ZoneInfo(getattr(settings, 'timezone', 'Europe/Moscow'))).date()
@@ -352,6 +353,7 @@ async def overview(request):
                                         'warnings', 'profile_private',
                                         'hate_shields', 'hate_immunity_until')} | {'age': profile_age(user)},
         'staff_chat_available': role_has_permission(permissions, PERM_STAFF_CHAT_ACCESS),
+        'uno_available': role in UNO_ROLES,
         'beta_games_available': role_has_permission(permissions, PERM_DICE_ACCESS),
         'admin_available': role_has_permission(permissions, PERM_ADMIN_PANEL),
         'levels': levels,
@@ -738,9 +740,11 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
     app.router.add_post('/api/winter/interact', winter_gift.interact)
     app.router.add_get('/api/app-tour', app_tour)
     app.router.add_post('/api/app-tour', app_tour)
+    from community_bot import uno_api
     from community_bot.beta_games import dice_access
 
     app.router.add_get('/api/dice/access', dice_access)
+    uno_api.register(app)
     app.router.add_get('/api/cities', city_suggestions)
     app.router.add_post('/api/city', set_city)
     app.router.add_post('/api/register', register_app)
@@ -952,7 +956,7 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
                  'nora-observatory.js', 'nora-observatory.json', 'nora-chat.js', 'nora-cinema.js', 'nora-cinema.json',
                  'community.js', 'staff-chat-delivery.js', 'staff-chat.js', 'avatars.js', 'commands.js',
                  'events.js', 'sea.js', 'durak.js', 'durak.css', 'dot-core.js', 'dot.js',
-                 'dice-core.js', 'dice-render.js', 'dice.js', 'dice.css',
+                 'dice-core.js', 'dice-render.js', 'dice.js', 'dice.css', 'uno.js', 'uno-scene.js', 'uno.css',
                  'music-artist.css', 'music-wave.js', 'music-wave.css',
                  'barricade.js', 'barricade-board.js', 'barricade-audio.js', 'barricade.css',
                  'desktop.js', 'desktop.css', 'nav-glass.js', 'style.css', 'winter.js', 'winter.css',

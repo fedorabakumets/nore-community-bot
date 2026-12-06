@@ -92,7 +92,7 @@ function applyProfileTheme(profile) {
 }
 syncTelegramPalette();
 const plural=(n,one,few,many)=>{n=Math.abs(Math.trunc(Number(n)||0));if(NoraI18n.language==='en')return n===1?one:many;return n%100>=11&&n%100<=14?many:n%10===1?one:n%10>=2&&n%10<=4?few:many};
-const gameViews = new Set(['durak', 'barricade', 'sea', 'mafia', 'rocket', 'dot', 'poker', 'dice']);
+const gameViews = new Set(['durak', 'barricade', 'sea', 'mafia', 'rocket', 'dot', 'poker', 'dice', 'uno']);
 const gameWrites = new Map();
 function api(path, body, signal, keepalive = false) {
   const request = (async () => {
@@ -133,6 +133,7 @@ function requestGameExit(onExit) {
   $('#game-exit-details').textContent = {
     world: NoraI18n.t("Ты покинешь мир Норы."),
     dot: NoraI18n.t("Текущий полёт завершится."),
+    uno: NoraI18n.t("Ты покинешь карточный стол."),
     dice: NoraI18n.t("Текущий тестовый бой завершится."),
     poker: NoraI18n.t("Место и печеньки сохранятся за столом. Забрать их можно после раздачи. При закрытии неактивного стола остаток вернётся на баланс."),
     rocket: NoraI18n.t("Текущий полёт завершится. Ставка будет проиграна."),
@@ -147,7 +148,8 @@ function requestGameExit(onExit) {
     try {
       if (game !== 'world' && game !== 'dot' && game !== 'poker' && game !== 'dice') {
         await Promise.allSettled(gameWrites.get(game) || []);
-        await api('games/exit/' + game, {});
+        if (game === 'uno') await api('uno', {action:'leave'});
+        else await api('games/exit/' + game, {});
         if (game === 'durak') window.NoraDurak?.clearRoom?.();
       }
       dialog.close();
@@ -166,7 +168,7 @@ function requestGameExit(onExit) {
 window.addEventListener('pagehide', () => {
   const game = currentGame();
   if (game === 'world') window.NoraGame.close();
-  else if (game && game !== 'dot' && game !== 'poker' && game !== 'dice' && auth) api('games/exit/' + game, {}, undefined, true).catch(() => {});
+  else if (game && game !== 'dot' && game !== 'poker' && game !== 'dice' && game !== 'uno' && auth) api('games/exit/' + game, {}, undefined, true).catch(() => {});
 });
 let applicationScreen = null;
 
@@ -516,7 +518,7 @@ function renderAppPreview() {
 }
 
 let renderedProfile = null;
-function render(swiped = false){if(!data)return;applyProfileTheme(data.profile);if(data.onboarding){showApplication(data.onboarding);return}if(data.preview){renderAppPreview();return}if (tab === 'dice' && data.beta_games_available !== true) tab='games';if(profileTabLocked(tab))tab='lk';window.NoraCabinet?.syncHistory();window.NoraShop?.preloadSeasonal();window.NoraPeople?.start();const u=data.user,name=u.profile_name||u.telegram_name||NoraI18n.t("Друг");let content=Object.hasOwn(mainTabScreens,tab)?mainTabScreens[tab]()||'':'';
+function render(swiped = false){if(!data)return;applyProfileTheme(data.profile);if(data.onboarding){showApplication(data.onboarding);return}if(data.preview){renderAppPreview();return}if (tab === 'dice' && data.beta_games_available !== true) tab='games';if(tab==='uno' && data.uno_available!==true)tab='games';if(profileTabLocked(tab))tab='lk';window.NoraCabinet?.syncHistory();window.NoraShop?.preloadSeasonal();window.NoraPeople?.start();const u=data.user,name=u.profile_name||u.telegram_name||NoraI18n.t("Друг");let content=Object.hasOwn(mainTabScreens,tab)?mainTabScreens[tab]()||'':'';
 if(tab==='commands')content=NoraCommands.screen();
 if(tab==='staffchat')content=window.NoraStaffChat?.screen()||("<section class=\"nora-staff-chat\"><h1>" + NoraI18n.html("Чат Норы") + "</h1><p class=\"sub\">" + NoraI18n.html("Экран чата не загрузился. Закрой и заново открой Нору.") + "</p><button type=\"button\" data-tab=\"community\" class=\"secondary\">" + NoraI18n.html("Назад") + "</button></section>");
 if(tab==='admin')content=window.NoraAdmin?.render()||("<p>" + NoraI18n.html("Открываем админ-панель…") + "</p>");
@@ -524,6 +526,7 @@ if(tab==='wallet')content=window.NoraCabinet?.walletScreen()||'';
 if(tab==='pet')content=window.NoraPet?.screen()||'';
 if(tab==='barricade')content=("<section id=\"barricade-root\"><p class=\"sub\">" + NoraI18n.html("Открываем Баррикаду…") + "</p></section>");
 if(tab==='dot')content=window.NoraDot?.screen()||("<p>" + NoraI18n.html("DOT не загрузилась. Открой Нору заново.") + "</p>");
+if(tab==='uno')content='<section id="uno-root" aria-label="UNO"><p class="sub">UNO…</p></section>';
 if(tab==='dice')content='<section id="dice-root"><p class="sub">DICE…</p></section>';
 if(tab==='poker')content=("<section id=\"poker-root\"><p class=\"sub\">" + NoraI18n.html("Открываем стол…") + "</p></section>");
 if(tab==='durak')content=("<section id=\"durak-root\"><p class=\"sub\">" + NoraI18n.html("Открываем карточный стол…") + "</p></section>");
@@ -544,11 +547,13 @@ else if (!sameProfile && !(tab === 'durak' && app.querySelector('#durak-root')) 
          !(tab === 'barricade' && app.querySelector('#barricade-root')) &&
          !(tab === 'dot' && app.querySelector('#dot-root')) &&
          !(tab === 'poker' && app.querySelector('#poker-root')) &&
+         !(tab === 'uno' && app.querySelector('#uno-root')) &&
          !(tab === 'dice' && app.querySelector('#dice-root'))) app.innerHTML=html;
 window.NoraDesktop?.sync(name);
 window.NoraWinter?.mount(app, tab);
 if (winterFocus?.isConnected && document.activeElement !== winterFocus) winterFocus.focus({preventScroll:true});
 mountPoker();
+if(tab==='uno')window.NoraUno?.mount(app.querySelector('#uno-root'), api);else window.NoraUno?.unmount();
 if(tab==='dice')window.NoraDice?.mount(app.querySelector('#dice-root'), {api,tg,exit:()=>goToTab('games')});else window.NoraDice?.unmount();
 mountDurak();
 mountBarricade();
@@ -561,7 +566,7 @@ const selected = navSection(tab);renderNav(selected,name);window.NoraShop?.syncB
 
 
 // Animate route changes only. Refreshes and game-internal renders should remain still.
-const routeMotionExcluded = new Set(['durak', 'barricade', 'sea', 'mafia', 'rocket', 'dot', 'poker', 'dice']);
+const routeMotionExcluded = new Set(['durak', 'barricade', 'sea', 'mafia', 'rocket', 'dot', 'poker', 'dice', 'uno']);
 const navTabs = [['home', 'Новости'], ['community', 'Коммьюнити'], ['lk', 'Профиль']];
 const routeMotionOrder = navTabs.map(([id]) => id);
 function navSection(view) {
@@ -675,6 +680,7 @@ function goToTab(next, prepare, refreshAfter = false, {swiped = false, dock = fa
     $('#complete-pre-profile')?.click();
     return;
   }
+  if (next === 'uno' && data?.uno_available !== true) {toast('SOON');return;}
   if (next === 'dice' && data?.beta_games_available !== true) {toast('SOON');return;}
   if (profileTabLocked(next)) {
     toast(NoraI18n.t("Заполни профиль на 100%, чтобы открыть этот раздел"));
@@ -745,7 +751,7 @@ function botReplyRoute() {
   const event = /^nora_event_([A-Za-z0-9_-]{1,64})$/.exec(param);
   if (event) return {view: 'events', eventId: event[1]};
   if (param === 'nora_to_anonymous') return {view: 'community', openAnonymous: true};
-  const screen = /^nora_to_(home|wallet|lk|dice|commands|cookies|shop|pet|notices|games|mafia|rocket|events|community|durak|barricade|dot|poker)$/.exec(param);
+  const screen = /^nora_to_(home|wallet|lk|dice|uno|commands|cookies|shop|pet|notices|games|mafia|rocket|events|community|durak|barricade|dot|poker)$/.exec(param);
   if (screen?.[1] === 'cookies') return {view: 'shop', category: '__cookies'};
   if (screen) return {view: screen[1]};
   const shop = /^nora_(cat|item)_([a-zA-Z0-9_-]{1,64})$/.exec(param);
@@ -870,10 +876,11 @@ async function openApp(result, justRegistered = false) {
   if (linked?.pokerCode && !blockedLink) pokerCode = linked.pokerCode;
   if (linked?.code && !blockedLink) barricadeEntry = {code: linked.code};
   if (linked?.invite || linked?.code || linked?.pokerCode || linked?.quickRoom || linked?.view === 'dot') window.NoraIntro?.finish(true);
-  if (view === 'dice' && data.beta_games_available !== true) tab = 'games';
+  if (view === 'uno' && data.uno_available !== true) tab = 'games';
+  else if (view === 'dice' && data.beta_games_available !== true) tab = 'games';
   else if (blockedLink) tab = 'lk';
   else if (view === 'admin' && data.admin_available) tab = 'admin';
-  else if (['home','commands','pet','lk','wallet','history','notices','interactive','games','mafia','rocket','sea','durak','barricade','dot','poker','dice','friends','community','events'].includes(view)) tab = view;
+  else if (['home','commands','pet','lk','wallet','history','notices','interactive','games','mafia','rocket','sea','durak','barricade','dot','poker','dice','uno','friends','community','events'].includes(view)) tab = view;
   else if (view === 'shop') {
     tab = 'shop';
     window.NoraShop?.resume(linked ? (topupClosed ? null : linked.category ?? null) : undefined);
@@ -939,7 +946,7 @@ async function startApp() {
       // Inline-mode WebViews intentionally have no signed initData.
       // Reopen the main app by its Telegram deep link; never bypass authentication.
       const inlineRoute = new URLSearchParams(location.search).get('nora_inline_route') || '';
-      const safeRoute = /^nora_(?:lobby|to_(?:home|wallet|lk|shop|community|games|durak|poker|barricade|dot|dice|anonymous|pet|events|notices|music|commands))$/.test(inlineRoute)
+      const safeRoute = /^nora_(?:lobby|to_(?:home|wallet|lk|shop|community|games|durak|poker|barricade|dot|dice|uno|anonymous|pet|events|notices|music|commands))$/.test(inlineRoute)
         ? inlineRoute : 'nora_to_home';
       const link = 'https://t.me/nora_community_bot?startapp=' + safeRoute;
       function openNative(url) {
@@ -1069,7 +1076,7 @@ async function refresh() {
   }
   if (!data || tab === 'admin' || tab === 'staffchat' || $('#sheet').open) return;
   if (window.NoraEvents?.editorOpen()) return;
-  if (tab === 'durak' || tab === 'barricade' || tab === 'dot' || tab === 'poker' || tab === 'dice') return;
+  if (tab === 'durak' || tab === 'barricade' || tab === 'dot' || tab === 'poker' || tab === 'dice' || tab === 'uno') return;
   if (window.NoraSea?.refreshCurrent() || window.NoraInteractive?.refreshCurrent()) return;
   try {
     const current = data, theme = data.profile?.theme;

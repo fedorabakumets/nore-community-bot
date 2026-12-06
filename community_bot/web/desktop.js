@@ -22,11 +22,11 @@ window.NoraDesktop = (() => {
     world:'Войти в Нору', friends:'Друзья', pet:'Питомец', shop:'Магазин', wallet:'Кошелёк',
     lk:'Профиль', notices:'Уведомления', commands:'Гайд по командам', admin:'Админ-панель',
     staffchat:'Чат Норы', history:'История операций', durak:'Дурак', barricade:'Баррикада',
-    rocket:'Ракетка', dot:'DOT', poker:'Покер', dice:'DICE', sea:'Морской бой', mafia:'Мафия'
+    rocket:'Ракетка', dot:'DOT', poker:'Покер', dice:'DICE', uno:'UNO', sea:'Морской бой', mafia:'Мафия'
   };
   const sectionRoots = {
     commands:'community', interactive:'community', events:'community', shop:'community', durak:'games', barricade:'games', rocket:'games',
-    dot:'games', poker:'games', dice:'games', sea:'games', mafia:'games', history:'wallet'
+    dot:'games', poker:'games', dice:'games', uno:'games', sea:'games', mafia:'games', history:'wallet'
   };
   const glyphs = {
     friends:'M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M2 22v-3a7 7 0 0 1 14 0v3 M17 3a4 4 0 0 1 0 8 M19 14a6 6 0 0 1 3 5v3',

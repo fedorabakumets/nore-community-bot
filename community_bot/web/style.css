@@ -5345,11 +5345,11 @@ body.nora-mini-player-active:not(.nora-desktop):has(#nora-mini-player:not([hidde
   grid-template-rows:minmax(0,1fr) clamp(76px,29%,144px);
 }
 #app[data-screen="games"] .game-shortcuts{
-  max-width:none;min-height:0;margin:0;grid-template-columns:repeat(6,minmax(0,1fr));
+  max-width:none;min-height:0;margin:0;grid-template-columns:repeat(12,minmax(0,1fr));
   grid-template-rows:repeat(2,minmax(0,1fr));
 }
 #app[data-screen="games"] .game-shortcut{
-  grid-column:span 2;aspect-ratio:auto;min-height:0;height:100%;width:100%;border-radius:14px;
+  grid-column:span 4;aspect-ratio:auto;min-height:0;height:100%;width:100%;border-radius:14px;
 }
 #app[data-screen="games"] .game-shortcut:nth-child(n+4){grid-column:span 3}
 #app[data-screen="games"] .game-shortcut-art{padding:3% 12% 0}
@@ -5381,7 +5381,7 @@ body.nora-mini-player-active:not(.nora-desktop):has(#nora-mini-player:not([hidde
 }
 @media (min-width:580px), (max-height:570px) and (min-width:460px){
   #app[data-screen="games"] .game-shortcuts{
-    grid-template-columns:repeat(5,minmax(0,1fr));grid-template-rows:minmax(0,1fr)
+    grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:minmax(0,1fr)
   }
   #app[data-screen="games"] .game-shortcut:nth-child(n){grid-column:auto}
 }
