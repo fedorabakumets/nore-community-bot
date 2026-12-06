@@ -155,6 +155,8 @@ class Table:
             "seats": [{"name": seat.name, "count": len(seat.hand), "bot": seat.uid < 0} for seat in self.seats],
             "hand": [face(card) for card in hand], "color": self.color, "turn": self.turn,
             "top": face(self.pile[-1]) if self.pile else None,
+            "discard": [face(card) for card in self.pile[-10:]],
+            "discard_count": len(self.pile), "deck_count": len(self.deck), "direction": self.direction,
             "playable": [card.id for card in hand if self.legal(card, self.seats[own])]
             if self.phase == "playing" and own == self.turn else [],
             "winner": self.winner, "move": self.move,

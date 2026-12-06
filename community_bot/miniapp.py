@@ -154,9 +154,16 @@ async def protection(request, handler):
         "default-src 'self'; script-src 'self' https://telegram.org https://www.youtube.com https://s.ytimg.com; "
         "style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; "
         "media-src 'self' blob: https:; connect-src 'self' wss: ws:; "
-        "frame-src https://www.youtube.com; font-src 'self'; base-uri 'none'; "
+        "frame-src 'self' https://www.youtube.com; font-src 'self'; base-uri 'none'; "
         "frame-ancestors https://web.telegram.org https://*.telegram.org"
     )
+    if request.path.startswith('/uno-renderer/'):
+        response.headers['Content-Security-Policy'] = (
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data: blob:; connect-src 'self'; media-src 'self'; "
+            "font-src 'self'; frame-src 'none'; base-uri 'none'; "
+            "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org"
+        )
     return response
 
 
@@ -990,6 +997,8 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
     app.router.add_static('/barricade-sfx/', ROOT / 'barricade-sfx', show_index=False)
     app.router.add_static('/durak-cards/', ROOT / 'durak-cards', show_index=False)
     app.router.add_static('/art/', ASSETS / 'stickers', show_index=False)
+    if (ROOT / 'uno-renderer').is_dir():
+        app.router.add_static('/uno-renderer/', ROOT / 'uno-renderer', show_index=False)
     return app
 
 
