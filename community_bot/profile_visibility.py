@@ -2,9 +2,11 @@
 
 import json
 
+from community_bot.profile_fields import PROFILE_LINKS
+
 STATE_PREFIX = "profile_visibility:"
 FIELDS = (
-    "age", "bio", "avatar", "city", "channel",
+    "age", "bio", "avatar", "city", *(link.visibility for link in PROFILE_LINKS.values()),
     "presence", "track", "library", "music_activity", "cookies", "reputation", "gifts",
 )
 STATE_JOIN = f"LEFT JOIN bot_state v ON v.key='{STATE_PREFIX}' || u.user_id "

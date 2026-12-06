@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS users (
     hobbies TEXT,
     city TEXT,
     tg_channel_url TEXT NOT NULL DEFAULT '',
+    twitch_url TEXT NOT NULL DEFAULT '',
     avatar_file_id TEXT,
     avatar_media_type TEXT NOT NULL DEFAULT 'photo',
     role TEXT NOT NULL DEFAULT 'member',
@@ -531,6 +532,7 @@ CREATE TABLE IF NOT EXISTS profile_tgk_prompts (
     message_id INTEGER NOT NULL,
     user_id INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
     expires_at TEXT NOT NULL,
+    platform TEXT NOT NULL DEFAULT 'tgk',
     PRIMARY KEY(chat_id, message_id)
 );
 
@@ -721,6 +723,13 @@ class Database:
                     )
             if "tg_channel_url" not in columns:
                 await db.execute("ALTER TABLE users ADD COLUMN tg_channel_url TEXT NOT NULL DEFAULT ''")
+            if "twitch_url" not in columns:
+                await db.execute("ALTER TABLE users ADD COLUMN twitch_url TEXT NOT NULL DEFAULT ''")
+            prompt_columns = {
+                str(row[1]) for row in await (await db.execute("PRAGMA table_info(profile_tgk_prompts)")).fetchall()
+            }
+            if "platform" not in prompt_columns:
+                await db.execute("ALTER TABLE profile_tgk_prompts ADD COLUMN platform TEXT NOT NULL DEFAULT 'tgk'")
             if "avatar_media_type" not in columns:
                 await db.execute("ALTER TABLE users ADD COLUMN avatar_media_type TEXT NOT NULL DEFAULT 'photo'")
             pet_columns = {str(row[1]) for row in await (await db.execute("PRAGMA table_info(pets)")).fetchall()}
@@ -1638,6 +1647,8 @@ class Database:
         )
 
     async def update_profile(self, user_id: int, field: str, value: Any) -> None:
+        from community_bot.profile_fields import PROFILE_LINK_NORMALIZERS
+
         allowed = {
             "profile_name",
             "birth_date",
@@ -1649,7 +1660,7 @@ class Database:
             "profile_ornate",
             "moderator_note",
             "profile_bio",
-            "tg_channel_url",
+            *PROFILE_LINK_NORMALIZERS,
         }
         if field not in allowed:
             raise ValueError("Недопустимое поле профиля")
@@ -1661,10 +1672,8 @@ class Database:
             from community_bot.application_form import validate_city
 
             value = validate_city(value)
-        elif field == "tg_channel_url":
-            from community_bot.profile_fields import normalize_tg_channel_url
-
-            value = normalize_tg_channel_url(value)
+        elif field in PROFILE_LINK_NORMALIZERS:
+            value = PROFILE_LINK_NORMALIZERS[field](value)
         sql = f"UPDATE users SET {field} = ?, updated_at = ? WHERE user_id = ?"
         params = (value, utcnow(), user_id)
         if field == "avatar_file_id":

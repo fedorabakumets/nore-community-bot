@@ -34,7 +34,7 @@ window.NoraCabinet=(()=>{
       <section class="lk-identity"><div class="lk-photo-wrap"><button type="button" class="profile-photo" id="profile-photo" aria-label="${NoraI18n.html("Открыть фото профиля")}">${esc((name.match(/[\p{L}\p{N}]/u)?.[0]||'?').toUpperCase())}</button><button id="change-avatar" aria-label="${data.has_avatar?NoraI18n.t("Заменить"):NoraI18n.t("Установить")} ${NoraI18n.html("фото")}" title="${NoraI18n.html("Фото до")} ${AVATAR_MAX_MB} ${NoraI18n.html("МБ")}">${profileIcon('camera')}</button></div>
       <div class="lk-identity-copy">
         <div class="lk-identity-heading">
-          <h2>${esc(name)}</h2>${tgkLink(u.tg_channel_url)}
+          <h2>${esc(name)}</h2>${profileSocialLinks(u)}
           <button type="button" data-lk-settings aria-label="${NoraI18n.html("Настройки профиля")}">${profileIcon('gear')}</button>
         </div>
         <div class="lk-person-meta">

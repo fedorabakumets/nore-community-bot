@@ -30,7 +30,7 @@ from community_bot.permissions import (
     parse_permissions,
     role_has_permission,
 )
-from community_bot.profile_fields import profile_age
+from community_bot.profile_fields import PROFILE_LINKS, profile_age
 from community_bot.profile_fill import profile_fill_percent
 from community_bot.social_emoji import interaction_emoji
 
@@ -356,13 +356,14 @@ def compact_profile_text(
 ) -> str:
     name = str(user.get("profile_name") or user.get("telegram_name") or f"ID {user['user_id']}")
     identity = f" · @{html.escape(str(user['username']))}" if user.get("username") else ""
-    tgk = (
-        f' · <a href="{html.escape(str(user["tg_channel_url"]), quote=True)}">ТГК</a>'
-        if user.get("tg_channel_url") and (fields is None or "channel" in fields) else ""
+    links = "".join(
+        f' · <a href="{html.escape(str(user[link.field]), quote=True)}">{link.label}</a>'
+        for link in PROFILE_LINKS.values()
+        if user.get(link.field) and (fields is None or link.visibility in fields)
     )
     role = html.escape(role_display_name(str(user["role"]), role_name))
     age = f" · Возраст: {profile_age(user) or '—'}" if fields is None or "age" in fields else ""
-    lines = [f"<b>{user_link(int(user['user_id']), name)}</b>{identity}{tgk}", role + age]
+    lines = [f"<b>{user_link(int(user['user_id']), name)}</b>{identity}{links}", role + age]
     if fields is None or "city" in fields:
         lines.append(f"📍 Город: {html.escape(str(user.get('city') or 'не указан'))}")
     if user.get("profile_private"):

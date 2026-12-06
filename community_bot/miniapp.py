@@ -348,7 +348,7 @@ async def overview(request):
     return web.json_response({
         'user': {k: user.get(k) for k in ('user_id', 'telegram_name', 'profile_name', 'username',
                                         'cookies', 'cookie_debt', 'reputation', 'profile_bio',
-                                        'birth_date', 'city', 'tg_channel_url',
+                                        'birth_date', 'city', 'tg_channel_url', 'twitch_url',
                                         'warnings', 'profile_private',
                                         'hate_shields', 'hate_immunity_until')} | {'age': profile_age(user)},
         'staff_chat_available': role_has_permission(permissions, PERM_STAFF_CHAT_ACCESS),

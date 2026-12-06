@@ -73,6 +73,25 @@ async def test_real_allowances_use_same_counters_as_commands(env):
     assert (await profile_limits(db, env.settings, await db.get_user(2)))[0] == ("🐩", "100/100")
 
 
+async def test_own_ephemeral_profile_edits_and_restores_limits_in_place(env):
+    owner = User(id=2, is_bot=False, first_name="Участник")
+    bot = SimpleNamespace(
+        me=AsyncMock(return_value=SimpleNamespace(username="nora_bot")),
+        edit_ephemeral_message_text=AsyncMock(),
+    )
+    message = _message(bot).model_copy(update={
+        "message_id": 0, "ephemeral_message_id": 19, "receiver_user": owner,
+    })
+    await profile.group_profile_limits(_callback(message, "gprofile:limits:restore:2"), env.db, env.settings)
+    sent = bot.edit_ephemeral_message_text.await_args
+    assert sent.args == (message.chat.id, 2, 19)
+    back = sent.kwargs["rich_message"].blocks[-1].buttons[0]
+    await profile.group_profile_limits(_callback(message, back.callback_data), env.db, env.settings)
+    restored = bot.edit_ephemeral_message_text.await_args
+    assert restored.args == sent.args
+    assert "recipient-error:close:2" in str(restored.kwargs["rich_message"])
+
+
 @pytest.mark.asyncio
 async def test_restore_confirmation_uses_in_place_edit_and_one_time_shop_intent(env, monkeypatch):
     bot = SimpleNamespace(me=AsyncMock(return_value=SimpleNamespace(username="nora_bot")))

@@ -1941,6 +1941,7 @@ window.NoraEnglish = Object.freeze({
   "Открыть": "Open",
   "Открыть Telegram-канал артиста": "Open the artist’s Telegram channel",
   "Открыть Telegram-канал артиста. Лайк поставлен": "Open the artist’s Telegram channel. Liked",
+  "Открыть канал Twitch": "Open the Twitch channel",
   "Открыть ТГК в Telegram": "Open the channel in Telegram",
   "Открыть анкету или посмотреть статус заявки.": "Open the application form or view the application status.",
   "Открыть в Telegram": "Open in Telegram",

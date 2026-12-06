@@ -87,7 +87,11 @@ async def configure_inline_mode(bot: Bot) -> None:
 async def configure_commands(bot: Bot, community_chat_id: int) -> None:
     await configure_inline_mode(bot)
     private_commands = [BotCommand(command="start", description="Открыть НОРУ")]
-    group_commands = [BotCommand(command="commands", description="Нора команды")]
+    group_commands = [
+        BotCommand(command="commands", description="Нора команды"),
+        BotCommand(command="tgk", description="Указать ссылку на Telegram-канал", is_ephemeral=True),
+        BotCommand(command="twitch", description="Указать ссылку на Twitch", is_ephemeral=True),
+    ]
     for language_code in (None, "ru"):
         await bot.delete_my_commands(scope=BotCommandScopeAllGroupChats(), language_code=language_code)
         await bot.set_my_commands(
@@ -572,9 +576,10 @@ async def main() -> None:
 
     await verify_pet_development_backup(db)
     await verify_durak_backup(db)
-    from community_bot.release_backup import verify_city_profile_backup
+    from community_bot.release_backup import verify_city_profile_backup, verify_profile_links_backup
 
     await verify_city_profile_backup(db)
+    await verify_profile_links_backup(db)
     await db.initialize()
     await apply_reset(db, settings)
     await apply_wallet_reset_release(db)

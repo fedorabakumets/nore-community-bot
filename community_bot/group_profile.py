@@ -43,7 +43,7 @@ from community_bot.keyboards import ibtn
 from community_bot.media_cache import profile_photo_input
 from community_bot.music_library import open_button, profile_music_button
 from community_bot.private_rich import _reusable
-from community_bot.profile_fields import profile_age
+from community_bot.profile_fields import PROFILE_LINKS, profile_age
 from community_bot.profile_limits import profile_limits
 from community_bot.profile_track import audio_block, get_track
 from community_bot.profile_visibility import FIELDS, public_fields
@@ -176,19 +176,21 @@ async def group_profile_body(
     bio = str(user.get("profile_bio") or "").strip() if "bio" in fields else ""
     details = [InputRichBlockDetails(summary="О себе", blocks=[InputRichBlockParagraph(text=bio)])] if bio else []
     track = await get_track(db, uid) if "track" in fields else None
-    channel_url = str(user.get("tg_channel_url") or "") if "channel" in fields else ""
     links = []
     if not recipient_only:
         like = f"❤️ {await social_likes.count(db, uid)}" if "avatar" in fields else "❤️"
         links.append(RichMessageButton(text=like, style="link", callback_data=f"{LIKE_PREFIX}{uid}"))
-        if "library" in fields and (requester_id == uid or user.get("profile_private")):
-            links.append(open_button(uid))
-        if requester_id != uid and (music := profile_music_button(track, uid, requester_id)):
-            links.append(music)
-    if channel_url:
-        links.append(RichMessageButton(text="ТГК", style="link", url=channel_url))
-    elif "channel" in fields and not user.get("profile_private"):
-        links.append(RichMessageButton(text="ТГК", style="link", callback_data=f"gprofile:tgk:{uid}"))
+    if "library" in fields and (requester_id == uid or user.get("profile_private")):
+        links.append(open_button(uid))
+    if not recipient_only and requester_id != uid and (music := profile_music_button(track, uid, requester_id)):
+        links.append(music)
+    for platform, link in PROFILE_LINKS.items():
+        if link.visibility not in fields:
+            continue
+        if url := user.get(link.field):
+            links.append(RichMessageButton(text=link.label, style="link", url=str(url)))
+        elif requester_id == uid or not user.get("profile_private"):
+            links.append(RichMessageButton(text=link.label, style="link", callback_data=f"gprofile:{platform}:{uid}"))
 
     summary = [RichTextItalic(text=subtitle)] if subtitle else []
     for button in links:
@@ -266,9 +268,9 @@ async def send_group_profile(
         )
 
     uid = int(user["user_id"])
-    fields = await public_fields(db, user)
-    recipient_only = not fields
-    if recipient_only and uid != requester_id:
+    recipient_only = uid == requester_id
+    fields = frozenset(FIELDS) if recipient_only else await public_fields(db, user)
+    if not fields:
         return await send_error(
             bot, message.chat.id, requester_id, "🔒 Этот профиль скрыт.", message_thread_id=thread,
         )
@@ -276,7 +278,8 @@ async def send_group_profile(
     options = {"message_thread_id": thread}
     if recipient_only:
         options["ephemeral_message_parameters"] = EphemeralMessageParameters(receiver_user_id=uid)
-        fields = frozenset(FIELDS)
+        if message.ephemeral_message_id is not None and message.from_user and message.from_user.id == uid:
+            options["reply_parameters"] = message.as_reply_parameters()
     body, avatar, track, name, subtitle, details, links, votes, commands = await group_profile_body(
         db, settings, user, requester_id, bot, fields=fields,
         recipient_only=recipient_only, show_username=show_username,
@@ -336,23 +339,33 @@ async def send_group_profile(
     return sent
 
 
+async def edit_group_profile_rich(message: Message, rich_message: InputRichMessage) -> None:
+    options = {"parse_mode": None, "rich_message": rich_message, "reply_markup": None}
+    if getattr(message, "ephemeral_message_id", None) is not None and message.receiver_user:
+        await message.bot.edit_ephemeral_message_text(
+            message.chat.id, message.receiver_user.id, message.ephemeral_message_id, **options,
+        )
+    else:
+        await message.edit_text(**options)
+
+
 async def restore_group_profile_card(
     message: Message, db: Database, settings: Settings, user: dict[str, Any], requester_id: int,
 ) -> bool:
     """Return an edited purchase confirmation to the original profile in place."""
-    fields = await public_fields(db, user)
+    recipient_only = getattr(message, "ephemeral_message_id", None) is not None
+    if recipient_only and (not message.receiver_user or message.receiver_user.id != requester_id):
+        return False
+    fields = frozenset(FIELDS) if recipient_only else await public_fields(db, user)
     if not fields:
         return False
     body, avatar, track, *_ = await group_profile_body(
-        db, settings, user, requester_id, message.bot, fields=fields,
+        db, settings, user, requester_id, message.bot, fields=fields, recipient_only=recipient_only,
     )
     with keep_in_chat(), bot_publication():
         for blocks in _rich_variants(body, avatar, track):
             try:
-                await message.edit_text(
-                    parse_mode=None,
-                    rich_message=InputRichMessage(blocks=blocks, skip_entity_detection=True),
-                )
+                await edit_group_profile_rich(message, InputRichMessage(blocks=blocks, skip_entity_detection=True))
                 return True
             except (TelegramBadRequest, TelegramNotFound):
                 continue

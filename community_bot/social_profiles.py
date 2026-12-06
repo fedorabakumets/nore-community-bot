@@ -29,7 +29,7 @@ from community_bot.music_library import (
     set_public,
     track_id,
 )
-from community_bot.profile_fields import profile_age
+from community_bot.profile_fields import PROFILE_LINKS, profile_age
 from community_bot.profile_track import get_track, track_key
 from community_bot.profile_visibility import STATE_JOIN, public_fields, public_sql, set_fields, visible_fields
 from community_bot.track_disk_cache import TrackResponse
@@ -215,10 +215,12 @@ async def profile(request):
         ).hexdigest()
     if "age" in fields:
         result["age"] = profile_age(target)
-    for field, column in (("bio", "profile_bio"), ("city", "city"),
-                          ("channel", "tg_channel_url")):
+    for field, column in (("bio", "profile_bio"), ("city", "city")):
         if field in fields:
-            result[column if field == "channel" else field] = target.get(column)
+            result[field] = target.get(column)
+    for link in PROFILE_LINKS.values():
+        if link.visibility in fields:
+            result[link.field] = target.get(link.field)
     if "track" in fields:
         result["track"] = await saved_track_summary(db, uid, await get_track(db, target["user_id"]))
     if "library" in fields:

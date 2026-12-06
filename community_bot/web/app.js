@@ -49,9 +49,24 @@ function tgkLink(url){
   if(!/^https:\/\/t\.me\/(?:[A-Za-z0-9_]{5,32}|\+[A-Za-z0-9_-]{8,128}|joinchat\/[A-Za-z0-9_-]{8,128})$/.test(href))return '';
   return `<a class="tgk-link" data-tgk href="${esc(href)}" aria-label="${NoraI18n.html("Открыть ТГК в Telegram")}" title="${NoraI18n.html("Telegram-канал")}"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.6 3.3 2.7 10.7c-1.1.4-1.1 1.1-.2 1.4l4.9 1.6 1.9 5.7c.3.8.6.9 1.2.3l2.7-2.6 5.1 3.8c1 .6 1.6.3 1.8-.8l3.1-15c.3-1.3-.4-2-1.6-1.8ZM9 13.5l10.4-6.7-8 8.7-.4 3-2-5Z"/></svg></a>`;
 }
+function twitchLink(url){
+  const href=String(url||'');
+  if(!/^https:\/\/www\.twitch\.tv\/[a-z0-9_]{3,25}$/.test(href))return '';
+  return `<a class="tgk-link twitch-link" data-twitch href="${esc(href)}" aria-label="${NoraI18n.html("Открыть канал Twitch")}" title="Twitch" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11.571 4.714h1.715v5.143H11.57zm4.715 0H18v5.143h-1.714zM6 0L1.714 4.286v15.428h5.143V24l4.286-4.286h3.428L22.286 12V0zm14.571 11.143l-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714Z"/></svg></a>`;
+}
+function profileSocialLinks(user){
+  const links=tgkLink(user.tg_channel_url)+twitchLink(user.twitch_url);
+  return links ? `<span class="profile-social-links">${links}</span>` : '';
+}
 document.addEventListener('click',event=>{
-  const link=event.target.closest('a[data-tgk]');
-  if(link&&tg?.openTelegramLink){event.preventDefault();tg.openTelegramLink(link.href);}
+  const link=event.target.closest('a[data-tgk],a[data-twitch]');
+  if(link?.hasAttribute('data-tgk')&&tg?.openTelegramLink){
+    event.preventDefault();
+    tg.openTelegramLink(link.href);
+  }else if(link?.hasAttribute('data-twitch')&&tg?.openLink){
+    event.preventDefault();
+    tg.openLink(link.href);
+  }
 });
 function profileTabLocked(target) {
   return !data?.user || (data.preview === true && target !== 'home');
