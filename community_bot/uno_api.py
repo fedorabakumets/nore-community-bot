@@ -18,6 +18,10 @@ CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 ROOM_TTL = 1800
 
 
+def player_name(user):
+    return str(user.get("profile_name") or user.get("telegram_name") or "Игрок")[:32]
+
+
 class TableError(Exception):
     pass
 
@@ -42,6 +46,7 @@ class Table:
     code: str
     seats: list[Seat]
     touched: float
+    practice: bool = False
     phase: str = "lobby"
     deck: list[Card] = field(default_factory=list)
     pile: list[Card] = field(default_factory=list)
@@ -143,16 +148,20 @@ class Table:
                 return
         self.draw(seat, now)
 
-    def snapshot(self, uid, now):
+    def snapshot(self, uid, now, profiles):
         def face(card):
             return {"id": card.id, "color": card.color, "value": card.value}
 
         own = next(i for i, seat in enumerate(self.seats) if seat.uid == uid)
         hand = self.seats[own].hand
         return {
-            "code": self.code, "phase": self.phase, "revision": self.revision,
+            "code": self.code, "phase": self.phase, "revision": self.revision, "practice": self.practice,
             "own": own, "host": next(i for i, seat in enumerate(self.seats) if seat.uid > 0),
-            "seats": [{"name": seat.name, "count": len(seat.hand), "bot": seat.uid < 0} for seat in self.seats],
+            "seats": [
+                {"name": player_name(profiles[seat.uid]) if seat.uid in profiles else seat.name,
+                 "count": len(seat.hand), "bot": seat.uid < 0}
+                for seat in self.seats
+            ],
             "hand": [face(card) for card in hand], "color": self.color, "turn": self.turn,
             "top": face(self.pile[-1]) if self.pile else None,
             "discard": [face(card) for card in self.pile[-10:]],
@@ -211,10 +220,14 @@ class Tables:
                     code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(6))
                 table = self.rooms[code] = Table(code, [Seat(uid, name)], now)
                 if action == "practice":
+                    table.practice = True
                     table.seats += [Seat(-1, "Лис"), Seat(-2, "Сова"), Seat(-3, "Соня")]
                     table.begin(now)
             self.members[uid] = table.code
             return table
+        # A delayed operation from another WebView must not affect a replacement table.
+        if table and body.get("room_code", table.code) != table.code:
+            raise TableError("Стол обновился. Попробуй ещё раз")
         if action == "leave":
             if table:
                 self.leave(table, uid, now)
@@ -260,27 +273,42 @@ async def handle(request):
     db, settings = request.app["db"], request.app["settings"]
     if await effective_role(db, settings, uid) not in UNO_ROLES:
         return web.json_response({"error": "SOON"}, status=403)
-    name = None
     body = None
     if request.method == "POST":
         body = await request.json()
         if not isinstance(body, dict):
             return web.json_response({"error": "Проверь данные запроса"}, status=400)
-        user = await db.get_user(uid) or {}
-        name = str(user.get("profile_name") or user.get("telegram_name") or "Игрок")[:32]
     tables = request.app[TABLES]
+    table = tables.table_for(uid, monotonic())
+    # One database read for the caller's wallet and the table's display names.
+    # Joining clients always get their own account, even before taking a seat.
+    if table is None and body and body.get("action") == "join":
+        code = body.get("code")
+        table = tables.rooms.get(code.strip().upper()) if isinstance(code, str) else None
+    ids = {uid}
+    if table:
+        ids.update(seat.uid for seat in table.seats if seat.uid > 0)
+    placeholders = ", ".join("?" for _ in ids)
+    profiles = {row["user_id"]: row for row in await db.fetchall(
+        f"SELECT user_id, profile_name, telegram_name, cookies FROM users WHERE user_id IN ({placeholders})",
+        tuple(ids),
+    )}
+    user = profiles.get(uid, {})
     now = monotonic()
     table = tables.table_for(uid, now)
     if table:
         table.tick(now)
     try:
         if body is not None:
-            table = tables.apply(uid, name, body, table, now)
+            table = tables.apply(uid, player_name(user), body, table, now)
     except TableError as error:
         return web.json_response({"error": str(error)}, status=409)
     if table:
         table.touched = now
-    return web.json_response({"room": table.snapshot(uid, now) if table else None})
+    return web.json_response({
+        "room": table.snapshot(uid, now, profiles) if table else None,
+        "account": {"name": player_name(user), "cookies": user.get("cookies", 0)},
+    })
 
 
 def register(app):

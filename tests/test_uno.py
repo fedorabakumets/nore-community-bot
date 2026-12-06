@@ -11,6 +11,7 @@ from community_bot.uno_api import TABLES, Tables, handle
 async def test_uno_role_gate_rooms_and_reactions(db):  # noqa: F811
     await db.set_role(7, "tester")
     await db.set_role(8, "admin")
+    await db.add_cookies(8, 11, "test")
     tables = Tables()
     settings = Request(db).app["settings"]
 
@@ -34,17 +35,26 @@ async def test_uno_role_gate_rooms_and_reactions(db):  # noqa: F811
     status, payload = await call(7, {"action": "create"})
     assert status == 200
     code = payload["room"]["code"]
+    assert payload["account"] == {"name": "Тест", "cookies": 100}
     assert (await call(8, {"action": "join", "code": code}))[0] == 200
     assert (await call(8, {"action": "start"}))[0] == 409
     _, payload = await call(7, {"action": "start"})
     room = payload["room"]
     _, guest = await call(8)
+    assert guest["account"] == {"name": "Тест", "cookies": 111}
     assert len(room["hand"]) == len(guest["room"]["hand"]) == 7
     assert room["discard"] == [room["top"]]
     assert room["discard_count"] == 1 and room["deck_count"] == 93
     assert room["direction"] == 1
     assert not ({card["id"] for card in room["hand"]} & {card["id"] for card in guest["room"]["hand"]})
-    assert all("hand" not in seat and "uid" not in seat for seat in guest["room"]["seats"])
+    assert all(set(seat) == {"name", "count", "bot"} for seat in guest["room"]["seats"])
+    await db.update_profile(7, "profile_name", "Новое имя")
+    await db.add_cookies(7, 5, "test")
+    _, host = await call(7)
+    _, guest = await call(8)
+    assert host["account"] == {"name": "Новое имя", "cookies": 105}
+    assert guest["room"]["seats"][0]["name"] == "Новое имя"
+    assert guest["account"]["cookies"] == 111
     _, reaction = await call(8, {"action": "reaction", "sticker": "fox"})
     _, reply = await call(7)
     assert reply["room"]["reaction"] == reaction["room"]["reaction"]
@@ -54,13 +64,17 @@ async def test_uno_role_gate_rooms_and_reactions(db):  # noqa: F811
     await db.set_role(8, "member")
     assert await call(8, {"action": "join", "code": code}) == (403, {"error": "SOON"})
     assert await call(8) == (403, {"error": "SOON"})
-    assert (await call(7, {"action": "leave"}))[1]["room"] is None
+    assert (await call(7, {"action": "leave", "room_code": "OLD123"}))[0] == 409
+    _, left = await call(7, {"action": "leave", "room_code": code})
+    assert left == {"room": None, "account": {"name": "Новое имя", "cookies": 105}}
+    assert (await call(7, {"action": "leave", "room_code": code}))[1] == left
+    assert (await db.get_user(7))["cookies"] == 105
 
 
 def test_practice_turns_and_room_expiry():
     tables = Tables()
     room = tables.apply(7, "Тест", {"action": "practice"}, None, 100)
-    assert room.phase == "playing" and len(room.seats) == 4 and len(room.deck) == 79
+    assert room.practice and room.phase == "playing" and len(room.seats) == 4 and len(room.deck) == 79
     room.draw(room.seats[0], 101)
     turn = room.turn
     room.tick(101.5)

@@ -190,7 +190,7 @@ window.NoraShop=(()=>{
     });
   }
   function parent(){return tab==='pet'?(history.state?.petFrom||'lk'):
-    (['durak','barricade','dot','poker','dice'].includes(tab)&&'games')||(['shop','events'].includes(tab)&&'community')||(tab==='commands'&&'community')||window.NoraInteractive?.parent(tab)||(tab==='sea'&&window.NoraSea?.parent?.())||window.NoraCabinet?.parent(tab)}
+    (['durak','barricade','dot','poker','dice','uno'].includes(tab)&&'games')||(['shop','events'].includes(tab)&&'community')||(tab==='commands'&&'community')||window.NoraInteractive?.parent(tab)||(tab==='sea'&&window.NoraSea?.parent?.())||window.NoraCabinet?.parent(tab)}
   function confirmUnload(event){event.preventDefault();event.returnValue=true}
   function pushGameGuard(game){
     if(game==='world')history.pushState(history.state,'',location.href);
@@ -303,11 +303,12 @@ window.NoraShop=(()=>{
   function applyHistoryRoute(){
     backPending=false;
     if(!data)return;
-    const next=route();
-    tab=['home','commands','shop','pet','lk','wallet','history','notices','admin','interactive','games','friends','community','events','mafia','rocket','sea','durak','barricade','dot','poker','dice'].includes(next.view)?next.view:memberStartTab;
+    const next=route(), from=tab;
+    tab=['home','commands','shop','pet','lk','wallet','history','notices','admin','interactive','games','friends','community','events','mafia','rocket','sea','durak','barricade','dot','poker','dice','uno'].includes(next.view)?next.view:memberStartTab;
     category=tab==='shop'?next.category:null;
     if($('#sheet').open)$('#sheet').close();
     render();
+    if (from === 'uno') refresh();
   }
   window.addEventListener('popstate',()=>{
     if(afterGameBack){

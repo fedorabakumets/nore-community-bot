@@ -1,33 +1,89 @@
+html:has(#app[data-screen="uno"]),
+body:has(#app[data-screen="uno"]) {
+  overflow: hidden !important;
+  overscroll-behavior: none;
+  background: #100e14;
+}
+body:has(#app[data-screen="uno"]) :is(#nav, #nora-mini-player, #scroll-jump, #desktop-sidebar, #desktop-header, #desktop-context) {
+  display: none !important;
+}
+body:has(#app[data-screen="uno"])::before,
+body:has(#app[data-screen="uno"])::after {
+  background: #100e14;
+  pointer-events: none;
+}
+body:has(#app[data-screen="uno"]) #app[data-screen="uno"] {
+  --uno-top: max(var(--safe-top, 0px), calc(var(--device-top, 0px) + 56px));
+  position: fixed !important;
+  inset: 0;
+  display: flex;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  min-height: 0;
+  margin: 0 !important;
+  padding: var(--uno-top) var(--safe-right, 0px) var(--safe-bottom, 0px) var(--safe-left, 0px) !important;
+  overflow: hidden;
+  color: #fff0dc;
+  background: #100e14;
+}
+body.nora-desktop #app[data-screen="uno"] { --uno-top: var(--safe-top, 0px); }
 #uno-root {
   --uno-cream: #fff0dc;
-  --uno-rose: #b53b63;
-  --uno-amber: #a96324;
-  --uno-mint: #28765e;
-  --uno-iris: #6654a6;
-  max-width: 720px;
-  margin-inline: auto;
-  padding-bottom: 24px;
+  --uno-rose: #ef4444;
+  --uno-amber: #ca8a04;
+  --uno-mint: #10b981;
+  --uno-iris: #3b82f6;
+  --panel: #241d2b;
+  --line: #ffffff26;
+  --muted: #d7bec9;
+  --uno-padding: clamp(8px, 2.4vw, 22px);
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
 }
-.uno-header, .uno-room-bar, .uno-controls, .uno-stickers {
+.uno-header, .uno-room-bar, .uno-controls, .uno-footer, .uno-stickers {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
 }
-.uno-header { padding: 0 3px 0 0; }
-.uno-header h1 { margin: 0; }
-.uno-header .eyebrow { margin-bottom: 5px; }
-.uno-badge {
-  color: var(--on-red);
-  background: var(--red);
-  padding: 5px 10px;
-  border-radius: 6px;
-  font: 800 12px/1.2 system-ui, sans-serif;
-  transform: rotate(-7deg);
+.uno-header {
+  padding: 5px var(--uno-padding);
+  border-bottom: 1px solid var(--line);
+  gap: clamp(8px, 3vw, 24px);
 }
-.uno-notice { margin: 8px 0; color: var(--muted); font-size: .85rem; }
+#uno-root .uno-header h1 { margin: 0; color: inherit; font-size: clamp(18px, 4vw, 24px); }
+.uno-account {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  margin-inline-start: auto;
+}
+.uno-avatar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 50%;
+  background: #523747;
+  font-weight: 700;
+}
+.uno-avatar :is(img, video) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.uno-account-info { display: grid; min-width: 0; font-size: .875rem; line-height: 1.15; }
+.uno-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.uno-balance { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.uno-notice { margin: 5px var(--uno-padding); color: var(--muted); font-size: .875rem; }
 .uno-notice:empty { display: none; }
-.uno-content { margin-top: 16px; }
+.uno-content { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: auto; }
+.uno-header .uno-exit,
 .uno-content :is(button,input) {
   min-height: 42px;
   border: 1px solid var(--line);
@@ -38,9 +94,10 @@
   font: inherit;
   font-weight: 650;
 }
-.uno-content button { cursor: pointer; }
+.uno-header .uno-exit { flex: none; }
+.uno-header .uno-exit, .uno-content button { cursor: pointer; }
 .uno-content button:disabled { opacity: .48; cursor: default; }
-.uno-content button:focus-visible, .uno-content input:focus-visible {
+.uno-header .uno-exit:focus-visible, .uno-content :is(button,input,summary):focus-visible {
   outline: 2px solid var(--red);
   outline-offset: -2px;
 }
@@ -51,13 +108,15 @@
 .uno-lobby {
   display: grid;
   gap: 9px;
+  width: min(440px, calc(100% - 2 * var(--uno-padding)));
+  margin: auto;
   border: 1px solid var(--line);
   border-radius: 22px;
   padding: 14px;
 }
 .uno-intro {
   border-radius: 15px;
-  padding: clamp(18px, 5vw, 36px);
+  padding: clamp(12px, 5vh, 36px);
   color: var(--uno-cream);
   background: radial-gradient(ellipse at 80% 0, #754356, transparent 70%), linear-gradient(135deg, #34273e, #1d1727);
 }
@@ -68,15 +127,23 @@
 .uno-join div { display: flex; gap: 8px; }
 .uno-join input { flex: 1; min-width: 0; text-transform: uppercase; }
 .uno-join input::placeholder { text-transform: none; }
-.uno-room-bar { margin-bottom: 8px; }
-.uno-room-bar button { min-height: 36px; font-size: .8rem; }
-.uno-code-label { font-weight: 720; font-variant-numeric: tabular-nums; }
+.uno-room {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  flex: 1;
+  min-height: 0;
+}
+.uno-room-bar, .uno-footer { padding: 3px var(--uno-padding); }
+.uno-room-bar { border-bottom: 1px solid var(--line); }
+.uno-room-info { flex: 1; min-width: 0; }
+.uno-room-bar button, .uno-footer button { min-height: 38px; padding: 5px 8px; font-size: .875rem; }
+.uno-room-bar button { white-space: nowrap; }
+.uno-code-label { color: var(--muted); font-size: .85rem; font-variant-numeric: tabular-nums; }
+.uno-table, .uno-arena { position: relative; min-height: 0; }
 .uno-arena {
-  position: relative;
-  height: clamp(220px, 54vw, 325px);
+  height: 100%;
   isolation: isolate;
   overflow: hidden;
-  border-radius: 20px;
   background: radial-gradient(ellipse at 46% 41%, #734a58 0, #3c2a43 55%, #231b2d);
 }
 .uno-arena canvas, .uno-surface, .uno-seats {
@@ -108,6 +175,7 @@
   transform: rotate(12deg);
   font-weight: 800;
 }
+.uno-seats { pointer-events: none; }
 .uno-seat, .uno-reaction {
   position: absolute;
   z-index: 1;
@@ -156,7 +224,13 @@
   24%, 84% { opacity: 1; transform: translateY(0) scale(1); }
   100% { opacity: 0; transform: translateY(-14px) scale(.95); }
 }
-.uno-turn { margin: 12px 0 8px; font-weight: 750; }
+.uno-turn {
+  margin: 1px 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 750;
+}
 .uno-turn small { color: var(--muted); font-weight: 600; }
 .uno-color-dot {
   display: inline-block;
@@ -176,7 +250,7 @@
 .uno-hand {
   display: flex;
   gap: 5px;
-  padding: 8px 2px;
+  padding: 4px var(--uno-padding);
   overflow-x: auto;
   scrollbar-width: thin;
   touch-action: pan-x;
@@ -184,7 +258,7 @@
 .uno-content .uno-card {
   position: relative;
   flex: 0 0 clamp(36px, 9.5vw, 64px);
-  height: clamp(57px, 14vw, 91px);
+  height: clamp(45px, 13dvh, 91px);
   padding: 0;
   border: 1px solid #ffe3d4a0;
   border-radius: 9px;
@@ -195,32 +269,82 @@
 .uno-card:enabled:active { transform: translateY(-5px) rotate(-4deg); }
 .uno-card small { position: absolute; top: 5px; left: 5px; font-size: .64rem; }
 .uno-card strong { font-size: clamp(16px, 4vw, 27px); }
-.uno-colors { border: 1px solid var(--line); padding: 8px; border-radius: 12px; }
+.uno-colors {
+  position: absolute;
+  z-index: 3;
+  inset: auto var(--uno-padding) 8px;
+  width: fit-content;
+  max-width: calc(100% - 2 * var(--uno-padding));
+  margin: 0 auto;
+  border: 1px solid var(--line);
+  padding: 8px;
+  border-radius: 12px;
+  background: var(--panel);
+}
 .uno-colors div { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
 .uno-colors button[class*="uno-dot-"] { color: var(--uno-cream); }
 .uno-content .uno-colors .uno-dot-rose { background: var(--uno-rose); }
 .uno-content .uno-colors .uno-dot-amber { background: var(--uno-amber); }
 .uno-content .uno-colors .uno-dot-mint { background: var(--uno-mint); }
 .uno-content .uno-colors .uno-dot-iris { background: var(--uno-iris); }
-.uno-stickers { justify-content: flex-start; margin-top: 8px; }
-.uno-stickers button { font-size: 1.15rem; }
-.uno-rules { margin-top: 10px; color: var(--muted); font-size: .84rem; }
+.uno-footer { justify-content: space-between; border-top: 1px solid var(--line); }
+.uno-stickers button { font-size: 1rem; }
+.uno-rules { position: relative; color: var(--muted); font-size: .875rem; }
+.uno-rules summary { cursor: pointer; padding: 8px 0; }
+.uno-rules p {
+  position: absolute;
+  z-index: 4;
+  right: 0;
+  bottom: 100%;
+  width: min(275px, calc(100vw - 2 * var(--uno-padding) - var(--safe-left, 0px) - var(--safe-right, 0px)));
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
 @media (prefers-reduced-motion: reduce) {
   .uno-reaction span, .uno-content .uno-card { animation: none; transition: none; }
 }
 
-/* Original Unoverse room replaces the table-sized alpha canvas. */
-#uno-root { --uno-rose:#ef4444; --uno-amber:#ca8a04; --uno-mint:#10b981; --uno-iris:#3b82f6; }
-.uno-arena.uno-loading, .uno-arena.uno-immersive { height:clamp(340px,65dvh,680px); background:#020101; }
-.uno-unoverse-frame { position:absolute; inset:0; width:100%; height:100%; border:0; display:block; }
-.uno-arena.uno-immersive .uno-seats, .uno-room-immersive .uno-hand { display:none; }
-.uno-arena.uno-loading .uno-seats { pointer-events:none; }
-.uno-arena.uno-loading::after { content:"Загружаем 3D-комнату…"; position:absolute; inset:0; display:grid; place-items:center; background:#020101; color:#fff; font-weight:700; pointer-events:none; }
-.uno-room-immersive { display:flex; flex-direction:column; }
-.uno-room-immersive .uno-room-bar { order:0; }
-.uno-room-immersive .uno-turn { order:1; }
-.uno-room-immersive .uno-controls { order:2; margin-bottom:8px; }
-.uno-room-immersive .uno-colors { order:3; margin-bottom:8px; }
-.uno-room-immersive .uno-arena { order:4; }
-.uno-room-immersive .uno-stickers { order:5; }
-.uno-room-immersive .uno-rules { order:6; }
+/* The 3D iframe fills the space between the controls and the footer. */
+.uno-arena.uno-loading, .uno-arena.uno-immersive { background: #100e14; }
+.uno-unoverse-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+.uno-arena.uno-immersive .uno-seats, .uno-room-immersive .uno-hand { display: none; }
+.uno-arena.uno-loading::after {
+  content: "Загружаем 3D-комнату…";
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #100e14;
+  color: #fff;
+  pointer-events: none;
+}
+@media (orientation: landscape) and (max-height: 480px) {
+  body:has(#app[data-screen="uno"]):not(.nora-desktop) #app[data-screen="uno"] {
+    --uno-top: max(var(--safe-top, 0px), calc(var(--device-top, 0px) + 48px));
+  }
+  .uno-room-info { display: flex; align-items: baseline; gap: 8px; }
+  .uno-code-label { flex: none; }
+}
+@media (min-width: 550px) and (orientation: landscape) and (max-height: 480px) {
+  .uno-room {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  .uno-room-bar { grid-area: 1 / 1; padding-inline-end: 4px; }
+  .uno-footer {
+    grid-area: 1 / 2;
+    padding-inline-start: 4px;
+    border-top: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .uno-table { grid-area: 2 / 1 / auto / -1; }
+  .uno-hand { grid-area: 3 / 1 / auto / -1; }
+  .uno-rules p { top: 100%; bottom: auto; margin: 4px 0 0; }
+}
+@media (max-width: 380px) {
+  .uno-turn small { display: none; }
+  .uno-room-bar { gap: 4px; }
+  .uno-room-bar button { padding-inline: 5px; }
+}

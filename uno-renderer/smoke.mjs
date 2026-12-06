@@ -39,6 +39,8 @@ try{
  assert.equal(await frame.locator('[data-card-id="3"]').getAttribute('aria-disabled'),'true');
  await frame.locator('[data-card-id="3"]').dispatchEvent('click');
  assert.equal(await page.evaluate(()=>window.received.filter(e=>e.type==='play'&&e.id==='3').length),0);
+ await frame.locator('body').press('Escape');
+ await page.waitForFunction(()=>window.received.some(e=>e.type==='exit'));
  assert.deepEqual(errors,[]);
  console.log('Original 3D arena and authorized card bridge rendered in mobile Chromium');
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

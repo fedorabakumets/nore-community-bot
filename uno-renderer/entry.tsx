@@ -82,5 +82,8 @@ window.addEventListener('message',e=>{
   if(e.source!==window.parent || e.origin!==window.location.origin || e.data?.channel!=='nora-unoverse-v1' || e.data.type!=='snapshot')return;
   apply(e.data.room,e.data.ui);
 });
+window.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !e.repeat && !e.defaultPrevented) notifyParent('exit');
+});
 createRoot(document.getElementById('root')!).render(<Scene/>);
 notifyParent('boot');
