@@ -5902,9 +5902,16 @@ body:has(#app[data-screen="poker"]) :is(#nav,#nora-mini-player,#scroll-jump){dis
   body:not(.nora-desktop) #sheet:has(#person-profile) {--nora-reveal:0;}
   body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"][data-nora-portrait="expanded"],
   body:not(.nora-desktop) #sheet[data-nora-portrait="expanded"]:has(#person-profile) {--nora-reveal:1;}
-  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-photo-wrap:has(img),
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-photo-wrap:has(video) {
+    --portrait-start:calc(max(var(--safe-top),var(--device-top) + 56px) + 10px);
+    --portrait-edit-inset:calc(12px + var(--safe-right));
+    width:100vw;
+    max-width:none;
+    left:calc((var(--safe-right) - var(--safe-left)) / 2);
+  }
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-photo-wrap:has(img,video),
   body:not(.nora-desktop) #sheet #person-profile .profile-heading:has(.person-photo :is(img,video)) {
-    padding-top:calc((max(var(--device-top,0px),40px) + 10px) * (1 - var(--nora-reveal)));
+    padding-top:calc(var(--portrait-start, max(calc(var(--device-top,0px) + 10px),50px)) * (1 - var(--nora-reveal)));
     transition:none;
   }
   body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-photo-wrap .profile-photo:has(img,video),
@@ -5919,15 +5926,15 @@ body:has(#app[data-screen="poker"]) :is(#nav,#nora-mini-player,#scroll-jump){dis
     -webkit-mask-image:linear-gradient(to bottom,#000 0%,#000 48%,rgb(0 0 0 / calc(.87 + .13 * var(--nora-cover-fade))) 64%,rgb(0 0 0 / calc(.56 + .44 * var(--nora-cover-fade))) 78%,rgb(0 0 0 / calc(.18 + .82 * var(--nora-cover-fade))) 90%,rgb(0 0 0 / var(--nora-cover-fade)) 100%);
     mask-image:linear-gradient(to bottom,#000 0%,#000 48%,rgb(0 0 0 / calc(.87 + .13 * var(--nora-cover-fade))) 64%,rgb(0 0 0 / calc(.56 + .44 * var(--nora-cover-fade))) 78%,rgb(0 0 0 / calc(.18 + .82 * var(--nora-cover-fade))) 90%,rgb(0 0 0 / var(--nora-cover-fade)) 100%);
   }
-  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-photo-wrap:has(img) + .lk-identity-copy,
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-photo-wrap:has(img,video) + .lk-identity-copy,
   body:not(.nora-desktop) #sheet #person-profile .person-photo:has(img,video) + div {
     margin-top:calc(-42px * var(--nora-reveal));z-index:1;transition:none;
   }
-  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-photo-wrap:has(img) #change-avatar {
-    --portrait-edit-start:calc(max(var(--device-top,0px),40px) + 10px + clamp(108px,27vw,128px) - 34px);
+  body:not(.nora-desktop) :is(#app,#nora-swipe-preview)[data-screen="lk"] .lk-photo-wrap:has(img,video) #change-avatar {
+    --portrait-edit-start:calc(var(--portrait-start, max(calc(var(--device-top,0px) + 10px),50px)) + clamp(108px,27vw,128px) - 34px);
     --portrait-edit-end:calc(max(var(--safe-top,0px),var(--device-top,0px) + 48px) + 8px);
     top:calc(var(--portrait-edit-start) * (1 - var(--nora-reveal)) + var(--portrait-edit-end) * var(--nora-reveal));
-    bottom:auto;right:calc((50% - 78px) * (1 - var(--nora-reveal)) + 12px * var(--nora-reveal));
+    bottom:auto;right:calc((50% - 78px) * (1 - var(--nora-reveal)) + var(--portrait-edit-inset,12px) * var(--nora-reveal));
     width:calc(34px + 12px * var(--nora-reveal));height:calc(34px + 12px * var(--nora-reveal));transition:none;
   }
   body:not(.nora-desktop) #sheet:has(#person-profile) {overflow-anchor:none;}
