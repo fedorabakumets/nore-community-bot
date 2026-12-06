@@ -53,7 +53,7 @@ async def card(db, settings, viewer, row):
         'prefix': await prefix_for(db, settings, row['user_id']),
         'name': row['profile_name'] or row['telegram_name'] or row['username'] or 'Участник',
         'username': row['username'],
-        'has_avatar': bool(row['avatar_file_id'] and row['avatar_media_type'] == 'photo'
+        'has_avatar': bool(row['avatar_file_id'] and row['avatar_media_type'] in ('photo', 'video')
                            and "avatar" in await visible_fields(db, row, viewer)),
     }
 

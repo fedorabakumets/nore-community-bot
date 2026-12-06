@@ -7,6 +7,8 @@ import logging
 import os
 import time
 from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import aiohttp
 from aiogram.types import BufferedInputFile
@@ -16,6 +18,13 @@ from community_bot.database import PROFILE_PHOTO_PREFIX
 
 logger = logging.getLogger(__name__)
 MAX_IMAGE = 5 * 1024 * 1024
+MAX_VIDEO = 20 * 1024 * 1024
+AVATAR_TYPES = {"photo", "video"}
+
+
+def avatar_video_key(file_id, thumb):
+    digest = hashlib.sha256(file_id.encode()).hexdigest()
+    return "avatars/v1/" + digest + ("-thumb" if thumb else "") + ".mp4"
 
 
 async def _thread(operation, *args):
@@ -35,6 +44,7 @@ class MediaImages:
         self.bot = bot
         self.db = db
         self.gate = asyncio.Lock()
+        self.video_gate = asyncio.Lock()
         self.session: aiohttp.ClientSession | None = None
         self.retry_after = 0.0
         self.config = {name: os.getenv('MEDIA_S3_' + name, '').strip() for name in (
@@ -48,7 +58,8 @@ class MediaImages:
 
         endpoint = URL(self.config['ENDPOINT'])
         url = endpoint.with_host(f"{self.config['BUCKET']}.{endpoint.host}").joinpath(key)
-        headers = {'Content-Type': 'image/jpeg'} if raw is not None else {}
+        content_type = 'video/mp4' if key.endswith('.mp4') else 'image/jpeg'
+        headers = {'Content-Type': content_type} if raw is not None else {}
         request = AWSRequest(method=method, url=str(url), data=raw, headers=headers)
         credentials = Credentials(self.config['ACCESS_KEY_ID'], self.config['SECRET_ACCESS_KEY'])
         S3SigV4Auth(credentials, 's3', self.config['REGION']).add_auth(request)
@@ -67,10 +78,11 @@ class MediaImages:
                 return None
             if response.status != 200:
                 raise OSError(f'Media S3 returned HTTP {response.status}')
-            if response.content_length is not None and response.content_length > MAX_IMAGE:
+            limit = MAX_VIDEO if key.endswith('.mp4') else MAX_IMAGE
+            if response.content_length is not None and response.content_length > limit:
                 return None
             try:
-                await response.content.readexactly(MAX_IMAGE + 1)
+                await response.content.readexactly(limit + 1)
             except asyncio.IncompleteReadError as error:
                 # EOF before the limit is a cache hit.
                 return error.partial
@@ -105,6 +117,30 @@ class MediaImages:
                 return await _thread(thumbnail, raw)
         return raw
 
+    async def avatar_video(self, file_id, *, thumb=False):
+        key = avatar_video_key(file_id, thumb)
+        async with self.video_gate:
+            raw = await self._storage(self._get, key)
+            if raw:
+                return raw
+            if self.bot is None:
+                raise ValueError('Видео из Telegram недоступно')
+            metadata = await self.bot.get_file(file_id)
+            if metadata.file_size is not None and metadata.file_size > MAX_VIDEO:
+                raise ValueError('Видео профиля слишком большое')
+            with TemporaryDirectory(prefix='nora-avatar-') as directory:
+                source = Path(directory) / 'source.mp4'
+                output = Path(directory) / 'avatar.mp4'
+                await self.bot.download(metadata, destination=source, timeout=30)
+                if source.stat().st_size > MAX_VIDEO:
+                    raise ValueError('Видео профиля слишком большое')
+                await _encode_avatar(source, output, thumb)
+                if not 0 < output.stat().st_size <= MAX_VIDEO:
+                    raise ValueError('Видео профиля слишком большое')
+                raw = await asyncio.to_thread(output.read_bytes)
+            await self._storage(self._put, key, raw)
+            return raw
+
     async def photo(self, file_id, *, thumb=False):
         from community_bot.miniapp import normalized_photo
 
@@ -136,6 +172,31 @@ class MediaImages:
     async def close(self):
         if self.session is not None:
             await self.session.close()
+
+
+async def _encode_avatar(source, output, thumb):
+    size, bitrate = (128, '120k') if thumb else (480, '600k')
+    process = await asyncio.create_subprocess_exec(
+        'ffmpeg', '-nostdin', '-loglevel', 'error', '-protocol_whitelist', 'file',
+        '-threads', '1', '-f', 'mov', '-i', str(source), '-map', '0:v:0',
+        '-an', '-sn', '-dn', '-map_metadata', '-1', '-filter_threads', '1',
+        '-vf', f"scale='min({size},iw)':'min({size},ih)':force_original_aspect_ratio=decrease:"
+               'force_divisible_by=2,setsar=1,fps=24',
+        '-c:v', 'libx264', '-threads', '1', '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
+        '-crf', '25', '-maxrate', bitrate, '-bufsize', bitrate, '-movflags', '+faststart',
+        str(output), stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+    )
+    try:
+        if await asyncio.wait_for(process.wait(), timeout=30):
+            raise ValueError('Не удалось подготовить видео профиля')
+    except (TimeoutError, asyncio.CancelledError):
+        if process.returncode is None:
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
+        await process.wait()
+        raise
 
 
 def images(request):

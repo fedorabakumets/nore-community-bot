@@ -196,7 +196,7 @@ async def snapshot(db, settings, uid: int) -> dict:
         item = {
             "id": other,
             "prefix": await prefix_for(db, settings, other),
-            "has_avatar": bool(row["avatar_file_id"] and row["avatar_media_type"] == "photo"
+            "has_avatar": bool(row["avatar_file_id"] and row["avatar_media_type"] in ("photo", "video")
                                and "status" in row and "avatar" in await visible_fields(db, row, uid)),
             "name": row["profile_name"] or row["telegram_name"] or row["username"] or "Участник",
             "username": row["username"],

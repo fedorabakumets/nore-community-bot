@@ -126,7 +126,7 @@ window.NoraDesktop = (() => {
       '<button class="desktop-avatar" data-tab="lk" data-desktop-key="profile" aria-label="'+label('lk')+'"><span data-own-avatar>'+esc(initial)+'</span></button></div>');
     renderContext();
     if (document.body.classList.contains('nora-desktop-context') && !document.hidden) window.NoraInteractive?.loadDesktopFriends();
-    if (data.has_avatar && !data.avatar_video && avatarKey === data.revision) paintOwnAvatar(header);
+    if (data.has_avatar && avatarKey === data.revision) paintOwnAvatar(header);
   }
 
   function sync(name) {

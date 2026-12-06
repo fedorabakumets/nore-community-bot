@@ -49,6 +49,7 @@ class Request(dict):
         self.app = {"db": env.db, "settings": env.settings, "bot": None}
         self.match_info = {"user_id": target} if target else {}
         self.query = {}
+        self.headers = {}
         self.method = "GET" if body is None else "POST"
         self.body = body
 
@@ -81,6 +82,46 @@ async def befriend(env, a=7, b=8):
     token = (await snapshot(env.db, env.settings, b))["incoming"][0]["token"]
     await mutate(env.db, env.settings, b, {"action": "accept", "target_id": a, "token": token})
     return token
+
+
+async def test_video_avatar_is_available_in_profile_friends_and_tops_with_privacy(env):
+    from community_bot.community_api import card
+    from community_bot.miniapp import avatar as own_avatar
+
+    await env.db.update_profile(9, "avatar_media_type", "video")
+    await befriend(env, 8, 9)
+    target = await env.db.get_user(9)
+    assert (await card(env.db, env.settings, 8, target))["has_avatar"]
+    assert (await snapshot(env.db, env.settings, 8))["friends"][0]["has_avatar"]
+    request = Request(env)
+    assert json.loads((await profile(request)).body)["has_avatar"]
+
+    load = AsyncMock(return_value=b"mp4")
+    request.app["media_images"] = SimpleNamespace(avatar_video=load)
+    result = await avatar(request)
+    assert result.content_type == "video/mp4"
+    assert result.body == b"mp4"
+    load.assert_awaited_once_with("avatar", thumb=False)
+    request.query["size"] = "thumb"
+    preview = await avatar(request)
+    load.assert_awaited_with("avatar", thumb=True)
+    assert preview.headers["ETag"] != result.headers["ETag"]
+    request.headers["If-None-Match"] = preview.headers["ETag"]
+    assert (await avatar(request)).status == 304
+    assert load.await_count == 2
+
+    await env.db.update_profile(9, "profile_private", 1)
+    with pytest.raises(web.HTTPForbidden):
+        await avatar(request)
+    assert load.await_count == 2
+    assert not (await snapshot(env.db, env.settings, 8))["friends"][0]["has_avatar"]
+    owner_request = Request(env, uid=9)
+    owner_request.app["media_images"] = request.app["media_images"]
+    own = await own_avatar(owner_request)
+    assert own.content_type == "video/mp4"
+    owner_request.headers["If-None-Match"] = own.headers["ETag"]
+    assert (await own_avatar(owner_request)).status == 304
+    assert load.await_count == 3
 
 
 async def test_presence_tracks_foreground_sessions_stale_sequences_and_expiry(env):

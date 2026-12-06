@@ -118,7 +118,7 @@ body.nora-desktop:not(.intro-playing) #desktop-header {
 #desktop-header .desktop-avatar, #desktop-header .notice-icon { width: 34px; height: 34px; padding: 0; overflow: hidden; }
 #desktop-header .notice-icon svg { width: 17px; height: 17px; }
 #desktop-header .desktop-avatar > span { display: grid; place-items: center; width: 100%; height: 100%; background: var(--glass-raised); }
-#desktop-header .desktop-avatar img { width: 100%; height: 100%; object-fit: cover; }
+#desktop-header .desktop-avatar :is(img,video) { width: 100%; height: 100%; object-fit: cover; }
 body.nora-desktop:not(.intro-playing) #app:not([data-screen="dot"], [data-screen="poker"]) {
   grid-column: 2;
   grid-row: 2;

@@ -8,6 +8,7 @@ import logging
 import math
 import re
 import time
+from hashlib import sha256
 from io import BytesIO
 from uuid import uuid4
 
@@ -198,12 +199,20 @@ async def profile(request):
     result["gifts_visible"] = "gifts" in fields
     if not fields and not await can_view_profile(db, settings, uid, target):
         return web.json_response(result)
+    from community_bot.media_cache import AVATAR_TYPES
+
+    has_avatar = ("avatar" in fields and bool(target["avatar_file_id"])
+                  and target["avatar_media_type"] in AVATAR_TYPES)
     result.update(
         hidden=False,
         role=await role_title(db, await effective_role(db, settings, target["user_id"])),
-        has_avatar=("avatar" in fields and bool(target["avatar_file_id"] and target["avatar_media_type"] == "photo")),
+        has_avatar=has_avatar,
         presence=(await presence_map(db, [target["user_id"]]))[target["user_id"]],
     )
+    if has_avatar:
+        result["avatar_revision"] = sha256(
+            (target["avatar_media_type"] + ":" + target["avatar_file_id"]).encode(),
+        ).hexdigest()
     if "age" in fields:
         result["age"] = profile_age(target)
     for field, column in (("bio", "profile_bio"), ("city", "city"),
@@ -240,23 +249,36 @@ def thumbnail(photo):
 
 
 async def avatar(request):
-    from community_bot.media_cache import images
+    from community_bot.media_cache import AVATAR_TYPES, avatar_video_key, images
 
     target = await target_for(request)
     if "avatar" not in await visible_fields(request.app["db"], target, request["actor"]["id"]):
         raise web.HTTPForbidden()
-    if not target["avatar_file_id"] or target["avatar_media_type"] != "photo":
+    file_id, media_type = target["avatar_file_id"], target["avatar_media_type"]
+    if not file_id or media_type not in AVATAR_TYPES:
         raise web.HTTPNotFound()
+    thumb = request.query.get("size") == "thumb"
+    media = images(request)
+    headers = {}
     try:
-        photo = await images(request).avatar(target["avatar_file_id"], thumb=request.query.get("size") == "thumb")
+        if media_type == "video":
+            etag = '"' + avatar_video_key(file_id, thumb) + '"'
+            headers["ETag"] = etag
+            if request.headers.get("If-None-Match") == etag:
+                return web.Response(status=304, headers=headers)
+            body = await media.avatar_video(file_id, thumb=thumb)
+            content_type = "video/mp4"
+        else:
+            body = await media.avatar(file_id, thumb=thumb)
+            content_type = "image/jpeg"
         fresh = await target_for(request)
         if "avatar" not in await visible_fields(request.app["db"], fresh, request["actor"]["id"]):
             raise web.HTTPForbidden()
-        if fresh["avatar_file_id"] != target["avatar_file_id"] or fresh["avatar_media_type"] != "photo":
+        if fresh["avatar_file_id"] != file_id or fresh["avatar_media_type"] != media_type:
             raise web.HTTPNotFound()
-    except (TelegramAPIError, ValueError):
+    except (TelegramAPIError, ClientError, OSError, ValueError):
         raise web.HTTPNotFound() from None
-    return web.Response(body=photo, content_type="image/jpeg")
+    return web.Response(body=body, content_type=content_type, headers=headers)
 
 
 async def _profile_track_target(request):

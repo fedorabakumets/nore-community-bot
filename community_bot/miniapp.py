@@ -15,7 +15,7 @@ from urllib.parse import parse_qsl
 from zoneinfo import ZoneInfo
 
 from aiogram.exceptions import TelegramAPIError
-from aiohttp import web
+from aiohttp import ClientError, web
 
 from community_bot.config import COOKIE_PAYMENT_QR
 from community_bot.database import Database
@@ -645,15 +645,23 @@ async def upload_avatar(request):
 
 
 async def avatar(request):
-    from community_bot.media_cache import images
+    from community_bot.media_cache import AVATAR_TYPES, avatar_video_key, images
 
     user = await actor(request)
-    file_id = user.get('avatar_file_id')
-    if not file_id or user.get('avatar_media_type') == 'video':
+    file_id, media_type = user.get('avatar_file_id'), user.get('avatar_media_type')
+    if not file_id or media_type not in AVATAR_TYPES:
         raise web.HTTPNotFound()
+    media = images(request)
     try:
-        photo = await images(request).avatar(file_id)
-    except (TelegramAPIError, ValueError):
+        if media_type == 'video':
+            etag = '"' + avatar_video_key(file_id, False) + '"'
+            headers = {'ETag': etag}
+            if request.headers.get('If-None-Match') == etag:
+                return web.Response(status=304, headers=headers)
+            clip = await media.avatar_video(file_id)
+            return web.Response(body=clip, content_type='video/mp4', headers=headers)
+        photo = await media.avatar(file_id)
+    except (TelegramAPIError, ClientError, OSError, ValueError):
         raise web.HTTPNotFound() from None
     return web.Response(body=photo, content_type='image/jpeg')
 

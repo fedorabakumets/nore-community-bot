@@ -1,7 +1,7 @@
 'use strict';
 window.NoraPeople = (() => {
   const session=crypto.randomUUID();
-  let seq=0,started=false,heartbeatTimer=null,person=null,avatarURL=null,generation=0,loading=false,privacyRequest=0;
+  let seq=0,started=false,heartbeatTimer=null,person=null,avatarMedia=null,generation=0,loading=false,privacyRequest=0;
   function presenceLine(p) {
     if(!p?.visible)return NoraI18n.t("Активность скрыта");
     if(p.online)return NoraI18n.t("В сети");
@@ -36,7 +36,7 @@ window.NoraPeople = (() => {
   document.addEventListener('visibilitychange',()=>beat(!document.hidden));
   window.addEventListener('pagehide',()=>beat(false));
   window.addEventListener('pageshow',()=>{if(started&&!document.hidden)beat(true)});
-  function discardAvatar(){if(avatarURL){URL.revokeObjectURL(avatarURL);avatarURL=null}}
+  function discardAvatar(){if(avatarMedia){URL.revokeObjectURL(avatarMedia.url);avatarMedia=null}}
   function profileHTML(p) {
     const initials=(p.name.match(/[\p{L}\p{N}]/u)?.[0]||'?').toUpperCase();
     const field=(label,value)=>`<div class="tg-profile-field"><span>${label}</span><div>${value}</div></div>`;
@@ -47,14 +47,20 @@ window.NoraPeople = (() => {
     return `<div id="person-profile" data-person-id="${p.id}" data-profile-theme="${profileTheme(p)}" data-gifts-visible="${Boolean(p.gifts_visible)}" tabindex="-1" autofocus><div class="profile-heading"><button type="button" class="profile-photo person-photo" data-view-avatar aria-label="${NoraI18n.html("Открыть фото профиля")}" disabled>${esc(initials)}</button><div><div class="person-name-line"><h2>${esc(p.name)}</h2>${tgkLink(p.tg_channel_url)}</div>${p.hidden?'':`<p class="person-presence ${p.presence?.online?'online':''}" title="${NoraI18n.html("Это активность в миниапке, не статус Telegram")}">${esc(presenceLine(p.presence))}</p>`}<div class="person-profile-meta">${p.prefix?NoraPrefix(p.prefix):p.role?esc(p.role):NoraI18n.t("Участник Норы")}${p.likes==null?'':`<span class="social-like-count" data-person-likes aria-label="${NoraI18n.html("Лайки:")} ${number(p.likes)}">${profileLikeText(p.likes)}</span>`}</div></div></div>${p.hidden?("<section class=\"card person-locked\"><h3>" + NoraI18n.html("Профиль скрыт") + "</h3><p class=\"sub\">" + NoraI18n.html("Владелец ограничил просмотр профиля.") + "</p></section>"):`${NoraProfileTrack.html(p.track, '/api/people/'+p.id+'/track')}${p.music_library_public?NoraProfileTrack.libraryButton(p.id):''}<div class="tg-profile-fields person-details">${p.username?field(NoraI18n.t("имя пользователя"),'@'+esc(p.username)):''}${Object.hasOwn(p,"bio")?field(NoraI18n.t("о себе"),esc(p.bio||NoraI18n.t("Пока без описания."))):''}${Object.hasOwn(p,"age")?field(NoraI18n.t("возраст"),p.age?number(p.age):NoraI18n.t("Не указан")):''}${Object.hasOwn(p,"city")?field(NoraI18n.t("город"),esc(p.city||NoraI18n.t("Не указан"))):''}${p.private?field(NoraI18n.t("приватность"),NoraI18n.t("Закрытый профиль")):''}</div>`}${p.hidden&&p.username?`<div class="tg-profile-fields person-details">${field(NoraI18n.t("имя пользователя"),'@'+esc(p.username))}</div>`:''}${stats}<div class="person-actions tg-profile-actions">${p.friend?`<button type="button" class="primary" data-friend-transfer="${p.id}" data-friend-name="${esc(p.name)}">${NoraI18n.html("перевести")}</button><button type="button" class="secondary" data-friend-play="${p.id}">${NoraI18n.html("Позвать в игру")}</button>`:`<button type="button" class="secondary" data-person-add="${p.id}">${NoraI18n.html("в друзья")}</button>`}</div></div>`;
   }
   async function avatar(p,version) {
-    if(!p.has_avatar||p.hidden)return;
+    if(!p.has_avatar||p.hidden){discardAvatar();return}
+    const el=document.querySelector('.person-photo');
     try {
-      const r=await fetch('/api/people/'+p.id+'/avatar',{headers:{Authorization:'tma '+auth}});
-      if(!r.ok)return;
-      const blob=await r.blob();
-      if(version!==generation||person?.id!==p.id||!person.has_avatar||!$('#person-profile')||!$('#sheet').open)return;
-      discardAvatar();avatarURL=URL.createObjectURL(blob);
-      const el=document.querySelector('.person-photo');if(el){el.innerHTML=`<img src="${avatarURL}" alt="${NoraI18n.html("Фото профиля")}">`;el.disabled=false;}
+      const headers={Authorization:'tma '+auth};
+      if(avatarMedia?.etag)headers['If-None-Match']=avatarMedia.etag;
+      const r=await fetch('/api/people/'+p.id+'/avatar',{headers});
+      const blob=r.ok?await r.blob():null;
+      if(version!==generation||person?.id!==p.id||!el?.isConnected||!$('#sheet').open)return;
+      if(blob){discardAvatar();avatarMedia=NoraAvatars.fromBlob(blob,r.headers.get('ETag'))}
+      else if(r.status!==304){discardAvatar();return}
+      if(avatarMedia){
+        NoraAvatars.paint(el,avatarMedia,'profile',{alt:NoraI18n.t("Фото профиля")});
+        el.disabled=false;
+      }
     } catch {}
   }
   async function visit(idOrRecipient, {beforeOpen} = {}) {
@@ -79,9 +85,9 @@ window.NoraPeople = (() => {
       const profile=$('#person-profile');
       if(version!==generation||!$('#sheet').open||!profile)return;
       const changed = ['tg_channel_url', 'age', 'bio', 'city', 'role', 'hidden', 'private',
-        'friend', 'has_avatar', 'gifts_visible', 'theme', 'music_library_public', 'cookies', 'reputation', 'tier'].some(field => p[field] !== person[field]);
+        'friend', 'has_avatar', 'avatar_revision', 'gifts_visible', 'theme', 'music_library_public', 'cookies', 'reputation', 'tier'].some(field => p[field] !== person[field]);
       if(changed||p.track?.revision!==person.track?.revision||JSON.stringify(p.prefix)!==JSON.stringify(person.prefix)){
-        discardAvatar();person=p;$('#sheet-content').innerHTML=profileHTML(p);avatar(p,version);
+        person=p;$('#sheet-content').innerHTML=profileHTML(p);avatar(p,version);
       } else {
         person=p;
         const theme = profileTheme(p);
@@ -103,11 +109,11 @@ window.NoraPeople = (() => {
   document.addEventListener('close',e=>{if(e.target!==$('#sheet'))return;generation++;privacyRequest++;person=null;discardAvatar()},true);
   document.addEventListener('click',e=>{
     const photo=e.target.closest('[data-view-avatar],#profile-photo');
-    const img=photo?.querySelector('img');
-    if(!img)return;
+    const media=photo?.querySelector(NoraAvatars.selector);
+    if(!media)return;
     if(window.NoraPortrait?.handleTap(photo))return;
     const viewer=document.createElement('dialog');viewer.className='avatar-viewer';
-    const full=document.createElement('img');full.src=img.src;full.alt=NoraI18n.t("Фото профиля");
+    const full=NoraAvatars.element({url:media.src,video:media.tagName==='VIDEO'},null,NoraI18n.t("Фото профиля"));
     const close=document.createElement('button');close.type='button';close.textContent=NoraI18n.t("Закрыть");close.className='secondary';
     close.addEventListener('click',()=>viewer.close());
     viewer.addEventListener('click',event=>{if(event.target===viewer)viewer.close()});

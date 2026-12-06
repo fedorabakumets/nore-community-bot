@@ -600,7 +600,7 @@ function renderNav(selected, name) {
     liquidNav = window.NoraLiquidNav?.mount(nav, $('#app'), tg, selectDockTab);
   }
   const photo = nav.querySelector('[data-own-avatar]');
-  if (!data.has_avatar || data.avatar_video || !photo.querySelector('img')) {
+  if (!data.has_avatar || !photo.querySelector(NoraAvatars.selector)) {
     const initial = (name.match(/[\p{L}\p{N}]/u)?.[0] || '?').toUpperCase();
     if (photo.textContent !== initial || photo.firstElementChild) photo.textContent = initial;
   }
@@ -994,20 +994,36 @@ async function uploadPhoto(file, endpoint, headers) {
   if (!response.ok) throw Error(NoraI18n.server(result.error) || NoraI18n.t("Не удалось загрузить фото"));
   return result;
 }
-let avatarURL=null,avatarKey='',avatarLoading=false;
-function paintOwnAvatar(root = document){if(!avatarURL)return;root.querySelectorAll('#profile-photo,[data-own-avatar]').forEach(el=>{el.innerHTML=`<img src="${avatarURL}" alt="${NoraI18n.html("Фото профиля")}">`})}
+let ownAvatar=null,avatarKey='',avatarLoading=false;
+function paintOwnAvatar(root = document) {
+  if (!ownAvatar || avatarKey !== data.revision) return;
+  root.querySelectorAll('#profile-photo,[data-own-avatar]').forEach(node => {
+    const scope = node.id === 'profile-photo' ? 'profile' : node.closest('#nav') ? 'dock' : 'desktop';
+    NoraAvatars.paint(node, ownAvatar, scope, {alt: NoraI18n.t("Фото профиля")});
+  });
+}
 async function loadAvatar(){
-  if(!data?.has_avatar||data.avatar_video){if(avatarURL)URL.revokeObjectURL(avatarURL);avatarURL=null;avatarKey='';return}
+  if(!data?.has_avatar){
+    if(ownAvatar)URL.revokeObjectURL(ownAvatar.url);
+    ownAvatar=null;avatarKey='';return;
+  }
   const key=data.revision;
-  if(avatarURL&&avatarKey===key){paintOwnAvatar();return}
+  if(ownAvatar&&avatarKey===key){paintOwnAvatar();return}
   if(avatarLoading)return;
   avatarLoading=true;
   try{
-    const r=await fetch('/api/profile/avatar',{headers:{Authorization:'tma '+auth}});if(!r.ok)return;
-    const blob=await r.blob();if(!data?.has_avatar||data.avatar_video||data.revision!==key)return;
-    const next=URL.createObjectURL(blob);if(avatarURL)URL.revokeObjectURL(avatarURL);avatarURL=next;avatarKey=key;paintOwnAvatar();
-  }catch{ /* A failed photo request leaves a usable initial in the circle. */ }
-  finally{avatarLoading=false;if(data?.has_avatar&&!data.avatar_video&&data.revision!==key)queueMicrotask(loadAvatar)}
+    const headers={Authorization:'tma '+auth};
+    if(ownAvatar?.etag)headers['If-None-Match']=ownAvatar.etag;
+    const r=await fetch('/api/profile/avatar',{headers});
+    const blob=r.ok?await r.blob():null;
+    if(!data?.has_avatar||data.revision!==key)return;
+    if(blob){
+      if(ownAvatar)URL.revokeObjectURL(ownAvatar.url);
+      ownAvatar=NoraAvatars.fromBlob(blob,r.headers.get('ETag'));
+    }else if(r.status!==304)return;
+    avatarKey=key;paintOwnAvatar();
+  }catch{ /* A failed request leaves the initial in the circle. */ }
+  finally{avatarLoading=false;if(data?.has_avatar&&data.revision!==key)queueMicrotask(loadAvatar)}
 }
 document.addEventListener('change', async e => {
   if (e.target.id !== 'avatar-file') return;
@@ -1898,7 +1914,7 @@ window.NoraPortrait = (() => {
   function stateForPhoto(photo) {
     sync();
     const s=active(photo);
-    return s&&photo===photoOf(s)&&photo.querySelector('img')&&!photo.disabled?s:null;
+    return s&&photo===photoOf(s)&&photo.querySelector(NoraAvatars.selector)&&!photo.disabled?s:null;
   }
   function impact() {
     try {
@@ -1937,7 +1953,7 @@ window.NoraPortrait = (() => {
     for(const s of [own,other]) {
       if(!s.key) continue;
       const photo=photoOf(s);
-      if(photo?.querySelector('img')) photo.setAttribute('aria-expanded',String(s.expanded));
+      if(photo?.querySelector(NoraAvatars.selector)) photo.setAttribute('aria-expanded',String(s.expanded));
       if(s.expanded&&gesture?.state!==s&&rawPos(s)>65) setStage(s,false);
     }
   }
@@ -1947,7 +1963,7 @@ window.NoraPortrait = (() => {
     if(e.touches.length!==1||!e.target.closest('#app[data-screen="lk"], #sheet #person-profile')) return;
     sync();
     const s=active(e.target), p=e.touches[0];
-    if(!s||rawPos(s)>2||!photoOf(s)?.querySelector('img')||
+    if(!s||rawPos(s)>2||!photoOf(s)?.querySelector(NoraAvatars.selector)||
         e.target.closest('input,textarea,select,video,audio,canvas,[contenteditable],[data-no-swipe],.profile-track,.profile-library-open,#nora-mini-player')) return;
     for(let el=e.target; el&&el!==hostOf(s); el=el.parentElement) {
       if(el.scrollHeight>el.clientHeight+1&&/auto|scroll/.test(getComputedStyle(el).overflowY)) return;
@@ -2008,7 +2024,7 @@ window.NoraPortrait = (() => {
     if(g?.locked) {
       if(e.cancelable) e.preventDefault();
       suppressTapUntil=performance.now()+650;
-      if(g.edge==='top'&&g.startVisual<1&&!g.revealed&&photoOf(g.state)?.querySelector('img')) setStage(g.state,g.progress>=.55);
+      if(g.edge==='top'&&g.startVisual<1&&!g.revealed&&photoOf(g.state)?.querySelector(NoraAvatars.selector)) setStage(g.state,g.progress>=.55);
       if(g.edge==='collapse') setStage(g.state,g.progress<.45);
       if(g.edge==='scroll') coastScroll(g);
     }
