@@ -7,7 +7,7 @@ export function makeTable(host, actions) {
   frame.className = "uno-unoverse-frame";
   frame.title = "UNO — трёхмерная комната";
   frame.src = "/uno-renderer/index.html";
-  const roomRoot = host.parentElement;
+  const roomRoot = host.closest(".uno-room");
   let alive = true, booted = false, snapshot, previous;
   let timeout = setTimeout(fail, 25000);
   function send() {
@@ -46,6 +46,7 @@ export function makeTable(host, actions) {
     } else if (message.type === "error") fail();
     else if (message.type === "play" && typeof message.id === "string" && /^\d+$/.test(message.id)) actions.onPlay(Number(message.id));
     else if (message.type === "draw") actions.onDraw();
+    else if (message.type === "exit") actions.onExit();
   }
   window.addEventListener("message",receive);
   frame.addEventListener("error",fail,{once:true});

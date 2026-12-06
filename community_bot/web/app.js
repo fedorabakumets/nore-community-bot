@@ -126,7 +126,7 @@ function currentGame() {
 
 function requestGameExit(onExit) {
   const game = currentGame(), dialog = $('#game-exit');
-  if (!game) { onExit(); return; }
+  if (!game || (game === 'uno' && window.NoraUno?.outsideTable())) { onExit(); return; }
   if (dialog.open) return;
   const exit = $('#game-exit-confirm'), stay = $('#game-exit-stay'), error = $('#game-exit-error');
   error.textContent = '';
@@ -147,9 +147,11 @@ function requestGameExit(onExit) {
     error.textContent = '';
     try {
       if (game !== 'world' && game !== 'dot' && game !== 'poker' && game !== 'dice') {
-        await Promise.allSettled(gameWrites.get(game) || []);
-        if (game === 'uno') await api('uno', {action:'leave'});
-        else await api('games/exit/' + game, {});
+        if (game === 'uno') await window.NoraUno?.leave();
+        else {
+          await Promise.allSettled(gameWrites.get(game) || []);
+          await api('games/exit/' + game, {});
+        }
         if (game === 'durak') window.NoraDurak?.clearRoom?.();
       }
       dialog.close();
@@ -553,7 +555,11 @@ window.NoraDesktop?.sync(name);
 window.NoraWinter?.mount(app, tab);
 if (winterFocus?.isConnected && document.activeElement !== winterFocus) winterFocus.focus({preventScroll:true});
 mountPoker();
-if(tab==='uno')window.NoraUno?.mount(app.querySelector('#uno-root'), api);else window.NoraUno?.unmount();
+if (tab === 'uno') {
+  window.NoraUno?.mount(app.querySelector('#uno-root'), {
+    api, tg, user: u, onAccount: account => { data.user.cookies = account.cookies; },
+  });
+} else window.NoraUno?.unmount();
 if(tab==='dice')window.NoraDice?.mount(app.querySelector('#dice-root'), {api,tg,exit:()=>goToTab('games')});else window.NoraDice?.unmount();
 mountDurak();
 mountBarricade();
@@ -699,7 +705,7 @@ function goToTab(next, prepare, refreshAfter = false, {swiped = false, dock = fa
       try { tg?.HapticFeedback?.selectionChanged?.(); } catch {}
     }
     after?.();
-    if (refreshAfter && tab !== 'admin') refresh();
+    if ((refreshAfter || from === 'uno') && tab !== 'admin') refresh();
   });
 }
 

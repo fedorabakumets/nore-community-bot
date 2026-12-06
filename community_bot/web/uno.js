@@ -9,22 +9,58 @@
   })[char]);
   let active;
 
-  function mount(host, api) {
+  function mount(host, {api, tg, user, onAccount}) {
     if (!host || active?.host === host) return;
     unmount();
     const session = {host};
     active = session;
     const abort = new AbortController();
     const live = () => active === session && host.isConnected;
-    let room, scene, arena, surface, signature, reactionKey, stageKey;
-    let timer, pending = false, blocked = false;
+    const requestSignal = () => AbortSignal.any && AbortSignal.timeout
+      ? AbortSignal.any([abort.signal, AbortSignal.timeout(12000)]) : abort.signal;
+    let room, scene, arena, surface, signature, reactionKey;
+    let timer, write, leaving = false, blocked = false;
+    let pollError = null;
+    let requestedFullscreen = false;
+    try {
+      if (tg?.isVersionAtLeast?.("8.0") && tg.requestFullscreen && !tg.isFullscreen) {
+        tg.requestFullscreen();
+        requestedFullscreen = true;
+      }
+    } catch {}
+    const busy = () => Boolean(write || leaving);
     let called = false, wild = null, gesture, lastSwipe = 0;
     host.innerHTML = `
-      <header class="uno-header"><div><p class="eyebrow">НОРА · ИГРЫ</p><h1>UNO</h1></div>
-        <span class="uno-badge">SOON</span></header>
+      <header class="uno-header">
+        <h1>UNO</h1>
+        <div class="uno-account">
+          <span class="uno-avatar" data-person-avatar="${esc(user.user_id)}" aria-hidden="true"></span>
+          <div class="uno-account-info"><strong class="uno-name"></strong>
+            <span class="uno-balance" aria-label="Баланс печенек"></span></div>
+        </div>
+        <button type="button" class="uno-exit" data-tab="games">К играм</button>
+      </header>
       <p class="uno-notice" role="status"></p><div class="uno-content"></div>`;
     const content = host.querySelector(".uno-content");
     const notice = host.querySelector(".uno-notice");
+    const exit = host.querySelector(".uno-exit");
+    const name = host.querySelector(".uno-name");
+    const avatar = host.querySelector(".uno-avatar");
+    const fallback = document.createElement("span");
+    avatar.append(fallback);
+    const balance = host.querySelector(".uno-balance");
+    const format = new Intl.NumberFormat(window.NoraI18n?.locale || "ru");
+
+    function paintAccount(account) {
+      if (!account) return;
+      if (account.name !== name.textContent) {
+        name.textContent = account.name;
+        fallback.textContent = (account.name.match(/[\p{L}\p{N}]/u)?.[0] || "?").toUpperCase();
+      }
+      const amount = format.format(account.cookies) + " 🍪";
+      if (amount !== balance.textContent) balance.textContent = amount;
+    }
+    paintAccount({name: user.profile_name || user.telegram_name || "Игрок", cookies: user.cookies});
 
     function layout() {
       if (!room) {
@@ -46,31 +82,40 @@
       if (arena) return;
       content.innerHTML = `
         <div class="uno-room">
-          <div class="uno-room-bar"><div class="uno-code-label"></div><button data-uno="copy">Копировать код</button></div>
-          <div class="uno-arena"><div class="uno-surface" aria-hidden="true"></div>
-            <div class="uno-seats"></div><div class="uno-reaction" aria-live="polite"></div></div>
-          <p class="uno-turn" role="status"></p>
-          <div class="uno-controls"></div><div class="uno-hand" aria-label="Твои карты"></div>
-          <div class="uno-colors" aria-label="Выбери цвет" hidden></div>
-          <div class="uno-stickers" aria-label="Стикеры">
-            ${Object.entries(stickers).map(([key, sticker]) =>
-              `<button data-uno="reaction" data-sticker="${key}" aria-label="${stickerNames[key]}">${sticker}</button>`).join("")}
+          <div class="uno-room-bar">
+            <div class="uno-room-info"><div class="uno-code-label"></div>
+              <p class="uno-turn" role="status"></p></div>
+            <button type="button" data-uno="copy" aria-label="Копировать код стола">Код</button>
+            <div class="uno-controls"></div>
           </div>
-          <details class="uno-rules"><summary>Правила стола</summary>
-            <p>Совпади по цвету или значению. Если хода нет, возьми карту и передай ход.
-            С дикой картой выбери цвет. +4 доступна, когда в руке нет карты текущего цвета.
-            Нажми UNO до хода, который оставляет одну карту, иначе доберёшь две.</p></details>
+          <div class="uno-table">
+            <div class="uno-arena"><div class="uno-surface" aria-hidden="true"></div>
+              <div class="uno-seats"></div><div class="uno-reaction" aria-live="polite"></div></div>
+            <div class="uno-colors" aria-label="Выбери цвет" hidden></div>
+          </div>
+          <div class="uno-hand" aria-label="Твои карты"></div>
+          <div class="uno-footer">
+            <div class="uno-stickers" aria-label="Стикеры">
+              ${Object.entries(stickers).map(([key, sticker]) =>
+                `<button type="button" data-uno="reaction" data-sticker="${key}" aria-label="${stickerNames[key]}">${sticker}</button>`).join("")}
+            </div>
+            <details class="uno-rules"><summary>Правила</summary>
+              <p>Совпади по цвету или значению. Если хода нет, возьми карту и передай ход.
+              С дикой картой выбери цвет. +4 доступна, когда в руке нет карты текущего цвета.
+              Нажми UNO до хода, который оставляет одну карту, иначе доберёшь две.</p></details>
+          </div>
         </div>`;
       arena = content.querySelector(".uno-arena");
       surface = content.querySelector(".uno-surface");
       const mountedArena = arena;
-      import("/uno-scene.js?v=unoverse-1").then(({makeTable}) => {
+      import("/uno-scene.js?v=uno-fullscreen-1").then(({makeTable}) => {
         if (!live() || arena !== mountedArena) return;
         scene = makeTable(arena, {
+          onExit: () => exit.click(),
           onPlay: id => { if (wild === null) play(id); },
-          onDraw: () => { if (room?.phase === "playing" && room.own === room.turn && wild === null && !pending) submit("draw", {revision: room.revision}); },
+          onDraw: () => { if (room?.phase === "playing" && room.own === room.turn && wild === null && !busy()) submit("draw", {revision: room.revision}); },
         });
-        scene.update(room, {pending, wild, called});
+        scene.update(room, {pending: busy(), wild, called});
       }).catch(() => {
         if (live() && arena === mountedArena) arena.classList.add("uno-flat");
       });
@@ -93,10 +138,9 @@
       layout();
       if (!room) return;
       const turn = room.phase === "playing" && room.own === room.turn;
-      const practice = room.seats.every((seat, index) => seat.bot || index === room.own) && room.seats.length > 1;
+      const practice = room.practice;
       const key = JSON.stringify([room.code, room.phase, room.revision, room.seats, room.own]);
-      stageKey = key;
-      scene?.update(room, {pending, wild, called});
+      scene?.update(room, {pending: busy(), wild, called});
       const reaction = room.reaction;
       const nextReactionKey = room.code + (reaction?.id || "");
       if (nextReactionKey !== reactionKey) {
@@ -105,7 +149,7 @@
         element.className = "uno-reaction" + (reaction ? " uno-slot-" + slot(reaction.seat) : "");
         element.innerHTML = reaction ? `<span>${stickers[reaction.sticker]}</span>` : "";
       }
-      const nextSignature = JSON.stringify([key, called, wild]);
+      const nextSignature = JSON.stringify([key, called, wild, busy()]);
       if (nextSignature === signature) return;
       signature = nextSignature;
       const label = content.querySelector(".uno-code-label");
@@ -123,6 +167,7 @@
       const status = room.phase === "lobby" ? "Ждём игроков"
         : room.phase === "finished" ? (room.winner === room.own ? "Ты выиграл!" : "Победа · " + room.seats[room.winner].name)
           : turn ? "Твой ход" : "Ходит " + room.seats[room.turn].name;
+      turnLabel.title = status;
       turnLabel.innerHTML = esc(status) + (room.phase === "playing"
         ? ` <span class="uno-color-dot uno-dot-${room.color}"></span><small>${current}</small>` : "");
       const controls = content.querySelector(".uno-controls");
@@ -142,6 +187,9 @@
         ${Object.entries(colors).map(([color, name]) =>
           `<button class="uno-dot-${color}" data-uno="color" data-color="${color}">${name}</button>`).join("")}
         <button data-uno="cancel">Отмена</button></div>`;
+      content.querySelectorAll(".uno-stickers button").forEach(button => { button.disabled = busy(); });
+      if (busy()) content.querySelectorAll(".uno-controls button, .uno-hand button, .uno-colors button")
+        .forEach(button => { button.disabled = true; });
     }
 
     function accept(result) {
@@ -151,7 +199,10 @@
         wild = null;
       }
       room = next;
-      if (!room) signature = stageKey = reactionKey = undefined;
+      if (!room) signature = reactionKey = undefined;
+      exit.textContent = room ? "Выйти" : "К играм";
+      paintAccount(result.account);
+      if (result.account) onAccount(result.account);
       paint();
     }
 
@@ -162,33 +213,43 @@
         scene?.dispose();
         scene = null;
         content.replaceChildren();
+        exit.textContent = "К играм";
       }
       notice.textContent = error.message;
     }
 
     let writeVersion = 0;
     async function refresh() {
-      if (!pending && !blocked) {
+      if (!busy() && !blocked) {
         const version = writeVersion;
+        const current = () => live() && !busy() && version === writeVersion;
         try {
-          const result = await api("uno", undefined, abort.signal);
-          if (live() && !pending && version === writeVersion) accept(result);
+          const result = await api("uno", undefined, requestSignal());
+          if (current()) {
+            if (pollError && notice.textContent === pollError) notice.textContent = "";
+            pollError = null;
+            accept(result);
+          }
         } catch (error) {
-          showError(error);
+          if (current()) {
+            pollError = error.message;
+            showError(error);
+          }
         }
       }
       if (live() && !blocked) timer = setTimeout(refresh, document.hidden ? 4000 : room ? 850 : 3000);
     }
 
     async function submit(action, payload = {}) {
-      if (pending || blocked) return;
-      pending = true;
-      if (room) paint();
+      if (busy() || blocked) return;
       writeVersion++;
       notice.textContent = "";
+      const previous = room?.revision;
+      const scope = room ? {room_code: room.code} : {};
+      write = api("uno", {action, ...scope, ...payload}, requestSignal());
+      if (room) paint();
       try {
-        const previous = room?.revision;
-        const response = await api("uno", {action, ...payload}, abort.signal);
+        const response = await write;
         if (!live()) return;
         accept(response);
         if (action === "play" && room?.revision !== previous && room?.move?.penalty) {
@@ -197,14 +258,34 @@
       } catch (error) {
         showError(error);
       } finally {
-        pending = false;
+        write = null;
         if (live() && !blocked && room) paint();
       }
     }
 
+    session.outsideTable = () => blocked || room === null && !busy();
+    session.leave = async () => {
+      leaving = true;
+      writeVersion++;
+      if (room && !blocked) paint();
+      try {
+        await write?.catch(() => {});
+        // If access expired, the player can still return to the game catalog.
+        if (blocked || !live()) return;
+        const scope = room ? {room_code: room.code} : {};
+        const result = await api("uno", {action: "leave", ...scope}, requestSignal(), true);
+        if (live()) accept(result);
+      } catch (error) {
+        if (error.status !== 401 && error.status !== 403) throw error;
+      } finally {
+        leaving = false;
+        if (live() && !blocked && room) paint();
+      }
+    };
+
     function play(id) {
       const card = room?.hand.find(item => item.id === id);
-      if (!card || !room.playable.includes(card.id) || pending) return;
+      if (!card || !room.playable.includes(card.id) || busy()) return;
       if (!card.color) {
         wild = id;
         paint();
@@ -213,7 +294,7 @@
 
     function click(event) {
       const button = event.target.closest("button[data-uno]");
-      if (!button || blocked || button.disabled) return;
+      if (!button || blocked || busy() || button.disabled) return;
       const {uno, id, color, sticker} = button.dataset;
       if (uno === "card") {
         if (!lastSwipe || performance.now() - lastSwipe > 350) play(Number(id));
@@ -254,10 +335,19 @@
       gesture = null;
     }, {signal: abort.signal});
     host.addEventListener("pointercancel", () => { gesture = null; }, {signal: abort.signal});
+    window.addEventListener("keydown", event => {
+      if (event.key === "Escape" && !event.repeat && !document.querySelector("dialog[open]")) {
+        event.preventDefault();
+        exit.click();
+      }
+    }, {signal: abort.signal});
     session.dispose = () => {
       abort.abort();
       clearTimeout(timer);
       scene?.dispose();
+      if (requestedFullscreen) {
+        try { tg.exitFullscreen?.(); } catch {}
+      }
     };
     refresh();
   }
@@ -267,5 +357,7 @@
     active = null;
   }
 
-  window.NoraUno = {mount, unmount};
+  window.NoraUno = {
+    mount, unmount, leave: () => active?.leave(), outsideTable: () => active?.outsideTable(),
+  };
 })();
