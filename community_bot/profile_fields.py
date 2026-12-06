@@ -4,7 +4,9 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Callable
 from datetime import date, datetime
+from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
 EDITABLE = {'profile_name': (1, 50), 'profile_bio': (1, 280), 'city': (2, 100)}
@@ -41,6 +43,43 @@ def normalize_tg_channel_url(value: str) -> str:
     else:
         raise ValueError('Неверная ссылка на Telegram-канал')
     return f'https://t.me/{path}'
+
+
+def normalize_twitch_url(value: str) -> str:
+    error = 'Укажи ссылку на Twitch-канал, например https://www.twitch.tv/название'
+    if not isinstance(value, str) or len(value) > 200:
+        raise ValueError(error)
+    raw = value.strip().lower()
+    if raw in {'-', 'удалить'}:
+        return ''
+    match = re.fullmatch(r'(?:https?://)?(?:(?:www|m)\.)?twitch\.tv/([a-z0-9_]{3,25})/?', raw)
+    login = match[1] if match else raw[1:] if raw.startswith('@') else ''
+    if not re.fullmatch(r'[a-z0-9_]{3,25}', login) or login in {
+        'activate', 'bits', 'directory', 'downloads', 'drops', 'friends', 'inventory',
+        'jobs', 'login', 'logout', 'purchases', 'search', 'settings', 'signup', 'subscriptions',
+        'turbo', 'videos', 'wallet',
+    }:
+        raise ValueError(error)
+    return f'https://www.twitch.tv/{login}'
+
+
+class ProfileLink(NamedTuple):
+    label: str
+    field: str
+    visibility: str
+    example: str
+    normalize: Callable[[str], str]
+
+
+PROFILE_LINKS = {
+    'tgk': ProfileLink(
+        'ТГК', 'tg_channel_url', 'channel', 't.me/название или t.me/+приглашение', normalize_tg_channel_url,
+    ),
+    'twitch': ProfileLink(
+        'Twitch', 'twitch_url', 'twitch', 'twitch.tv/название', normalize_twitch_url,
+    ),
+}
+PROFILE_LINK_NORMALIZERS = {link.field: link.normalize for link in PROFILE_LINKS.values()}
 
 
 def age_on(birth_date: str, today: date) -> int:

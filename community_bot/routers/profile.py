@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import re
 import time
 from datetime import UTC, datetime, timedelta
 
 from aiogram import F, Router
 from aiogram.exceptions import TelegramBadRequest, TelegramNotFound
-from aiogram.filters import Command, Filter
+from aiogram.filters import Command, CommandObject, Filter
 from aiogram.fsm.context import FSMContext
 from aiogram.types import (
     CallbackQuery,
@@ -45,7 +46,7 @@ from community_bot.library_rich import register_library_handlers
 from community_bot.media_cache import profile_photo_input
 from community_bot.music_library import PREFIX, change_collection, profile_music_button
 from community_bot.private_rich import text_blocks
-from community_bot.profile_fields import normalize_tg_channel_url, parse_birth_date
+from community_bot.profile_fields import PROFILE_LINKS, parse_birth_date
 from community_bot.profile_track import audio_block, get_track
 from community_bot.profile_visibility import visible_fields
 from community_bot.reply_rich import bot_publication
@@ -58,8 +59,7 @@ from community_bot.ui_owner import bind_ui_owner
 router = Router(name="profile")
 register_library_handlers(router)
 
-TGK_CALLBACK = "gprofile:tgk:"
-TGK_PROMPT = "🔗 ТГК:"
+PROFILE_LINK_CALLBACK = re.compile(r"^gprofile:(tgk|twitch):([0-9]+)$")
 
 
 @router.callback_query(F.data.startswith(PREFIX))
@@ -99,49 +99,52 @@ async def save_profile_music(callback: CallbackQuery, db: Database, settings: Se
 
 
 
-async def _send_tgk_prompt(message: Message, db: Database, owner_id: int) -> None:
+async def _send_profile_link_prompt(message: Message, db: Database, owner_id: int, platform: str) -> None:
+    link = PROFILE_LINKS[platform]
     expiry = (datetime.now(UTC) + timedelta(hours=24)).isoformat()
     with keep_in_chat(), bot_publication():
         sent = await message.reply(
-            f"{TGK_PROMPT} настройка канала для владельца профиля.\n"
-            "Ответь на это сообщение одной ссылкой t.me/название или t.me/+приглашение.\n"
-            "Чтобы удалить ТГК, ответь словом «удалить». Запрос действует 24 часа."
+            f"🔗 {link.label}: настройка канала для владельца профиля.\n"
+            f"Ответь на это сообщение одной ссылкой {link.example}.\n"
+            f"Чтобы удалить ссылку {link.label}, ответь словом «удалить». Запрос действует 24 часа."
         )
     await db.execute(
         "DELETE FROM profile_tgk_prompts WHERE expires_at <= ?", (datetime.now(UTC).isoformat(),),
     )
     await db.execute(
-        "INSERT OR REPLACE INTO profile_tgk_prompts(chat_id,message_id,user_id,expires_at) "
-        "VALUES (?,?,?,?)",
-        (sent.chat.id, sent.message_id, owner_id, expiry),
+        "INSERT OR REPLACE INTO profile_tgk_prompts(chat_id,message_id,user_id,expires_at,platform) "
+        "VALUES (?,?,?,?,?)",
+        (sent.chat.id, sent.message_id, owner_id, expiry, platform),
     )
 
 
-@router.callback_query(F.data.startswith(TGK_CALLBACK))
-async def request_tgk(callback: CallbackQuery, db: Database) -> None:
-    if not callback.data or not isinstance(callback.message, Message):
+@router.callback_query(F.data.regexp(PROFILE_LINK_CALLBACK))
+async def request_profile_link(callback: CallbackQuery, db: Database) -> None:
+    match = PROFILE_LINK_CALLBACK.fullmatch(callback.data or "")
+    if not match or not isinstance(callback.message, Message):
         await callback.answer("Карточка недоступна.", show_alert=True)
         return
-    raw_id = callback.data[len(TGK_CALLBACK):]
-    if not raw_id.isdecimal() or int(raw_id) != callback.from_user.id:
-        await callback.answer("Установить ТГК может только владелец профиля.", show_alert=True)
+    platform, raw_id = match.groups()
+    label = PROFILE_LINKS[platform].label
+    if int(raw_id) != callback.from_user.id:
+        await callback.answer(f"Установить ссылку {label} может только владелец профиля.", show_alert=True)
         return
     if not await db.get_user(callback.from_user.id):
         await callback.answer("Профиль не найден.", show_alert=True)
         return
-    await _send_tgk_prompt(callback.message, db, callback.from_user.id)
-    await callback.answer("Ответь на сообщение ссылкой на свой ТГК.")
+    await _send_profile_link_prompt(callback.message, db, callback.from_user.id, platform)
+    await callback.answer(f"Ответь на сообщение ссылкой на свой канал {label}.")
 
 
-@router.message(Command("tgk"))
-async def change_own_tgk(message: Message, db: Database) -> None:
+@router.message(Command(*PROFILE_LINKS))
+async def change_own_profile_link(message: Message, db: Database, command: CommandObject) -> None:
     if not message.from_user:
         return
     await register_telegram_user(db, message.from_user)
-    await _send_tgk_prompt(message, db, message.from_user.id)
+    await _send_profile_link_prompt(message, db, message.from_user.id, command.command)
 
 
-class PendingTgkReply(Filter):
+class PendingProfileLinkReply(Filter):
     """Match an actual stored prompt, even if Telegram omits its text for Rich replies."""
 
     async def __call__(self, message: Message, db: Database) -> bool:
@@ -155,29 +158,31 @@ class PendingTgkReply(Filter):
         return prompt is not None
 
 
-@router.message(F.text, PendingTgkReply())
-async def save_tgk_reply(message: Message, db: Database) -> None:
+@router.message(F.text, PendingProfileLinkReply())
+async def save_profile_link_reply(message: Message, db: Database) -> None:
     if not message.from_user or not message.reply_to_message:
         return
     prompt = await db.fetchone(
-        "SELECT user_id,expires_at FROM profile_tgk_prompts WHERE chat_id=? AND message_id=?",
+        "SELECT user_id,expires_at,platform FROM profile_tgk_prompts WHERE chat_id=? AND message_id=?",
         (message.chat.id, message.reply_to_message.message_id),
     )
     if not prompt:
         return
+    link = PROFILE_LINKS[prompt["platform"]]
     if int(prompt["user_id"]) != message.from_user.id:
-        await message.reply("Изменить ТГК может только владелец профиля.")
+        await message.reply(f"Изменить ссылку {link.label} может только владелец профиля.")
         return
     if str(prompt["expires_at"]) <= datetime.now(UTC).isoformat():
         await db.execute(
             "DELETE FROM profile_tgk_prompts WHERE chat_id=? AND message_id=?",
             (message.chat.id, message.reply_to_message.message_id),
         )
-        await message.reply("Запрос устарел. Открой профиль и нажми «ТГК» ещё раз.")
+        await message.reply(f"Запрос устарел. Вызови /{prompt['platform']} ещё раз.")
         return
     try:
-        url = normalize_tg_channel_url(message.text or "")
-        await db.update_profile(message.from_user.id, "tg_channel_url", url)
+        raw = message.text or ""
+        url = link.normalize(raw)
+        await db.update_profile(message.from_user.id, link.field, raw)
     except ValueError as error:
         await message.reply(str(error) + ". Ответь на то же сообщение правильной ссылкой.")
         return
@@ -187,8 +192,8 @@ async def save_tgk_reply(message: Message, db: Database) -> None:
     )
     with keep_in_chat(), bot_publication():
         await message.reply(
-            f"✅ ТГК привязан: {url}\nОткрой профиль заново, чтобы ссылка появилась у имени."
-            if url else "✅ ТГК удалён из профиля."
+            f"✅ Ссылка {link.label} сохранена: {url}\nОткрой профиль заново, чтобы увидеть её у имени."
+            if url else f"✅ Ссылка {link.label} удалена из профиля."
         )
 
 

@@ -43,7 +43,7 @@ from community_bot.keyboards import ibtn
 from community_bot.media_cache import profile_photo_input
 from community_bot.music_library import open_button, profile_music_button
 from community_bot.private_rich import _reusable
-from community_bot.profile_fields import profile_age
+from community_bot.profile_fields import PROFILE_LINKS, profile_age
 from community_bot.profile_limits import profile_limits
 from community_bot.profile_track import audio_block, get_track
 from community_bot.profile_visibility import FIELDS, public_fields
@@ -176,7 +176,6 @@ async def group_profile_body(
     bio = str(user.get("profile_bio") or "").strip() if "bio" in fields else ""
     details = [InputRichBlockDetails(summary="О себе", blocks=[InputRichBlockParagraph(text=bio)])] if bio else []
     track = await get_track(db, uid) if "track" in fields else None
-    channel_url = str(user.get("tg_channel_url") or "") if "channel" in fields else ""
     links = []
     if not recipient_only:
         like = f"❤️ {await social_likes.count(db, uid)}" if "avatar" in fields else "❤️"
@@ -185,10 +184,13 @@ async def group_profile_body(
             links.append(open_button(uid))
         if requester_id != uid and (music := profile_music_button(track, uid, requester_id)):
             links.append(music)
-    if channel_url:
-        links.append(RichMessageButton(text="ТГК", style="link", url=channel_url))
-    elif "channel" in fields and not user.get("profile_private"):
-        links.append(RichMessageButton(text="ТГК", style="link", callback_data=f"gprofile:tgk:{uid}"))
+    for platform, link in PROFILE_LINKS.items():
+        if link.visibility not in fields:
+            continue
+        if url := user.get(link.field):
+            links.append(RichMessageButton(text=link.label, style="link", url=str(url)))
+        elif not user.get("profile_private"):
+            links.append(RichMessageButton(text=link.label, style="link", callback_data=f"gprofile:{platform}:{uid}"))
 
     summary = [RichTextItalic(text=subtitle)] if subtitle else []
     for button in links:

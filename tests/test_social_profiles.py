@@ -318,6 +318,38 @@ async def test_closed_profile_publishes_only_selected_fields_and_remembers_them(
     assert {field for field, visible in (await settings())["fields"].items() if visible} == {"bio", "cookies"}
 
 
+async def test_twitch_privacy_matches_chat_and_miniapp(env):
+    from community_bot.group_profile import group_profile_body
+    from community_bot.miniapp import profile_privacy
+    from community_bot.profile_visibility import public_fields
+
+    uid = 9
+    await env.db.update_profile(uid, "tg_channel_url", "@my_channel")
+    await env.db.update_profile(uid, "twitch_url", "@my_channel")
+    bot = SimpleNamespace(me=AsyncMock(return_value=SimpleNamespace(username="nora_bot")))
+
+    async def visible_links():
+        user = await env.db.get_user(uid)
+        fields = await public_fields(env.db, user)
+        *_, links, _, _ = await group_profile_body(env.db, env.settings, user, 8, bot, fields=fields)
+        person = json.loads((await profile(Request(env))).body)
+        return {button.url for button in links if button.url}, person
+
+    tgk_url = "https://t.me/my_channel"
+    twitch_url = "https://www.twitch.tv/my_channel"
+    urls, person = await visible_links()
+    assert {tgk_url, twitch_url} <= urls and person["twitch_url"] == twitch_url
+
+    assert (await env.db.buy_item(uid, "private_profile", 10))[0]
+    await profile_privacy(Request(env, uid=uid, body={"fields": {"channel": True}}))
+    urls, person = await visible_links()
+    assert tgk_url in urls and twitch_url not in urls and "twitch_url" not in person
+
+    await profile_privacy(Request(env, uid=uid, body={"fields": {"channel": False, "twitch": True}}))
+    urls, person = await visible_links()
+    assert tgk_url not in urls and twitch_url in urls and person["twitch_url"] == twitch_url
+
+
 async def test_privacy_gifts_and_legacy_hidden_profiles(env):
     ok, _ = await env.db.buy_item(7, 'private_profile', 10, target_id=9)
     assert ok
