@@ -1,0 +1,840 @@
+#desktop-sidebar, #desktop-header, #desktop-context, .desktop-home-games { display: none; }
+.desktop-page-title { display: none; }
+.wallet-overview, .wallet-content, .notice-channels { display: contents; }
+
+body.nora-desktop:not(.intro-playing) {
+  --desktop-nav: 172px;
+  --desktop-context: 0px;
+  --desktop-line: var(--glass-line);
+  --desktop-top: var(--safe-top);
+  --desktop-radius: 20px;
+  --desktop-rim: color-mix(in srgb, var(--nora-text) 14%, transparent);
+  --desktop-glass: color-mix(in srgb, var(--nora-control) 84%, transparent);
+  --desktop-hero: radial-gradient(ellipse at 20% 0%, color-mix(in srgb, var(--red) 10%, transparent), transparent 68%),
+    linear-gradient(138deg, var(--nora-control), var(--nora-surface) 62%);
+  display: grid;
+  grid-template-columns: var(--desktop-nav) minmax(0, 1fr) var(--desktop-context);
+  grid-template-rows: auto 1fr;
+  align-items: start;
+  min-height: 100dvh;
+  height: auto;
+  padding: var(--desktop-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+  background: var(--nora-background);
+}
+body.nora-desktop.nora-desktop-context { --desktop-context: clamp(210px, 21vw, 268px); }
+body.nora-desktop:not(.intro-playing, .nora-profile-music):not(:has(#app:is([data-screen="dot"], [data-screen="poker"])))::before {
+  background: var(--glass-panel);
+}
+body.nora-desktop:not(.intro-playing) #nav { display: none !important; }
+body.nora-desktop:not(.intro-playing) #desktop-sidebar {
+  display: grid;
+  align-content: start;
+  grid-column: 1;
+  grid-row: 1 / 3;
+  position: sticky;
+  top: var(--desktop-top);
+  height: calc(100dvh - var(--desktop-top) - var(--safe-bottom));
+  overflow: auto;
+  padding: 12px 10px;
+  background: var(--glass-panel);
+  border-right: 1px solid var(--desktop-line);
+}
+.desktop-brand, .desktop-link, #desktop-header button, .desktop-action, .desktop-friend {
+  background: none;
+  color: var(--nora-text);
+}
+.desktop-brand { display: flex; align-items: center; padding: 4px 8px 12px; min-height: 52px; }
+.desktop-brand svg { display: block; width: 86px; height: auto; overflow: visible; }
+.desktop-nav-group { display: grid; gap: 2px; padding: 8px 0; }
+.desktop-nav-group + .desktop-nav-group { border-top: 1px solid var(--desktop-line); }
+.desktop-link {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  min-height: 38px;
+  padding: 6px 9px;
+  text-align: left;
+  border-radius: 9px;
+  color: var(--glass-muted);
+  font-size: 13px;
+  line-height: 1.22;
+}
+.desktop-link svg { width: 18px; height: 18px; flex: none; }
+.desktop-link:hover, .desktop-friend:hover, #desktop-header button:hover { background: var(--glass-raised); color: var(--nora-text); }
+.desktop-link[aria-current="page"] {
+  color: var(--glass-link);
+  background: color-mix(in srgb, var(--red) 11%, var(--glass-panel));
+  font-weight: 650;
+}
+.desktop-link[aria-disabled="true"] { opacity: .65; }
+.desktop-link.desktop-link-world {
+  margin-top: 3px;
+  border: 1px solid var(--desktop-line);
+  border-radius: 0;
+  background: var(--desktop-hero);
+  color: var(--nora-text);
+  font-family: NoraCraft, monospace;
+  font-size: 11px;
+}
+.desktop-link.desktop-link-world:hover {
+  border-color: var(--glass-link);
+  background: var(--glass-raised);
+}
+body.nora-desktop :is(#desktop-sidebar, #desktop-header, #desktop-context) button:focus-visible {
+  outline: 2px solid var(--glass-link);
+  outline-offset: -2px;
+}
+body.nora-desktop:not(.intro-playing) #desktop-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  grid-column: 2 / -1;
+  grid-row: 1;
+  min-height: 58px;
+  padding: 8px clamp(12px, 2vw, 26px);
+  background: var(--glass-panel);
+  border-bottom: 1px solid var(--desktop-line);
+  position: sticky;
+  top: var(--desktop-top);
+  z-index: 5;
+}
+.desktop-location, .desktop-tools { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.desktop-location { font-size: 13px; color: var(--glass-muted); }
+.desktop-location b { color: var(--nora-text); font-weight: 650; }
+.desktop-location span::after { content: "›"; padding-left: 8px; }
+#desktop-header button {
+  display: grid;
+  place-items: center;
+  min-height: 34px;
+  min-width: 34px;
+  padding: 5px 8px;
+  border: 1px solid var(--desktop-line);
+  border-radius: 9px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+#desktop-header .desktop-balance { font-weight: 650; }
+#desktop-header .desktop-avatar, #desktop-header .notice-icon { width: 34px; height: 34px; padding: 0; overflow: hidden; }
+#desktop-header .notice-icon svg { width: 17px; height: 17px; }
+#desktop-header .desktop-avatar > span { display: grid; place-items: center; width: 100%; height: 100%; background: var(--glass-raised); }
+#desktop-header .desktop-avatar :is(img,video) { width: 100%; height: 100%; object-fit: cover; }
+body.nora-desktop:not(.intro-playing) #app:not([data-screen="dot"], [data-screen="poker"], [data-screen="uno"]) {
+  grid-column: 2;
+  grid-row: 2;
+  width: 100%;
+  min-width: 0;
+  max-width: 1060px;
+  margin: 0 auto;
+  padding: clamp(12px, 2.4vw, 30px) clamp(12px, 2.4vw, 30px) 84px;
+}
+body.nora-desktop #app[data-screen="games"] .games-screen-fit { grid-template-rows: auto auto auto; }
+body.nora-desktop #app[data-screen="games"] .games-catalog { grid-template-rows: auto 132px; gap: 10px; }
+body.nora-desktop #app[data-screen="games"] .game-shortcuts {
+  grid-template-columns: repeat(auto-fit, minmax(min(108px, 100%), 1fr));
+  grid-template-rows: auto;
+}
+body.nora-desktop #app[data-screen="games"] .game-shortcut:nth-child(n) { grid-column: auto; min-height: 105px; }
+body.nora-desktop:not(.intro-playing):has(#app:is([data-screen="dot"], [data-screen="poker"], [data-screen="uno"])) {
+  display: block;
+  padding: 0;
+}
+body.nora-desktop:has(#app:is([data-screen="dot"], [data-screen="poker"], [data-screen="uno"])) :is(#desktop-sidebar,#desktop-header) {
+  display: none !important;
+}
+body.nora-desktop-context:not(.intro-playing) #desktop-context {
+  display: grid;
+  gap: 12px;
+  align-self: stretch;
+  align-content: start;
+  grid-column: 3;
+  grid-row: 2;
+  min-width: 0;
+  padding: 18px 12px;
+  border-left: 1px solid var(--desktop-line);
+}
+.desktop-card { display: grid; gap: 8px; background: var(--glass-panel); padding: 12px; border-radius: 13px; }
+.desktop-card h2 { margin: 0; font-size: 16px; line-height: 1.2; }
+.desktop-action { text-align: left; color: var(--glass-link); font-size: 13px; min-height: 30px; padding: 0; }
+.desktop-action:hover { text-decoration: underline; }
+.desktop-friend, .desktop-pet { display: flex; align-items: center; gap: 8px; text-align: left; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+.desktop-friend { padding: 4px; border-radius: 8px; }
+.desktop-friend .person-avatar { width: 32px; height: 32px; flex: none; }
+.desktop-friend small, .desktop-pet small { display: block; color: var(--glass-muted); }
+.desktop-pet img { border-radius: 10px; flex: none; }
+.desktop-meter { display: grid; grid-template-columns: 1fr auto; gap: 2px 7px; font-size: 12px; color: var(--glass-muted); }
+.desktop-meter meter { grid-column: 1 / -1; grid-row: 2; width: 100%; height: 6px; }
+.desktop-meter small { font-size: inherit; }
+body.nora-desktop #app .community-home { display: grid; grid-template-columns: minmax(0, 1fr); }
+body.nora-desktop #app .home-intro { grid-template-columns: 1fr; margin-bottom: 8px; }
+body.nora-desktop #app .home-intro .home-wordmark { display: none; }
+body.nora-desktop #app .home-stories { margin-block: 4px 10px; }
+body.nora-desktop #app .home-meetup { min-height: clamp(195px, 25vw, 278px); padding: clamp(14px, 2vw, 24px); }
+body.nora-desktop #app .home-meetup::after {
+  background: linear-gradient(90deg,#110b11ef,#110b11a8 47%,#110b1138), linear-gradient(0deg,#110b11bc,transparent 60%);
+}
+body.nora-desktop #app .home-meetup-cover { opacity: .92; }
+body.nora-desktop #app .home-meetup h2 { font-size: clamp(23px, 3.3vw, 40px); }
+body.nora-desktop .desktop-home-games { display: grid; gap: 8px; margin: 14px 0; }
+body.nora-desktop .desktop-home-games .game-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(94px,100%),1fr));
+  gap: 8px;
+}
+body.nora-desktop .desktop-home-games .game-shortcut { width: 100%; min-height: 92px; aspect-ratio: auto; margin: 0; }
+.desktop-world-entry {
+  display: flex; align-items: center; justify-content: space-between;
+  min-height: 44px; padding: 9px 14px; border-radius: 11px;
+  background: var(--glass-panel); border: 1px solid var(--desktop-line);
+  color: var(--nora-text); font-weight: 650;
+}
+body.nora-desktop #app:has(.desktop-home-games) .home-shortcuts { display: none; }
+body.nora-desktop #sheet[open]:not(:has(#music-library-profile,#nora-now-playing)) { inset-block: 0; }
+body.nora-desktop #scroll-jump { display: none !important; }
+
+@media (min-width: 760px) {
+  body.nora-desktop:not(.intro-playing) { --desktop-nav: 184px; }
+  .desktop-brand svg { width: 94px; }
+  .desktop-link { min-height: 40px; font-size: 14px; }
+  .desktop-location, #desktop-header button { font-size: 14px; }
+  .desktop-action, .desktop-friend, .desktop-pet { font-size: 14px; }
+  .desktop-card h2 { font-size: 17px; }
+  .desktop-meter { font-size: 13px; }
+  body.nora-desktop #app .home-intro h1 { font-size: clamp(41px, 4vw, 52px); }
+  body.nora-desktop #app .home-tagline { font-size: 16px; }
+  body.nora-desktop #app .home-meetup h2 { font-size: clamp(26px, 3.3vw, 44px); }
+  body.nora-desktop .desktop-home-games .game-shortcuts {
+    grid-template-columns: repeat(auto-fit, minmax(min(100px, 100%), 1fr));
+  }
+  body.nora-desktop .desktop-home-games .game-shortcut-name { font-size: 15px; }
+}
+
+@media (min-width: 760px) and (max-width: 1119px) {
+  body.nora-desktop .desktop-home-games .game-shortcuts:has(> :nth-child(6)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 759px) {
+  body.nora-desktop:not(.intro-playing) { --desktop-nav: 54px; }
+  body.nora-desktop:not(.intro-playing) #desktop-sidebar { padding-inline: 5px; }
+  .desktop-brand { padding-inline: 0; }
+  .desktop-brand svg { width: 100%; }
+  .desktop-link { justify-content: center; padding-inline: 0; }
+  .desktop-link > span, .desktop-location > span, #desktop-header .desktop-search { display: none; }
+  body.nora-desktop #app .home-meetup h2 { font-size: 23px; }
+}
+
+/* The profile keeps one set of controls across window sizes. */
+body.nora-desktop.nora-profile-music:has(#app[data-screen="lk"])::before,
+body.nora-desktop.nora-profile-music:has(#app[data-screen="lk"]) :is(#desktop-header, #desktop-sidebar) {
+  background: var(--music-profile-base);
+}
+body.nora-desktop #app[data-screen="lk"] { container: desktop-profile / inline-size; }
+body.nora-desktop #app[data-screen="lk"] .lk-screen {
+  --lk-desktop-radius: var(--desktop-radius);
+  --lk-desktop-rim: color-mix(in srgb, var(--profile-ink) 14%, transparent);
+  --lk-desktop-glass: color-mix(in srgb, var(--profile-button) 84%, transparent);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+body.nora-desktop #app[data-screen="lk"] .lk-title { display: block; margin: 0; }
+body.nora-desktop #app[data-screen="lk"] .lk-title h1 {
+  font-size: clamp(24px, 3vw, 32px);
+  margin: 0 0 2px;
+}
+body.nora-desktop #app[data-screen="lk"] .lk-desktop-label { display: block; }
+body.nora-desktop #app[data-screen="lk"] h2.lk-desktop-label {
+  font: 650 16px/1.25 var(--body-font, system-ui);
+  letter-spacing: 0;
+  margin: 0;
+  color: var(--profile-ink);
+}
+body.nora-desktop #app[data-screen="lk"] .lk-screen > .lk-identity {
+  position: relative;
+  display: grid;
+  grid-template-columns: clamp(68px, 12cqw, 132px) minmax(0, 1fr);
+  grid-template-areas: "photo name" "audio audio" "actions actions";
+  align-items: center;
+  gap: clamp(12px, 2.3cqw, 24px);
+  padding: clamp(13px, 3cqw, 30px);
+  margin: 0;
+  border: 1px solid var(--lk-desktop-rim);
+  border-radius: calc(var(--lk-desktop-radius) + 6px);
+  background:
+    radial-gradient(ellipse at 22% 0%, color-mix(in srgb, var(--red) 11%, transparent), transparent 70%),
+    linear-gradient(138deg, var(--profile-button), var(--profile-surface) 60%);
+}
+body.nora-desktop #app[data-screen="lk"] .lk-photo-wrap {
+  grid-area: photo;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  margin: 0;
+}
+body.nora-desktop #app[data-screen="lk"] .lk-photo-wrap > #profile-photo {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  border: 1px solid var(--lk-desktop-rim);
+  border-radius: clamp(15px, 2.4cqw, 26px);
+  margin: 0;
+  color: var(--profile-ink);
+  background: var(--profile-button);
+  font-size: clamp(28px, 6cqw, 58px);
+}
+body.nora-desktop #app[data-screen="lk"] .lk-photo-wrap > #change-avatar {
+  inset: auto -4px -4px auto;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--lk-desktop-rim);
+  color: var(--profile-ink);
+  background: var(--profile-button);
+}
+body.nora-desktop #app[data-screen="lk"] #change-avatar svg { width: 17px; height: 17px; }
+body.nora-desktop #app[data-screen="lk"] .lk-identity-copy {
+  grid-area: name;
+  margin: 0;
+  text-align: start;
+}
+body.nora-desktop #app[data-screen="lk"] :is(.lk-identity-heading, .lk-person-meta) { justify-content: flex-start; }
+body.nora-desktop #app[data-screen="lk"] .lk-identity-heading { gap: 4px 8px; }
+body.nora-desktop #app[data-screen="lk"] .lk-identity-heading h2 {
+  font-size: clamp(23px, 4.8cqw, 46px);
+  letter-spacing: -.04em;
+}
+body.nora-desktop #app[data-screen="lk"] .lk-identity-heading [data-lk-settings] {
+  width: 38px;
+  height: 38px;
+  background: var(--lk-desktop-glass);
+  border: 1px solid var(--lk-desktop-rim);
+}
+body.nora-desktop #app[data-screen="lk"] .lk-profile-audio {
+  grid-area: audio;
+  display: grid;
+  align-content: center;
+  min-width: 0;
+  gap: 10px;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--lk-desktop-rim);
+}
+body.nora-desktop #app[data-screen="lk"] .lk-profile-audio > .profile-track {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  gap: 5px;
+}
+body.nora-desktop #app[data-screen="lk"] .lk-profile-audio :is(.profile-track-toggle, .profile-track-save) {
+  min-height: 38px;
+  border-color: var(--lk-desktop-rim);
+}
+body.nora-desktop #app[data-screen="lk"] .lk-profile-audio > .profile-library-open {
+  justify-self: start;
+  min-height: 38px;
+  margin: 0;
+  padding: 7px 12px;
+  color: var(--profile-ink);
+  background: var(--lk-desktop-glass);
+  border: 1px solid var(--lk-desktop-rim);
+  border-radius: 999px;
+}
+body.nora-desktop #app[data-screen="lk"] .lk-identity > .tg-profile-actions {
+  grid-area: actions;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--lk-desktop-rim);
+  border-radius: 16px;
+  background: var(--lk-desktop-glass);
+  box-shadow: inset 0 1px color-mix(in srgb, var(--profile-ink) 7%, transparent);
+}
+body.nora-desktop #app[data-screen="lk"] .tg-profile-actions > .tg-profile-action {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-content: center;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px 7px;
+  min-height: 44px;
+  max-width: none;
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 12px;
+  color: var(--profile-ink);
+  text-align: start;
+}
+body.nora-desktop #app[data-screen="lk"] .tg-profile-action .lk-desktop-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 550;
+}
+body.nora-desktop #app[data-screen="lk"] .tg-profile-action-icon {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  background: none;
+}
+body.nora-desktop #app[data-screen="lk"] .tg-profile-action-icon svg { width: 17px; height: 17px; }
+body.nora-desktop #app[data-screen="lk"] .tg-profile-action small { margin-inline-start: auto; }
+body.nora-desktop #app[data-screen="lk"] .lk-screen > :is(.lk-profile-details, .tg-profile-economy, .lk-group) {
+  min-width: 0;
+  margin: 0;
+  padding: clamp(13px, 2cqw, 22px);
+  border-radius: var(--lk-desktop-radius);
+  border: 1px solid var(--profile-rule);
+  background: var(--profile-surface);
+}
+body.nora-desktop #app[data-screen="lk"] .lk-profile-details > h2 { margin-bottom: 4px; }
+body.nora-desktop #app[data-screen="lk"] :is(.tg-profile-economy,.lk-group) > h2 { margin-bottom: 8px; }
+body.nora-desktop #app[data-screen="lk"] .tg-profile-field > span { font-size: 13px; }
+body.nora-desktop #app[data-screen="lk"] .tg-profile-field > div { white-space: pre-wrap; }
+body.nora-desktop #app[data-screen="lk"] :is(.lk-row, .lk-summary, .lk-completion) {
+  border-radius: 10px;
+}
+body.nora-desktop #app[data-screen="lk"] :is(.lk-row-copy b, .lk-summary strong) { font-weight: 550; }
+body.nora-desktop #app[data-screen="lk"] .lk-row-icon { color: var(--profile-muted); }
+body.nora-desktop #app[data-screen="lk"] button:focus-visible { outline-offset: 2px; }
+body.nora-desktop #app[data-screen="lk"] :is(.lk-profile-details, .lk-group, .tg-profile-economy, .lk-completion,
+    .tg-profile-action-icon, .profile-track, .profile-track-toggle, .profile-track-save, .profile-library-open, #change-avatar) {
+  transition: none;
+}
+
+@container desktop-profile (min-width: 680px) {
+  body.nora-desktop #app[data-screen="lk"] .lk-screen {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  }
+  body.nora-desktop #app[data-screen="lk"] .lk-screen > :is(.lk-identity, .lk-title) { grid-column: 1 / -1; }
+  body.nora-desktop #app[data-screen="lk"] .lk-screen > .lk-identity {
+    grid-template-columns: clamp(100px, 12cqw, 132px) minmax(0, 1fr) minmax(200px, 30%);
+    grid-template-areas: "photo name audio" "actions actions actions";
+  }
+  body.nora-desktop #app[data-screen="lk"] .lk-identity > .tg-profile-actions { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  body.nora-desktop #app[data-screen="lk"] .lk-profile-audio {
+    align-self: stretch;
+    border-top: 0;
+    border-inline-start: 1px solid var(--lk-desktop-rim);
+  padding: 0;
+  padding-inline-start: 18px;
+  }
+  body.nora-desktop #app[data-screen="lk"] .lk-profile-details {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 18px;
+  }
+  body.nora-desktop #app[data-screen="lk"] .lk-profile-details > :is(h2, .tg-profile-field:first-of-type, .tg-profile-field:last-of-type) {
+    grid-column: 1 / -1;
+  }
+}
+
+body.nora-desktop #sheet:has(#person-profile) {
+  width: min(610px, calc(100% - 32px));
+  max-width: none;
+}
+body.nora-desktop #sheet #person-profile .profile-heading {
+  flex-direction: row;
+  align-items: center;
+  gap: 16px;
+  margin: 0;
+  padding: 14px;
+  background: var(--profile-surface);
+  border: 1px solid var(--profile-rule);
+  border-radius: 20px;
+}
+body.nora-desktop #sheet #person-profile .profile-heading > .person-photo {
+  flex: 0 0 clamp(64px, 13vw, 112px);
+  width: clamp(64px, 13vw, 112px);
+  margin: 0;
+  border-radius: 17px;
+  background: var(--profile-button);
+  font-size: 34px;
+}
+body.nora-desktop #sheet #person-profile .profile-heading > div {
+  min-width: 0;
+  margin: 0;
+  text-align: start;
+}
+body.nora-desktop #sheet #person-profile :is(.person-name-line, .person-profile-meta) { justify-content: flex-start; }
+
+@supports ((backdrop-filter: blur(14px)) or (-webkit-backdrop-filter: blur(14px))) {
+  body.nora-desktop #app[data-screen="lk"] .lk-identity > .tg-profile-actions {
+    -webkit-backdrop-filter: blur(14px) saturate(130%);
+    backdrop-filter: blur(14px) saturate(130%);
+  }
+}
+@media (hover: hover) {
+  body.nora-desktop #app[data-screen="lk"] :is(.tg-profile-action, .lk-summary, .lk-completion, .lk-row, .profile-library-open):hover {
+    background: color-mix(in srgb, var(--profile-ink) 8%, var(--profile-button));
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  body.nora-desktop #app[data-screen="lk"] :is(.tg-profile-action, .lk-row, .lk-summary, .lk-completion, .profile-library-open) {
+    transition: transform .19s cubic-bezier(.2,.75,.25,1);
+  }
+  body.nora-desktop #app[data-screen="lk"] :is(.tg-profile-action, .lk-row, .lk-summary, .lk-completion, .profile-library-open):active {
+    transform: scale(.985);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  body.nora-desktop #app[data-screen="lk"] .lk-identity > .tg-profile-actions {
+    background: var(--profile-button);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Shared desktop surfaces. Special-purpose game screens retain their own boards. */
+body.nora-desktop :is(#desktop-sidebar, #desktop-header) { box-shadow: inset 0 1px var(--desktop-rim); }
+body.nora-desktop #desktop-header .desktop-tools { gap: 5px; }
+body.nora-desktop #desktop-header .desktop-tools > button {
+  border-color: var(--desktop-rim);
+  background-color: var(--desktop-glass);
+}
+body.nora-desktop #desktop-header .desktop-tools > button:hover { background-color: var(--nora-control); }
+body.nora-desktop .desktop-link[aria-current="page"] {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 16%, transparent);
+}
+body.nora-desktop #desktop-context .desktop-card {
+  padding: 14px;
+  border: 1px solid var(--desktop-rim);
+  border-radius: 16px;
+}
+body.nora-desktop #app:not([data-screen="lk"], [data-screen="staffchat"], [data-screen="dot"], [data-screen="poker"]) {
+  container: desktop-pages / inline-size;
+}
+body.nora-desktop #app .desktop-page-title { display: block; }
+body.nora-desktop #app:is([data-screen="home"], [data-screen="community"], [data-screen="games"], [data-screen="friends"],
+    [data-screen="shop"], [data-screen="events"], [data-screen="wallet"], [data-screen="history"],
+    [data-screen="notices"], [data-screen="pet"], [data-screen="commands"]) :is(.nora-page-heading, .play-title-row) {
+  margin-bottom: 15px;
+}
+body.nora-desktop #app:is([data-screen="community"], [data-screen="games"], [data-screen="shop"], [data-screen="events"],
+    [data-screen="wallet"], [data-screen="history"], [data-screen="notices"], [data-screen="pet"], [data-screen="commands"]) h1 {
+  font-size: clamp(24px, 4.2cqw, 34px);
+}
+body.nora-desktop #app:is([data-screen="events"], [data-screen="wallet"], [data-screen="history"], [data-screen="notices"]) h1 em {
+  color: inherit;
+}
+body.nora-desktop #app[data-screen="shop"] .shop-root-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+body.nora-desktop #app[data-screen="home"] :is(.home-news-article,.desktop-world-entry),
+body.nora-desktop #app[data-screen="community"] :is(.community-table,.community-music),
+body.nora-desktop #app[data-screen="games"] .game-lobbies,
+body.nora-desktop #app[data-screen="friends"] .friend-row,
+body.nora-desktop #app[data-screen="shop"] :is(.shop-products .product,.shop-featured,.shop-header,.seasonal-drop),
+body.nora-desktop #app[data-screen="events"] :is(.event-detail,.event-editor-section),
+body.nora-desktop #app[data-screen="wallet"] :is(.wallet-overview,.wallet-recent,.starter-card),
+body.nora-desktop #app[data-screen="history"] section[aria-busy],
+body.nora-desktop #app[data-screen="notices"] :is(.notice-item,.notice-channel),
+body.nora-desktop #app[data-screen="pet"] :is(.pet-empty,.pet2-profile,.pet2-panel),
+body.nora-desktop #app[data-screen="commands"] .commands-guide > .card {
+  min-width: 0;
+  border: 1px solid var(--desktop-line);
+  border-radius: var(--desktop-radius);
+  background-color: var(--nora-surface);
+  box-shadow: none;
+}
+body.nora-desktop #app :is(.wallet-overview,.pet2-profile,.shop-featured,.community-music) {
+  background: var(--desktop-hero);
+}
+body.nora-desktop #app :is(.wallet-actions,.wallet-filters,.event-booking,.community-top-filters,.pet2-actions) {
+  border: 1px solid var(--desktop-rim);
+  border-radius: 15px;
+  background: var(--desktop-glass);
+  padding: 6px;
+}
+body.nora-desktop #app :is(.wallet-actions,.wallet-filters,.event-booking,.community-top-filters,.pet2-actions) button {
+  border-radius: 11px;
+}
+
+/* Home and community. */
+body.nora-desktop #app[data-screen="home"] .home-meetup { border: 1px solid var(--desktop-rim); }
+body.nora-desktop #app[data-screen="home"] :is(.desktop-world-entry,.home-community-grid > button) {
+  min-height: 52px;
+  border-radius: 13px;
+}
+body.nora-desktop #app[data-screen="home"] .desktop-home-games { margin-block: 20px; }
+body.nora-desktop #app[data-screen="home"] .home-section-heading { gap: 10px; }
+body.nora-desktop #app[data-screen="home"] .home-news-article { text-align: start; }
+body.nora-desktop #app[data-screen="community"] :is(.community-leaders,.community-actions > .community-friends) { margin: 0; }
+body.nora-desktop #app[data-screen="community"] .community-music { padding: clamp(14px, 2.6cqw, 26px); }
+body.nora-desktop #app[data-screen="community"] .community-music-art { min-width: 0; }
+body.nora-desktop #app[data-screen="friends"] .friend-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 7px 16px;
+  padding: 12px 14px;
+}
+body.nora-desktop #app[data-screen="friends"] .friend-person { flex: 1 1 225px; min-width: 0; }
+body.nora-desktop #app[data-screen="friends"] .friend-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 0;
+}
+body.nora-desktop #app[data-screen="friends"] .friend-row-actions > button { min-height: 36px; padding-inline: 9px; }
+
+/* Catalog, event cards and wallet. */
+body.nora-desktop #app[data-screen="games"] .games-screen-fit { gap: 14px; }
+body.nora-desktop #app[data-screen="games"] .game-lobbies { padding: 12px; }
+body.nora-desktop #app[data-screen="games"] .game-lobbies-head { margin-bottom: 5px; }
+body.nora-desktop #app[data-screen="games"] #games-lobbies { overflow: visible; }
+body.nora-desktop #app[data-screen="games"] .lobby-tool { background-color: var(--desktop-glass); }
+body.nora-desktop #app[data-screen="games"] #games-create {
+  color: var(--glass-link);
+  background-color: color-mix(in srgb, var(--red) 13%, var(--nora-control));
+}
+body.nora-desktop #app[data-screen="shop"] :is(.shop-products,.shop-categories,.cookie-packs) {
+  grid-template-columns: repeat(auto-fit,minmax(min(100%, 210px),1fr));
+  gap: 12px;
+}
+body.nora-desktop #app[data-screen="shop"] .shop-categories .category-card {
+  border: 1px solid var(--desktop-line);
+  border-radius: 15px;
+  background: var(--nora-surface);
+  min-height: 72px;
+  padding: 10px 12px;
+}
+body.nora-desktop #app[data-screen="shop"] .shop-products .product { padding: 16px; min-height: 150px; }
+body.nora-desktop #app[data-screen="shop"] .product-summary { font-size: 13px; overflow-wrap: anywhere; }
+body.nora-desktop #app[data-screen="shop"] .shop-balance { font-size: 14px; }
+body.nora-desktop #app[data-screen="events"] .event-detail { overflow: hidden; }
+body.nora-desktop #app[data-screen="events"] .event-content { min-width: 0; padding: clamp(14px,2.6cqw,25px); }
+body.nora-desktop #app[data-screen="events"] .event-booking { margin-block: 14px 8px; }
+body.nora-desktop #app[data-screen="events"] > [data-event-create] { width: fit-content; max-width: 100%; margin-bottom: 12px; }
+body.nora-desktop #app[data-screen="events"] #event-editor-form { max-width: 780px; }
+body.nora-desktop #app[data-screen="wallet"] :is(.wallet-overview,.wallet-content) { display: grid; gap: 12px; }
+body.nora-desktop #app[data-screen="wallet"] .wallet-overview { align-items: center; padding: clamp(14px,2.6cqw,26px); }
+body.nora-desktop #app[data-screen="wallet"] .wallet-overview .balance {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--nora-text);
+}
+body.nora-desktop #app[data-screen="wallet"] .wallet-overview .balance small { color: var(--nora-secondary); }
+body.nora-desktop #app[data-screen="wallet"] .wallet-overview .balance strong { font-size: clamp(36px, 6cqw, 64px); }
+body.nora-desktop #app[data-screen="wallet"] .wallet-actions { margin: 0; }
+body.nora-desktop #app[data-screen="wallet"] .wallet-actions > button { box-shadow: none; }
+body.nora-desktop #app[data-screen="wallet"] .wallet-content { margin-top: 14px; align-items: start; }
+body.nora-desktop #app[data-screen="wallet"] .wallet-content > section {
+  margin: 0;
+  padding: clamp(14px, 2.4cqw, 22px);
+}
+body.nora-desktop #app[data-screen="wallet"] .wallet-content h2 { margin-top: 0; }
+body.nora-desktop #app[data-screen="history"] section[aria-busy] { padding: 12px clamp(12px,2.6cqw,23px); }
+body.nora-desktop #app[data-screen="history"] .wallet-filters { grid-template-columns: repeat(auto-fit,minmax(min(100%,115px),1fr)); }
+body.nora-desktop #app[data-screen="history"] .transaction { min-width: 0; }
+body.nora-desktop #app[data-screen="history"] .tx-info { min-width: 0; overflow-wrap: anywhere; }
+
+/* Inbox, companion and guide. */
+body.nora-desktop #app[data-screen="notices"] .notice-channels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,240px),1fr));
+  gap: 12px;
+}
+body.nora-desktop #app[data-screen="notices"] .notice-channel { margin: 0; }
+body.nora-desktop #app[data-screen="notices"] .notice-item.unread { border-inline-start: 3px solid var(--red); }
+body.nora-desktop #app[data-screen="pet"] .pet2 { display: grid; gap: 14px; align-items: stretch; max-width: none; }
+body.nora-desktop #app[data-screen="pet"] .pet2 > :is(.card,.pet2-guide,p) { margin: 0; min-width: 0; }
+body.nora-desktop #app[data-screen="pet"] .pet2 > .card { padding: clamp(13px,2.4cqw,22px); }
+body.nora-desktop #app[data-screen="pet"] .pet-empty .primary { width: fit-content; max-width: 100%; }
+body.nora-desktop #app[data-screen="commands"] .commands-guide {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+body.nora-desktop #app[data-screen="commands"] .commands-guide > :is(h1,p,section) { margin: 0; }
+body.nora-desktop #app[data-screen="commands"] .commands-guide > .play-back { justify-self: start; }
+body.nora-desktop #app[data-screen="commands"] .commands-guide code { overflow-wrap: anywhere; }
+
+@container desktop-pages (min-width: 650px) {
+  body.nora-desktop #app[data-screen="community"] .community-launches {grid-template-columns:repeat(3,minmax(0,1fr))}
+  body.nora-desktop #app[data-screen="community"] .community-launches > button {grid-column:auto}
+  body.nora-desktop #app[data-screen="community"] .community-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; align-items: start; }
+  body.nora-desktop #app[data-screen="community"] .community-actions .community-table { margin: 0; }
+  body.nora-desktop #app[data-screen="community"] .community-music { display: flow-root; }
+  body.nora-desktop #app[data-screen="community"] .community-music-art {
+    float: inline-start;
+    width: min(40%, 270px);
+    margin: 8px 20px 8px 0;
+  }
+  body.nora-desktop #app[data-screen="games"] .games-screen-fit {
+    grid-template-columns: minmax(0,1.45fr) minmax(0,1fr);
+    grid-template-rows: auto auto;
+    align-items: start;
+  }
+  body.nora-desktop #app[data-screen="games"] .games-heading { grid-column: 1 / -1; }
+  body.nora-desktop #app[data-screen="games"] .game-shortcuts { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  body.nora-desktop #app[data-screen="events"] > .event-detail:not(.event-compact):has(.event-cover) {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) minmax(0,1.13fr);
+    align-items: start;
+  }
+  body.nora-desktop #app[data-screen="events"] .event-detail:not(.event-compact) .event-cover {
+    max-height: 440px;
+    aspect-ratio: auto;
+    object-fit: contain;
+    align-self: center;
+    padding: 12px;
+    border-radius: 24px;
+  }
+  body.nora-desktop #app[data-screen="wallet"] :is(.wallet-overview,.wallet-content) {
+    grid-template-columns: minmax(0,1.25fr) minmax(0,1fr);
+  }
+  body.nora-desktop #app[data-screen="pet"] .pet2 {
+    grid-template-columns: minmax(0,1fr) minmax(0,1.15fr);
+  }
+  body.nora-desktop #app[data-screen="pet"] .pet2 > :is(p,.pet2-development) { grid-column: 1 / -1; }
+  body.nora-desktop #app[data-screen="pet"] .pet2-guide { align-self: start; }
+  body.nora-desktop #app[data-screen="commands"] .commands-guide { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  body.nora-desktop #app[data-screen="commands"] .commands-guide > :not(section) { grid-column: 1 / -1; }
+}
+
+/* Staff chat owns its viewport. Leave room for the desktop rail and use the chat's own header. */
+body.nora-desktop:has(#app[data-screen="staffchat"]) #desktop-header { display: none; }
+body.nora-desktop:has(#app[data-screen="staffchat"]) #desktop-sidebar { z-index: 5; }
+body.nora-desktop #app[data-screen="staffchat"] {
+  top: max(var(--desktop-top), var(--staff-chat-viewport-top, 0px));
+  left: calc(var(--safe-left) + var(--desktop-nav));
+  right: var(--safe-right);
+  width: auto !important;
+  height: min(var(--staff-chat-viewport-height, 100dvh), calc(100dvh - var(--desktop-top)));
+  padding: 0 !important;
+}
+body.nora-desktop #app[data-screen="staffchat"] :is(.staff-chat-header, #staff-chat-compose) {
+  background-color: #1e1b22;
+  border-color: #ffffff20;
+}
+body.nora-desktop #app[data-screen="staffchat"] .staff-chat-bubble { max-width: min(80%, 660px); }
+body.nora-desktop #app[data-screen="admin"] .adm-sidebar { min-width: 0; }
+body.nora-desktop #app[data-screen="admin"] :is(.adm-priority,.adm-group,.adm-composer) { border-radius: var(--desktop-radius); }
+body.nora-desktop #app[data-screen="admin"] :is(.adm-nav-item,.adm-tool,.adm-quiet,.adm-primary) { border-radius: 11px; }
+body.nora-desktop #app:is([data-screen="durak"], [data-screen="barricade"], [data-screen="rocket"]) :is(.dk-heading,.play-title-row) {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--desktop-line);
+}
+body.nora-desktop #app:is([data-screen="durak"], [data-screen="barricade"]) .dk-player-strip {
+  border-radius: 16px;
+  border-color: var(--desktop-rim);
+}
+body.nora-desktop #app[data-screen="rocket"] .rocket-board { border-radius: var(--desktop-radius); }
+
+body.nora-desktop #nora-incognito :is(.incognito-feed,.incognito-compose) {
+  width: min(100%, 880px);
+  margin-inline: auto;
+}
+body.nora-desktop #sheet #music-library-profile.music-discovery .music-tabs {
+  border: 1px solid var(--profile-rule);
+  border-radius: 15px;
+  background: var(--profile-button);
+  padding: 5px;
+}
+body.nora-desktop #sheet[open]:has(#music-library-profile[data-own-music-library]) {
+  --music-desktop-width: 1180px;
+  --music-desktop-gutter: clamp(16px, 3.2vw, 48px);
+  --music-desktop-top: max(var(--safe-top), calc(var(--device-top) + 48px));
+  background: radial-gradient(ellipse at 25% 0%, color-mix(in srgb, var(--red) 8%, transparent), transparent 46%),
+    var(--nora-background);
+}
+body.nora-desktop #sheet[open]:has(#music-library-profile[data-own-music-library]) > #sheet-content { max-width: none; }
+body.nora-desktop #sheet[open] #music-library-profile[data-own-music-library] {
+  width: min(100%, calc(var(--music-desktop-width) + 2 * var(--music-desktop-gutter)));
+  margin-inline: auto;
+  padding-inline: var(--music-desktop-gutter);
+  padding-top: calc(var(--music-desktop-top) + 62px);
+}
+body.nora-desktop #sheet[open]:has(#music-library-profile[data-own-music-library]:not(.music-wave-active)) > #dismiss {
+  display: grid;
+  top: calc(var(--music-desktop-top) + 8px);
+  left: max(calc(var(--safe-left) + var(--music-desktop-gutter)), calc((100% - var(--music-desktop-width)) / 2));
+  margin: 0;
+  background: var(--profile-button);
+  border-color: var(--profile-rule);
+}
+body.nora-desktop #sheet[open] #music-library-profile[data-own-music-library].music-wave-active {
+  padding-top: calc(var(--music-desktop-top) + 20px);
+}
+body.nora-desktop #sheet.native-profile-back .music-wave-header > button { display: inline-flex; }
+body.nora-desktop #sheet[open].music-mini-docked:has([data-own-music-library]) > #nora-mini-player {
+  max-width: var(--music-desktop-width);
+  left: calc(var(--safe-left) + var(--music-desktop-gutter));
+  right: calc(var(--safe-right) + var(--music-desktop-gutter));
+}
+@media (min-width: 900px) {
+  body.nora-desktop [data-own-music-library] .profile-library-content {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    gap: 16px;
+  }
+  body.nora-desktop [data-own-music-library] .profile-library-content > * { grid-column: 1 / -1; }
+  body.nora-desktop [data-own-music-library] .profile-library-content > :is(.music-search, .music-artist-card) { grid-column: 1; }
+  body.nora-desktop [data-own-music-library] .profile-library-content > :is(.music-tabs, .music-discovery-cards) { grid-column: 2; }
+  body.nora-desktop #sheet #music-library-profile.music-discovery .profile-library-header h2 {
+    font-size: clamp(34px, 3.1vw, 48px);
+  }
+  body.nora-desktop #sheet [data-own-music-library] .music-artist-card {
+    padding: 22px;
+    background-size: auto, auto, cover, auto;
+  }
+  body.nora-desktop [data-own-music-library] .music-discovery-cards { gap: 12px; }
+  body.nora-desktop [data-own-music-library] .music-feature { min-height: 118px; padding-left: 16px; }
+  body.nora-desktop [data-own-music-library] [data-music-results] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  body.nora-desktop [data-own-music-library] .music-catalog-note { grid-column: 1 / -1; }
+  body.nora-desktop [data-own-music-library] .music-wave {
+    --wave-orb-size: min(70%, 33dvh, 348px);
+    width: min(100%, 640px);
+  }
+  body.nora-desktop [data-own-music-library] .music-wave-stage { min-height: clamp(200px, 36dvh, 410px); }
+  body.nora-desktop #sheet:has(#nora-now-playing) #sheet-content { max-width: 900px; }
+  body.nora-desktop #nora-now-playing {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr repeat(3, auto) 1fr;
+    column-gap: clamp(28px, 4.5vw, 68px);
+    align-items: center;
+  }
+  body.nora-desktop #nora-now-playing .nora-now-head { grid-column: 1 / -1; grid-row: 1; }
+  body.nora-desktop #nora-now-playing .nora-now-playing-art { grid-column: 1; grid-row: 2 / 7; width: 100%; margin: 0; }
+  body.nora-desktop #nora-now-playing .nora-now-meta { grid-column: 2; grid-row: 2; align-self: end; }
+  body.nora-desktop #nora-now-playing .nora-now-timeline { grid-column: 2; grid-row: 3; }
+  body.nora-desktop #nora-now-playing .nora-now-controls { grid-column: 2; grid-row: 4; }
+  body.nora-desktop #nora-now-playing .music-queue-controls { grid-column: 2; grid-row: 5; }
+}
+body.nora-desktop #app :is(.lobby-tool,.wallet-actions > button,.wallet-filters button,.pet2-guide):focus-visible {
+  outline: 2px solid var(--glass-link);
+  outline-offset: 2px;
+}
+
+@supports ((backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px))) {
+  @media (prefers-reduced-transparency: no-preference) {
+    body.nora-desktop #app :is(.wallet-actions,.wallet-filters,.community-top-filters,.pet2-actions) {
+      -webkit-backdrop-filter: blur(12px) saturate(120%);
+      backdrop-filter: blur(12px) saturate(120%);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  body.nora-desktop :is(.desktop-link,.desktop-tools > button,.desktop-action,.desktop-world-entry,
+      .community-launches > button,.lobby-tool,.wallet-actions > button,.wallet-filters button):not(:disabled,[aria-disabled="true"]) {
+    transition: transform .18s cubic-bezier(.2,.75,.25,1);
+  }
+  body.nora-desktop :is(.desktop-link,.desktop-tools > button,.desktop-action,.desktop-world-entry,
+      .community-launches > button,.lobby-tool,.wallet-actions > button,.wallet-filters button):active:not(:disabled,[aria-disabled="true"]) {
+    transform: scale(.982);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  body.nora-desktop:not(.intro-playing) { --desktop-glass: var(--nora-control); }
+}

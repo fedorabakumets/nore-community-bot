@@ -1,0 +1,25 @@
+name: Games catalog responsive layout
+on:
+  pull_request:
+    branches: [cursor/nora-2-update-d133]
+    paths:
+      - 'community_bot/web/style.css'
+      - 'community_bot/web/dice.css'
+      - 'community_bot/web/desktop.css'
+      - 'community_bot/web/interactive.js'
+      - 'tests/games_grid_smoke.mjs'
+      - '.github/workflows/games-grid-checks.yml'
+permissions:
+  contents: read
+jobs:
+  responsive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix "$RUNNER_TEMP/nora-grid" --no-audit --no-fund playwright-core@1.62.1
+      - run: node "$RUNNER_TEMP/nora-grid/node_modules/playwright-core/cli.js" install --with-deps chromium
+      - run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/nora-grid/node_modules/playwright-core/index.mjs" node tests/games_grid_smoke.mjs
