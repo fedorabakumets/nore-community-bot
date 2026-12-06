@@ -75,6 +75,7 @@ window.NoraMusicWave = (() => {
     let lobes = personal.lobes, targetHue = personal.hue;
     let state = null, wasPlaying = false, settlingUntil = 0, metaMotion = null, optionsMotion = null;
     let touchedAt = -Infinity, touchMotion = null;
+    let statusMessage = null;
 
     function paintChoices() {
       const focused = options.contains(document.activeElement)
@@ -259,7 +260,26 @@ window.NoraMusicWave = (() => {
       byline.hidden = Boolean(message);
       status.hidden = !message;
       const localized = t(message);
-      if (status.textContent !== localized) status.textContent = localized;
+      if (statusMessage !== localized) {
+        statusMessage = localized;
+        const care = /^(Питомцу нужен уход: сытость и вода должны быть не ниже (\d+)\/100\. Покорми и напои питомца через )«Питомец»\.$/.exec(message);
+        if (care) {
+          const petLink = document.createElement('button');
+          petLink.type = 'button';
+          petLink.setAttribute('data-wave-pet', '');
+          petLink.textContent = t('Питомец');
+          const arrow = document.createElement('span');
+          arrow.setAttribute('aria-hidden', 'true');
+          arrow.textContent = '↗';
+          petLink.append(arrow);
+          const prefix = NoraI18n.language === 'en'
+            ? 'Your pet needs care: food and water must be at least ' + care[2] + '/100. Feed and give your pet water via '
+            : care[1];
+          status.replaceChildren(prefix, petLink, '.');
+        } else {
+          status.textContent = localized;
+        }
+      }
       if (!busy || cover) setCover(cover);
       likeButton.disabled = busy || !current || Boolean(current.savePending || current.saveStatusLoading);
       likeButton.toggleAttribute('data-wave-loading', busy);
@@ -271,6 +291,10 @@ window.NoraMusicWave = (() => {
     root.addEventListener('click', event => {
       const button = event.target.closest('button');
       if (!button) return;
+      if (button.hasAttribute('data-wave-pet')) {
+        goToTab('pet', () => root.closest('dialog')?.close(), true);
+        return;
+      }
       if (button.hasAttribute('data-wave-back')) { back(); return; }
       if (button === likeButton) {
         if (!likeButton.disabled) { touchWave(event); like(); }
