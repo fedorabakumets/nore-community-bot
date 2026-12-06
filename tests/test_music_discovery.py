@@ -1,6 +1,6 @@
 import json
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, call
 
 import pytest
 from aiohttp import web
@@ -354,6 +354,51 @@ async def test_wave_stations_filter_provider_matches_and_keep_previous_choices(t
     assert set(discovery._WAVES[1][1]) == {"1", "2", "3", "4"}
     invalid = await discovery.wave(Request(1, db, None, {"genre": "house", "artist": "Chosen"}))
     assert invalid.status == 400
+
+
+@pytest.mark.parametrize("with_artist_tracks", [True, False])
+async def test_short_genre_wave_refills_and_advances_past_repeated_radio_results(
+    tmp_path, monkeypatch, with_artist_tracks,
+):
+    db = Database(tmp_path / "genre-wave.sqlite3")
+    await db.initialize()
+    await db.ensure_user(1, telegram_name="Listener")
+    monkeypatch.setattr(songs, "enabled", lambda: True)
+    monkeypatch.setattr(songs, "song_care_error", AsyncMock(return_value=None))
+    monkeypatch.setattr(discovery.random, "sample", lambda values, count: list(values)[:count])
+    artists = discovery._WAVE_GENRES["electronic"]
+    radio_tracks = [songs.Song(str(i), None, str(i), "Radio", 120) for i in range(1, 6)]
+
+    async def lookup(kind, seed):
+        if kind == "genre":
+            assert seed == "electronic"
+            return radio_tracks
+        assert kind == "artist"
+        if not with_artist_tracks:
+            return []
+        start = 10 + artists.index(seed) * 10
+        return [songs.Song(str(i), None, str(i), seed, 120) for i in range(start, start + 10)]
+
+    provider = AsyncMock(side_effect=lookup)
+    monkeypatch.setattr(songs, "wave_catalog", provider)
+    monkeypatch.setattr(songs, "find_songs", AsyncMock(return_value=radio_tracks))
+
+    response = await discovery.wave(Request(1, db, None, {"genre": "electronic"}))
+    assert response.status == 200
+    initial = {track["id"] for track in json.loads(response.body)["tracks"]}
+    discovery._WAVE_LAST.clear()
+    response = await discovery.wave(Request(1, db, None, {"genre": "electronic", "next": "1"}))
+    assert provider.await_args_list.count(call("genre", "electronic")) == 2
+    if not with_artist_tracks:
+        assert initial == {track.id for track in radio_tracks}
+        assert response.status == 503
+        return
+    assert response.status == 200
+    following = {track["id"] for track in json.loads(response.body)["tracks"]}
+    assert len(initial) == len(following) == 15
+    assert initial & {track.id for track in radio_tracks}
+    assert initial.isdisjoint(following)
+    assert initial | following <= discovery._WAVES[1][1].keys()
 
 
 async def test_catalog_wave_parses_provider_payloads_and_preserves_chart_order(monkeypatch):

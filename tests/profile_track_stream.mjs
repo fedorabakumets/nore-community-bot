@@ -215,6 +215,34 @@ test('denied access never plays the preloaded track', async () => {
   assert.equal(h.plays(),0);
 });
 
+test('shuffled genre playback exhausts each batch and rejects a repeated continuation', async () => {
+  const queueing = script.slice(script.indexOf('  function canStep('),
+    script.indexOf("  document.addEventListener('click'", script.indexOf('  async function stepQueue(')));
+  const requests = [], played = [];
+  const station = {genre:'electronic'};
+  const items = ['1','2','3'].map(catalogId => ({wave:true,catalogId,station}));
+  const context = vm.createContext({
+    URLSearchParams, queue:items, queueIndex:0, queueLoading:null, playIntent:0, active:null,
+    shuffle:true, shuffledNext:null, Math:{floor:Math.floor,random:() => .99},
+    async api(url) {
+      requests.push(url);
+      return {tracks:items.map(item => ({id:item.catalogId}))};
+    },
+    async startTrack(item) {
+      played.push(item.catalogId);
+      context.shuffledNext = null;
+    }
+  });
+  const waveRequest = script.slice(script.indexOf('  async function waveQueue('),
+    script.indexOf('  async function startTrack('));
+  const nextIndex = script.slice(script.indexOf('  function nextQueueIndex('),
+    script.indexOf('  function canPreload('));
+  vm.runInContext(waveRequest + queueing + nextIndex + '\nthis.step = stepQueue; paintQueue = () => {};', context);
+  for (let step = 0; step < 3; step++) await context.step(1);
+  assert.deepEqual(played,['3','2']);
+  assert.deepEqual(requests,['music-library/wave?genre=electronic&next=1']);
+});
+
 test('music mini player moves into modal, preserves scrolling and returns the same element', () => {
   const code = script.slice(script.indexOf('  function syncMiniHost()'),script.indexOf('  function paintMini()'));
   const classes = new Set(), panel = {focus() {}};

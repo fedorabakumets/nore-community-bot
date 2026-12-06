@@ -322,7 +322,14 @@ window.NoraProfileTrack = (() => {
   }
 
   function nextQueueIndex() {
-    if (shuffle && queue.length > 1) {
+    if (!shuffle) return queueIndex + 1;
+    if (queue[queueIndex]?.station?.genre) {
+      const remaining = queue.length - queueIndex - 1;
+      if (!remaining) return queue.length;
+      shuffledNext ??= queueIndex + 1 + Math.floor(Math.random() * remaining);
+      return shuffledNext;
+    }
+    if (queue.length > 1) {
       shuffledNext ??= (queueIndex + 1 + Math.floor(Math.random() * (queue.length - 1))) % queue.length;
       return shuffledNext;
     }
@@ -1878,7 +1885,7 @@ window.NoraProfileTrack = (() => {
       artist:element.dataset.trackArtist,duration:Number(element.dataset.trackLength)||0,cover:element.dataset.trackCover}};
   }
 
-  async function waveQueue(station) {
+  async function waveQueue(station, continuing = false) {
     const localArtist = station.artist?.toLowerCase() === 'dedzytwo';
     if (localArtist || station.period) {
       const response = await api(localArtist ? 'music-library/artist' :
@@ -1891,6 +1898,7 @@ window.NoraProfileTrack = (() => {
     }
     const params = new URLSearchParams(station.genre ? {genre:station.genre} :
       station.artist ? {artist:station.artist} : station.chart ? {chart:station.chart} : {});
+    if (continuing && station.genre) params.set('next', '1');
     const query = params.toString();
     const response = await api('music-library/wave' + (query ? '?' + query : ''));
     return {items:response.tracks.map(track => ({wave:true,catalogId:track.id,track,station})),
@@ -2007,10 +2015,11 @@ window.NoraProfileTrack = (() => {
   }
 
   async function continueWave() {
+    const station = queue[queueIndex].station || NoraMusicWave.personal;
     const previous = new Set(queue.map(item => item.catalogId));
-    const {items} = await waveQueue(queue[queueIndex].station || NoraMusicWave.personal);
+    const {items} = await waveQueue(station, true);
     const fresh = items.filter(item => !previous.has(item.catalogId));
-    return fresh.length ? fresh : items;
+    return fresh.length || station.genre ? fresh : items;
   }
 
   function paintQueue() {
@@ -2032,6 +2041,7 @@ window.NoraProfileTrack = (() => {
       try {
         let items = await active?.followingWave?.catch(() => null);
         if (intent !== playIntent) return;
+        if (active) active.followingWave = null;
         items ??= await continueWave();
         if (intent !== playIntent || !items.length) return;
         queue = items;
@@ -2042,6 +2052,11 @@ window.NoraProfileTrack = (() => {
       }
     }
     if (next < 0 || next >= queue.length) return;
+    if (direction > 0 && shuffle && queue[queueIndex]?.station?.genre && next > queueIndex + 1) {
+      const target = queueIndex + 1;
+      [queue[target], queue[next]] = [queue[next], queue[target]];
+      next = target;
+    }
     queueIndex = next;
     paintQueue();
     await startTrack(queue[next]);

@@ -31,6 +31,8 @@ _WAVE_LOOKUPS = {}
 _WAVE_TTL = 2 * 60 * 60
 _WAVE_CACHE_TTL = 30 * 60
 _WAVE_CACHE_LIMIT = 128
+_WAVE_BATCH_SIZE = 15
+_WAVE_RECENT_GENRE_TRACKS = 3 * _WAVE_BATCH_SIZE
 _WAVE_SEEDS = (
     'The Weeknd', 'Daft Punk', 'Billie Eilish', 'Disclosure', 'M83', 'Bicep',
     'ODESZA', 'Arctic Monkeys', 'Kendrick Lamar', 'Adele', 'Bonobo', 'Nirvana',
@@ -75,7 +77,7 @@ def _wave_taste(collection, history):
     return weights, [name for name, _ in artists.most_common(8)]
 
 
-def _diverse_wave(batches, avoid, limit=15):
+def _diverse_wave(batches, avoid, limit=_WAVE_BATCH_SIZE):
     # Round-robin catalog sources so one seed cannot dominate the first tracks.
     pools = [batch for batch in batches if isinstance(batch, list)]
     seen, artists, picked, deferred = set(), Counter(), [], []
@@ -508,10 +510,10 @@ def _wave_prune(now):
             _WAVE_LAST.pop(uid, None)
 
 
-async def _wave_search(query, kind="search"):
+async def _wave_search(query, kind="search", *, refresh=False):
     key = (kind, query.casefold())
     cached = _WAVE_METADATA.get(key)
-    if cached and cached[0] > time.monotonic():
+    if not refresh and cached and cached[0] > time.monotonic():
         return cached[1]
     existing = _WAVE_LOOKUPS.get(key)
     if existing is not None:
@@ -535,9 +537,29 @@ async def _wave_search(query, kind="search"):
     return await asyncio.shield(task)
 
 
+async def _genre_wave(genre, exclude, *, refresh):
+    radio, = await asyncio.gather(
+        _wave_search(_WAVE_RADIO[genre], "genre", refresh=refresh), return_exceptions=True,
+    )
+    batches = [[song for song in radio if song.id not in exclude]] if isinstance(radio, list) else []
+    artists = random.sample(_WAVE_GENRES[genre], len(_WAVE_GENRES[genre]))
+    for offset in range(0, len(artists), 3):
+        if len({song.id for batch in batches for song in batch}) >= _WAVE_BATCH_SIZE:
+            break
+        catalogs = await asyncio.gather(
+            *(_wave_search(name, "artist") for name in artists[offset:offset + 3]), return_exceptions=True,
+        )
+        batches.extend(
+            [song for song in catalog if song.id not in exclude]
+            for catalog in catalogs if isinstance(catalog, list)
+        )
+    return batches
+
+
 async def wave(request):
     uid, db = request["actor"]["id"], request.app["db"]
     genre = request.query.get("genre", "")
+    continuing_genre = bool(genre and request.query.get("next") == "1")
     artist = " ".join(request.query.get("artist", "").split())
     chart = request.query.get("chart", "")
     if (sum(map(bool, (genre, artist, chart))) > 1 or (genre and genre not in _WAVE_GENRES)
@@ -563,6 +585,9 @@ async def wave(request):
         collection = await get_collection(db, uid)
         history = await read_history(db, uid)
         weights, favorites = _wave_taste(collection, history)
+        existing = _WAVES.get(uid)
+        previous = existing[1] if existing else {}
+        exclude = set(list(previous)[-_WAVE_RECENT_GENRE_TRACKS:]) if continuing_genre else set()
         personalized = False
         if artist:
             try:
@@ -575,7 +600,7 @@ async def wave(request):
         elif chart:
             batches = [await _wave_search(chart, "chart")]
         elif genre:
-            batches = await asyncio.gather(_wave_search(_WAVE_RADIO[genre], "genre"), return_exceptions=True)
+            batches = await _genre_wave(genre, exclude, refresh=continuing_genre)
         else:
             pool = dict(weights)
             seeds = []
@@ -592,16 +617,16 @@ async def wave(request):
             queries = random.sample(_WAVE_GENRES[genre] if genre else _WAVE_SEEDS, 3)
             fallback = await asyncio.gather(*(_wave_search(q) for q in queries), return_exceptions=True)
             batches = [
-                [song for song in batch if _matches_artist(song, _artist_key(query))]
+                [song for song in batch if song.id not in exclude and _matches_artist(song, _artist_key(query))]
                 for query, batch in zip(queries, fallback, strict=True) if isinstance(batch, list)
             ]
-        existing = _WAVES.get(uid)
-        previous = existing[1] if existing else {}
         selected = batches[0][:20] if chart else _diverse_wave(batches, set(weights) | previous.keys())
         if not selected and not artist:
             return _error("Волна пока недоступна. Попробуй обновить позже.", 503)
         # Retain prior choices so a search or refresh cannot invalidate the active queue.
-        authorized = {**previous, **{song.id: song for song in selected}}
+        selected_by_id = {song.id: song for song in selected}
+        authorized = {key: song for key, song in previous.items() if key not in selected_by_id}
+        authorized.update(selected_by_id)
         while len(authorized) > 90:
             authorized.pop(next(iter(authorized)))
         if len(_WAVES) >= _MAX_USERS and uid not in _WAVES:
