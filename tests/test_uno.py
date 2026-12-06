@@ -46,6 +46,8 @@ async def test_uno_role_gate_rooms_and_reactions(db):  # noqa: F811
     assert room["discard"] == [room["top"]]
     assert room["discard_count"] == 1 and room["deck_count"] == 93
     assert room["direction"] == 1
+    assert room["turn_id"] == 1 and room["turn_ms"] == 60_000
+    assert 0 < guest["room"]["turn_ms"] <= 60_000
     assert not ({card["id"] for card in room["hand"]} & {card["id"] for card in guest["room"]["hand"]})
     assert all(set(seat) == {"name", "count", "bot"} for seat in guest["room"]["seats"])
     await db.update_profile(7, "profile_name", "Новое имя")
@@ -60,7 +62,11 @@ async def test_uno_role_gate_rooms_and_reactions(db):  # noqa: F811
     assert reply["room"]["reaction"] == reaction["room"]["reaction"]
     assert (await call(8, {"action": "draw", "revision": room["revision"]}))[0] == 409
     assert (await call(7, {"action": "draw", "revision": room["revision"] - 1}))[0] == 409
-    assert (await call(7, {"action": "draw", "revision": room["revision"]}))[0] == 200
+    status, drawn = await call(7, {"action": "draw", "revision": room["revision"]})
+    assert status == 200
+    assert drawn["room"]["turn_id"] == room["turn_id"] + 1
+    assert drawn["room"]["turn_ms"] == 60_000
+    assert drawn["room"]["move"] == {"kind": "draw", "seat": 0, "revision": drawn["room"]["revision"]}
     await db.set_role(8, "member")
     assert await call(8, {"action": "join", "code": code}) == (403, {"error": "SOON"})
     assert await call(8) == (403, {"error": "SOON"})
@@ -75,7 +81,9 @@ def test_practice_turns_and_room_expiry():
     tables = Tables()
     room = tables.apply(7, "Тест", {"action": "practice"}, None, 100)
     assert room.practice and room.phase == "playing" and len(room.seats) == 4 and len(room.deck) == 79
+    assert room.snapshot(7, 159.5, {})["turn_ms"] == 500
     room.draw(room.seats[0], 101)
+    assert room.snapshot(7, 101, {})["turn_ms"] is None
     turn = room.turn
     room.tick(101.5)
     assert room.turn == turn

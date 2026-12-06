@@ -7,7 +7,78 @@
   const esc = value => String(value).replace(/[&<>"']/g, char => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   })[char]);
+  const volumes = {deal: .25, draw: .32, play: .36, tick: .24, uno: .28, select: .20, win: .42};
+  const soundKey = "nora.uno.sound";
   let active;
+
+  function makeSound(signal) {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    const buffers = new Map(), playing = new Set();
+    let context, enabled = Boolean(AudioContext), generation = 0;
+    try { enabled &&= localStorage.getItem(soundKey) !== "off"; } catch {}
+
+    function load(name) {
+      if (!buffers.has(name)) {
+        buffers.set(name, fetch(`/game/sounds/uno/${name}.mp3`, {signal})
+          .then(response => {
+            if (!response.ok) throw Error("UNO audio unavailable");
+            return response.arrayBuffer();
+          })
+          .then(data => context.decodeAudioData(data))
+          .catch(() => { buffers.delete(name); return null; }));
+      }
+      return buffers.get(name);
+    }
+
+    function unlock() {
+      if (!enabled || document.hidden) return;
+      try {
+        context ||= new AudioContext();
+        if (context.state !== "running") context.resume().catch(() => {});
+        for (const name of Object.keys(volumes)) load(name);
+      } catch {}
+    }
+
+    function stop() {
+      generation++;
+      for (const source of playing) source.stop();
+      playing.clear();
+    }
+
+    async function play(name) {
+      if (!enabled || !context || document.hidden) return;
+      const at = performance.now(), version = generation;
+      const buffer = await load(name);
+      if (!buffer || version !== generation || signal.aborted || document.hidden ||
+          context.state !== "running" || performance.now() - at > (name === "tick" ? 350 : 900)) return;
+      const source = context.createBufferSource();
+      const gain = context.createGain();
+      source.buffer = buffer;
+      gain.gain.value = volumes[name];
+      source.connect(gain).connect(context.destination);
+      playing.add(source);
+      source.onended = () => {
+        source.disconnect();
+        gain.disconnect();
+        playing.delete(source);
+      };
+      source.start();
+    }
+
+    function toggle() {
+      if (!AudioContext) return;
+      enabled = !enabled;
+      try { localStorage.setItem(soundKey, enabled ? "on" : "off"); } catch {}
+      if (enabled) { unlock(); void play("select"); }
+      else stop();
+    }
+
+    return {
+      get enabled() { return enabled; },
+      available: Boolean(AudioContext), unlock, play, toggle, stop,
+      close() { stop(); context?.close().catch(() => {}); },
+    };
+  }
 
   function mount(host, {api, tg, user, onAccount}) {
     if (!host || active?.host === host) return;
@@ -15,10 +86,12 @@
     const session = {host};
     active = session;
     const abort = new AbortController();
+    const sound = makeSound(abort.signal);
     const live = () => active === session && host.isConnected;
     const requestSignal = () => AbortSignal.any && AbortSignal.timeout
       ? AbortSignal.any([abort.signal, AbortSignal.timeout(12000)]) : abort.signal;
-    let room, scene, arena, surface, signature, reactionKey;
+    let room, scene, arena, surface, signature, reactionKey, clock, handMarkup;
+    let deadline = null, lastTick = Infinity, lastTickAt = -Infinity;
     let timer, write, leaving = false, blocked = false;
     let pollError = null;
     let requestedFullscreen = false;
@@ -38,12 +111,27 @@
           <div class="uno-account-info"><strong class="uno-name"></strong>
             <span class="uno-balance" aria-label="Баланс печенек"></span></div>
         </div>
+        <button type="button" class="uno-sound" data-uno="sound" aria-label="Звук UNO" aria-pressed="false">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M11 5 6 9H3v6h3l5 4z"/>
+            <path class="uno-sound-on" d="M15 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/>
+            <path class="uno-sound-off" d="m16 9 5 6m0-6-5 6"/>
+          </svg>
+        </button>
         <button type="button" class="uno-exit" data-tab="games">К играм</button>
       </header>
       <p class="uno-notice" role="status"></p><div class="uno-content"></div>`;
     const content = host.querySelector(".uno-content");
     const notice = host.querySelector(".uno-notice");
     const exit = host.querySelector(".uno-exit");
+    const soundButton = host.querySelector(".uno-sound");
+    soundButton.hidden = !sound.available;
+    const paintSound = () => {
+      soundButton.setAttribute("aria-pressed", String(sound.enabled));
+      soundButton.title = sound.enabled ? "Выключить звук" : "Включить звук";
+    };
+    paintSound();
     const name = host.querySelector(".uno-name");
     const avatar = host.querySelector(".uno-avatar");
     const fallback = document.createElement("span");
@@ -66,7 +154,7 @@
       if (!room) {
         if (arena) {
           scene?.dispose();
-          scene = arena = surface = null;
+          scene = arena = surface = clock = handMarkup = null;
         }
         if (content.querySelector(".uno-lobby")) return;
         content.innerHTML = `<div class="uno-lobby"><div class="uno-intro">
@@ -85,8 +173,13 @@
           <div class="uno-room-bar">
             <div class="uno-room-info"><div class="uno-code-label"></div>
               <p class="uno-turn" role="status"></p></div>
-            <button type="button" data-uno="copy" aria-label="Копировать код стола">Код</button>
-            <div class="uno-controls"></div>
+            <span class="uno-timer" role="timer" aria-label="До конца хода" hidden></span>
+            <button type="button" data-uno="copy" aria-label="Копировать код стола" title="Копировать код стола">Код</button>
+            <div class="uno-controls">
+              <button type="button" class="uno-primary" data-uno="start" hidden>Начать партию</button>
+              <button type="button" data-uno="draw" aria-label="Взять карту" hidden>Взять</button>
+              <button type="button" data-uno="call" aria-pressed="false" hidden>UNO!</button>
+            </div>
           </div>
           <div class="uno-table">
             <div class="uno-arena"><div class="uno-surface" aria-hidden="true"></div>
@@ -107,13 +200,15 @@
         </div>`;
       arena = content.querySelector(".uno-arena");
       surface = content.querySelector(".uno-surface");
+      clock = content.querySelector(".uno-timer");
       const mountedArena = arena;
-      import("/uno-scene.js?v=uno-fullscreen-1").then(({makeTable}) => {
+      import("/uno-scene.js?v=uno-controls-sound-1").then(({makeTable}) => {
         if (!live() || arena !== mountedArena) return;
         scene = makeTable(arena, {
-          onExit: () => exit.click(),
+          onExit: escape,
+          onInteract: sound.unlock,
           onPlay: id => { if (wild === null) play(id); },
-          onDraw: () => { if (room?.phase === "playing" && room.own === room.turn && wild === null && !busy()) submit("draw", {revision: room.revision}); },
+          onDraw: () => content.querySelector('[data-uno="draw"]:not([hidden])')?.click(),
         });
         scene.update(room, {pending: busy(), wild, called});
       }).catch(() => {
@@ -170,17 +265,26 @@
       turnLabel.title = status;
       turnLabel.innerHTML = esc(status) + (room.phase === "playing"
         ? ` <span class="uno-color-dot uno-dot-${room.color}"></span><small>${current}</small>` : "");
-      const controls = content.querySelector(".uno-controls");
-      controls.innerHTML = turn
-        ? `<button data-uno="draw">Взять карту</button>${room.hand.length === 2
-          ? `<button data-uno="call" aria-pressed="${called}">UNO!</button>` : ""}`
-        : room.phase !== "playing" && room.own === room.host
-          ? `<button class="uno-primary" data-uno="start" ${room.seats.length < 2 ? "disabled" : ""}>
-            ${room.phase === "finished" ? "Новая партия" : "Начать партию"}</button>` : "";
+      const start = content.querySelector('[data-uno="start"]');
+      const draw = content.querySelector('[data-uno="draw"]');
+      const call = content.querySelector('[data-uno="call"]');
+      const startLabel = room.phase === "finished" ? "Новая партия" : "Начать партию";
+      if (start.textContent !== startLabel) start.textContent = startLabel;
+      start.hidden = room.phase === "playing" || room.own !== room.host;
+      start.disabled = busy() || room.seats.length < 2;
+      draw.hidden = !turn;
+      call.hidden = !turn || room.hand.length !== 2;
+      draw.disabled = call.disabled = busy() || wild !== null;
+      call.setAttribute("aria-pressed", String(called));
       const hand = content.querySelector(".uno-hand");
       const position = hand.scrollLeft;
-      hand.innerHTML = room.hand.map(card => cardHTML(card, turn && room.playable.includes(card.id))).join("");
-      hand.scrollLeft = position;
+      const cards = room.hand.map(card => cardHTML(card, turn && !busy() && wild === null &&
+        room.playable.includes(card.id))).join("");
+      if (handMarkup !== cards) {
+        hand.innerHTML = cards;
+        handMarkup = cards;
+        hand.scrollLeft = position;
+      }
       const picker = content.querySelector(".uno-colors");
       picker.hidden = wild === null;
       picker.innerHTML = wild === null ? "" : `<strong>Выбери цвет</strong><div>
@@ -188,12 +292,45 @@
           `<button class="uno-dot-${color}" data-uno="color" data-color="${color}">${name}</button>`).join("")}
         <button data-uno="cancel">Отмена</button></div>`;
       content.querySelectorAll(".uno-stickers button").forEach(button => { button.disabled = busy(); });
-      if (busy()) content.querySelectorAll(".uno-controls button, .uno-hand button, .uno-colors button")
-        .forEach(button => { button.disabled = true; });
+      if (busy()) content.querySelectorAll(".uno-colors button").forEach(button => { button.disabled = true; });
+    }
+
+    function paintClock() {
+      if (!clock || blocked) return;
+      clock.hidden = deadline === null;
+      if (deadline === null) return;
+      const now = performance.now();
+      const seconds = Math.max(0, Math.ceil((deadline - now) / 1000));
+      const text = seconds + " с";
+      if (clock.textContent !== text) clock.textContent = text;
+      clock.classList.toggle("is-urgent", seconds <= 5 && room.own === room.turn);
+      if (seconds > 0 && seconds <= 5 && seconds < lastTick) {
+        lastTick = seconds;
+        if (room.own === room.turn && !busy() && now - lastTickAt >= 700 && !document.querySelector("dialog[open]")) {
+          lastTickAt = now;
+          void sound.play("tick");
+        }
+      }
     }
 
     function accept(result) {
       const next = result.room;
+      const sameTable = room?.code === next?.code;
+      const remaining = Number.isFinite(next?.turn_ms) ? next.turn_ms : null;
+      if (!sameTable || room?.turn_id !== next?.turn_id) {
+        lastTick = remaining === null ? Infinity : Math.ceil(remaining / 1000);
+        lastTickAt = -Infinity;
+      }
+      deadline = remaining === null ? null : performance.now() + remaining;
+      if (!leaving && next) {
+        if (sameTable && room?.phase !== "finished" && next.phase === "finished" && next.own === next.winner) {
+          void sound.play("win");
+        } else if (sameTable && next.move && next.move.revision !== room?.move?.revision) {
+          void sound.play(next.move.kind);
+        } else if ((!sameTable || room?.phase !== "playing") && next.phase === "playing" && !next.move) {
+          void sound.play("deal");
+        }
+      }
       if (room?.revision !== next?.revision || room?.code !== next?.code) {
         called = false;
         wild = null;
@@ -204,12 +341,14 @@
       paintAccount(result.account);
       if (result.account) onAccount(result.account);
       paint();
+      paintClock();
     }
 
     function showError(error) {
       if (!live() || error.name === "AbortError") return;
       if (error.status === 401 || error.status === 403) {
         blocked = true;
+        sound.stop();
         scene?.dispose();
         scene = null;
         content.replaceChildren();
@@ -285,25 +424,47 @@
 
     function play(id) {
       const card = room?.hand.find(item => item.id === id);
-      if (!card || !room.playable.includes(card.id) || busy()) return;
+      if (!card || !room.playable.includes(card.id) || busy() || wild !== null) return;
       if (!card.color) {
         wild = id;
+        void sound.play("select");
         paint();
+        content.querySelector(".uno-colors button")?.focus({preventScroll: true});
       } else submit("play", {card: id, called, revision: room.revision});
+    }
+
+    function cancelColor() {
+      wild = null;
+      paint();
+      if (arena.classList.contains("uno-immersive")) arena.querySelector("iframe")?.focus();
+      else content.querySelector(".uno-card:enabled")?.focus({preventScroll: true});
+    }
+
+    function escape() {
+      if (document.querySelector("dialog[open]") || leaving) return;
+      if (wild !== null) {
+        if (!busy()) cancelColor();
+        return;
+      }
+      exit.click();
     }
 
     function click(event) {
       const button = event.target.closest("button[data-uno]");
-      if (!button || blocked || busy() || button.disabled) return;
+      if (!button || button.disabled) return;
       const {uno, id, color, sticker} = button.dataset;
+      if (uno === "sound") { sound.toggle(); paintSound(); return; }
+      if (blocked || busy()) return;
       if (uno === "card") {
         if (!lastSwipe || performance.now() - lastSwipe > 350) play(Number(id));
       } else if (uno === "color") {
         if (wild !== null) submit("play", {card: wild, color, called, revision: room.revision});
-      } else if (uno === "call" || uno === "cancel") {
-        if (uno === "call") called = !called;
-        else wild = null;
+      } else if (uno === "call") {
+        called = !called;
+        if (called) void sound.play("uno");
         paint();
+      } else if (uno === "cancel") {
+        cancelColor();
       } else if (uno === "copy") {
         const code = room.code;
         const showCode = () => { if (live()) notice.textContent = "Код стола · " + code; };
@@ -316,6 +477,9 @@
       else submit(uno);
     }
 
+    for (const event of ["pointerup", "click", "keydown"]) {
+      host.addEventListener(event, sound.unlock, {capture: true, signal: abort.signal});
+    }
     host.addEventListener("click", click, {signal: abort.signal});
     host.addEventListener("submit", event => {
       event.preventDefault();
@@ -338,12 +502,19 @@
     window.addEventListener("keydown", event => {
       if (event.key === "Escape" && !event.repeat && !document.querySelector("dialog[open]")) {
         event.preventDefault();
-        exit.click();
+        escape();
       }
+    }, {capture: true, signal: abort.signal});
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) sound.stop();
+      paintClock();
     }, {signal: abort.signal});
+    const clockTimer = setInterval(paintClock, 200);
     session.dispose = () => {
       abort.abort();
       clearTimeout(timer);
+      clearInterval(clockTimer);
+      sound.close();
       scene?.dispose();
       if (requestedFullscreen) {
         try { tg.exitFullscreen?.(); } catch {}

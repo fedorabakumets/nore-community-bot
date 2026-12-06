@@ -55,6 +55,7 @@ class Table:
     direction: int = 1
     revision: int = 0
     next_at: float = 0
+    turn_id: int = 0
     winner: int | None = None
     move: dict | None = None
     reaction: dict | None = None
@@ -79,6 +80,7 @@ class Table:
         self.set_deadline(now)
 
     def set_deadline(self, now):
+        self.turn_id += 1
         self.next_at = now + (0.9 if self.seats[self.turn].uid < 0 else 60)
 
     def deal(self, seat, count):
@@ -108,7 +110,7 @@ class Table:
         self.pile.append(card)
         self.color = card.color or color
         penalty = len(seat.hand) == 1 and not called
-        self.move = {"kind": "play", "seat": self.turn, "penalty": penalty}
+        self.move = {"kind": "play", "seat": self.turn, "penalty": penalty, "revision": self.revision + 1}
         if penalty:
             self.deal(seat, 2)
         if not seat.hand:
@@ -128,7 +130,7 @@ class Table:
 
     def draw(self, seat, now):
         self.deal(seat, 1)
-        self.move = {"kind": "draw", "seat": self.turn}
+        self.move = {"kind": "draw", "seat": self.turn, "revision": self.revision + 1}
         self.advance(1, now)
 
     def advance(self, steps, now):
@@ -163,6 +165,9 @@ class Table:
                 for seat in self.seats
             ],
             "hand": [face(card) for card in hand], "color": self.color, "turn": self.turn,
+            "turn_id": self.turn_id,
+            "turn_ms": max(0, round((self.next_at - now) * 1000))
+            if self.phase == "playing" and self.seats[self.turn].uid > 0 else None,
             "top": face(self.pile[-1]) if self.pile else None,
             "discard": [face(card) for card in self.pile[-10:]],
             "discard_count": len(self.pile), "deck_count": len(self.deck), "direction": self.direction,
