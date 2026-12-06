@@ -80,7 +80,7 @@
     };
   }
 
-  function mount(host, {api, tg, user, onAccount}) {
+  function mount(host, {api, tg, user, inviteCode, onAccount}) {
     if (!host || active?.host === host) return;
     unmount();
     const session = {host};
@@ -91,6 +91,7 @@
     const requestSignal = () => AbortSignal.any && AbortSignal.timeout
       ? AbortSignal.any([abort.signal, AbortSignal.timeout(12000)]) : abort.signal;
     let room, scene, arena, surface, signature, reactionKey, clock, handMarkup;
+    let mode, rendererTicket = 0;
     let deadline = null, lastTick = Infinity, lastTickAt = -Infinity;
     let timer, write, leaving = false, blocked = false;
     let pollError = null;
@@ -111,6 +112,7 @@
           <div class="uno-account-info"><strong class="uno-name"></strong>
             <span class="uno-balance" aria-label="Баланс печенек"></span></div>
         </div>
+        <button type="button" class="uno-mode-toggle" data-uno="mode" hidden></button>
         <button type="button" class="uno-sound" data-uno="sound" aria-label="Звук UNO" aria-pressed="false">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
             stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -126,6 +128,7 @@
     const notice = host.querySelector(".uno-notice");
     const exit = host.querySelector(".uno-exit");
     const soundButton = host.querySelector(".uno-sound");
+    const modeButton = host.querySelector(".uno-mode-toggle");
     soundButton.hidden = !sound.available;
     const paintSound = () => {
       soundButton.setAttribute("aria-pressed", String(sound.enabled));
@@ -150,13 +153,66 @@
     }
     paintAccount({name: user.profile_name || user.telegram_name || "Игрок", cookies: user.cookies});
 
+    function disposeRenderer() {
+      rendererTicket++;
+      scene?.dispose();
+      scene = null;
+    }
+
+    function syncRenderer() {
+      disposeRenderer();
+      if (!arena) return;
+      arena.classList.toggle("uno-flat", mode === "2d");
+      if (mode === "2d") return;
+      const ticket = rendererTicket;
+      const current = () => live() && rendererTicket === ticket;
+      const fallbackTo2D = () => {
+        if (!current()) return;
+        setMode("2d");
+        notice.textContent = "3D недоступно. Стол открыт в 2D.";
+      };
+      import("/uno-scene.js?v=uno-render-modes-1").then(({makeTable}) => {
+        if (!current()) return;
+        scene = makeTable(arena, {
+          onExit: escape,
+          onInteract: sound.unlock,
+          onPlay: play,
+          onDraw: () => content.querySelector('[data-uno="draw"]:not([hidden])')?.click(),
+          onFallback: fallbackTo2D,
+        });
+        scene.update(room, {pending: busy(), wild, called});
+      }).catch(fallbackTo2D);
+    }
+
+    function setMode(next) {
+      mode = next;
+      modeButton.hidden = false;
+      modeButton.textContent = mode.toUpperCase();
+      modeButton.title = mode === "2d" ? "Переключить на 3D" : "Переключить на 2D";
+      modeButton.setAttribute("aria-label", modeButton.title);
+      if (arena) syncRenderer();
+      else paint();
+    }
+
     function layout() {
+      if (arena && !room) {
+        disposeRenderer();
+        arena = surface = clock = handMarkup = null;
+      }
+      if (!mode) {
+        if (content.querySelector(".uno-mode-picker")) return;
+        content.innerHTML = `<section class="uno-lobby uno-mode-picker" aria-labelledby="uno-mode-title">
+          <div class="uno-intro"><h2 id="uno-mode-title">Как открыть стол?</h2>
+            <p>${inviteCode ? "Приглашение за стол " + esc(inviteCode) : "Режим можно сменить во время игры."}</p></div>
+          <button type="button" class="uno-mode-option" data-uno="choose-mode" data-mode="2d">
+            <strong>2D</strong><span>Обычное поле<small>Для слабых устройств</small></span></button>
+          <button type="button" class="uno-mode-option" data-uno="choose-mode" data-mode="3d">
+            <strong>3D</strong><span>Трёхмерная комната<small>С анимациями карт</small></span></button>
+        </section>`;
+        return;
+      }
       if (!room) {
-        if (arena) {
-          scene?.dispose();
-          scene = arena = surface = clock = handMarkup = null;
-        }
-        if (content.querySelector(".uno-lobby")) return;
+        if (content.querySelector(".uno-lobby:not(.uno-mode-picker)")) return;
         content.innerHTML = `<div class="uno-lobby"><div class="uno-intro">
             <h2>Карточный стол Норы</h2><p>Бросай карты, меняй цвет и успей сказать UNO.</p>
           </div><button class="uno-primary" data-uno="create">Открыть стол</button>
@@ -175,6 +231,12 @@
               <p class="uno-turn" role="status"></p></div>
             <span class="uno-timer" role="timer" aria-label="До конца хода" hidden></span>
             <button type="button" data-uno="copy" aria-label="Копировать код стола" title="Копировать код стола">Код</button>
+            <button type="button" class="uno-share" data-uno="share" aria-label="Поделиться в Telegram" hidden>
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="m22 3-4 18-6-4-3 3v-5l9-8L7 13l-6-2z"/>
+              </svg>
+              Поделиться
+            </button>
             <div class="uno-controls">
               <button type="button" class="uno-primary" data-uno="start" hidden>Начать партию</button>
               <button type="button" data-uno="draw" aria-label="Взять карту" hidden>Взять</button>
@@ -182,7 +244,17 @@
             </div>
           </div>
           <div class="uno-table">
-            <div class="uno-arena"><div class="uno-surface" aria-hidden="true"></div>
+            <div class="uno-arena"><div class="uno-surface">
+              <div class="uno-piles" hidden>
+                <div class="uno-pile">
+                  <button type="button" class="uno-deck" data-uno="deck" aria-label="Взять карту из колоды">UNO</button>
+                  <span class="uno-deck-count"></span>
+                </div>
+                <div class="uno-pile">
+                  <span class="uno-fallback-card" role="img"></span><span>Сброс</span>
+                </div>
+              </div>
+            </div>
               <div class="uno-seats"></div><div class="uno-reaction" aria-live="polite"></div></div>
             <div class="uno-colors" aria-label="Выбери цвет" hidden></div>
           </div>
@@ -201,19 +273,7 @@
       arena = content.querySelector(".uno-arena");
       surface = content.querySelector(".uno-surface");
       clock = content.querySelector(".uno-timer");
-      const mountedArena = arena;
-      import("/uno-scene.js?v=uno-controls-sound-1").then(({makeTable}) => {
-        if (!live() || arena !== mountedArena) return;
-        scene = makeTable(arena, {
-          onExit: escape,
-          onInteract: sound.unlock,
-          onPlay: id => { if (wild === null) play(id); },
-          onDraw: () => content.querySelector('[data-uno="draw"]:not([hidden])')?.click(),
-        });
-        scene.update(room, {pending: busy(), wild, called});
-      }).catch(() => {
-        if (live() && arena === mountedArena) arena.classList.add("uno-flat");
-      });
+      syncRenderer();
     }
 
     function slot(index) {
@@ -231,7 +291,7 @@
 
     function paint() {
       layout();
-      if (!room) return;
+      if (!room || !mode) return;
       const turn = room.phase === "playing" && room.own === room.turn;
       const practice = room.practice;
       const key = JSON.stringify([room.code, room.phase, room.revision, room.seats, room.own]);
@@ -250,9 +310,17 @@
       const label = content.querySelector(".uno-code-label");
       label.textContent = practice ? "Тренировка" : "Стол " + room.code;
       content.querySelector('[data-uno="copy"]').hidden = practice;
+      content.querySelector('[data-uno="share"]').hidden =
+        practice || room.phase !== "lobby" || room.seats.length >= 4;
       const top = room.top;
-      surface.innerHTML = top
-        ? `<div class="uno-fallback-card">${symbols[top.value] || top.value}</div>` : "";
+      surface.querySelector(".uno-piles").hidden = !top;
+      if (top) {
+        const card = surface.querySelector(".uno-fallback-card");
+        card.className = "uno-fallback-card uno-card-" + (top.color || "wild");
+        card.textContent = symbols[top.value] || top.value;
+        card.setAttribute("aria-label", [colors[top.color], values[top.value] || top.value].filter(Boolean).join(" "));
+        surface.querySelector(".uno-deck-count").textContent = "Колода · " + room.deck_count;
+      }
       content.querySelector(".uno-seats").innerHTML = room.seats.map((seat, index) =>
         `<span class="uno-seat uno-slot-${slot(index)}${room.phase === "playing" && room.turn === index ? " is-turn" : ""}">
           <strong>${index === room.own ? "Ты" : esc(seat.name)}</strong>${room.phase !== "lobby" ? `<small>${seat.count}</small>` : ""}
@@ -275,6 +343,7 @@
       draw.hidden = !turn;
       call.hidden = !turn || room.hand.length !== 2;
       draw.disabled = call.disabled = busy() || wild !== null;
+      surface.querySelector('[data-uno="deck"]').disabled = !turn || draw.disabled;
       call.setAttribute("aria-pressed", String(called));
       const hand = content.querySelector(".uno-hand");
       const position = hand.scrollLeft;
@@ -335,6 +404,10 @@
         called = false;
         wild = null;
       }
+      if (room && !next && !leaving) {
+        mode = undefined;
+        modeButton.hidden = true;
+      }
       room = next;
       if (!room) signature = reactionKey = undefined;
       exit.textContent = room ? "Выйти" : "К играм";
@@ -349,8 +422,8 @@
       if (error.status === 401 || error.status === 403) {
         blocked = true;
         sound.stop();
-        scene?.dispose();
-        scene = null;
+        disposeRenderer();
+        modeButton.hidden = true;
         content.replaceChildren();
         exit.textContent = "К играм";
       }
@@ -451,10 +524,25 @@
 
     function click(event) {
       const button = event.target.closest("button[data-uno]");
-      if (!button || button.disabled) return;
+      if (!button || button.disabled || button.hidden) return;
       const {uno, id, color, sticker} = button.dataset;
       if (uno === "sound") { sound.toggle(); paintSound(); return; }
-      if (blocked || busy()) return;
+      if (blocked) return;
+      if (uno === "choose-mode") {
+        setMode(button.dataset.mode);
+        if (inviteCode) {
+          const code = inviteCode;
+          inviteCode = undefined;
+          submit("join", {code});
+        }
+        return;
+      }
+      if (uno === "mode") {
+        setMode(mode === "2d" ? "3d" : "2d");
+        notice.textContent = "";
+        return;
+      }
+      if (busy() || !mode) return;
       if (uno === "card") {
         if (!lastSwipe || performance.now() - lastSwipe > 350) play(Number(id));
       } else if (uno === "color") {
@@ -465,6 +553,17 @@
         paint();
       } else if (uno === "cancel") {
         cancelColor();
+      } else if (uno === "share") {
+        const invite = "https://t.me/nora_community_bot?startapp=nora_uno_" + room.code;
+        const link = "https://t.me/share/url?" + new URLSearchParams({
+          url: invite, text: "Сыграем в UNO в Норе?",
+        });
+        try {
+          if (tg?.openTelegramLink) tg.openTelegramLink(link);
+          else window.open(link, "_blank", "noopener,noreferrer");
+        } catch {
+          notice.textContent = "Приглашение · " + invite;
+        }
       } else if (uno === "copy") {
         const code = room.code;
         const showCode = () => { if (live()) notice.textContent = "Код стола · " + code; };
@@ -472,7 +571,7 @@
           () => { if (live()) notice.textContent = "Код скопирован"; }, showCode,
         );
         else showCode();
-      } else if (uno === "draw") submit(uno, {revision: room.revision});
+      } else if (uno === "draw" || uno === "deck") submit("draw", {revision: room.revision});
       else if (uno === "reaction") submit(uno, {sticker});
       else submit(uno);
     }
@@ -515,11 +614,12 @@
       clearTimeout(timer);
       clearInterval(clockTimer);
       sound.close();
-      scene?.dispose();
+      disposeRenderer();
       if (requestedFullscreen) {
         try { tg.exitFullscreen?.(); } catch {}
       }
     };
+    paint();
     refresh();
   }
 

@@ -36,7 +36,10 @@ async def test_uno_role_gate_rooms_and_reactions(db):  # noqa: F811
     assert status == 200
     code = payload["room"]["code"]
     assert payload["account"] == {"name": "Тест", "cookies": 100}
+    assert (await call(8, {"action": "join", "code": code.lower()}))[0] == 200
     assert (await call(8, {"action": "join", "code": code}))[0] == 200
+    assert len(tables.rooms[code].seats) == 2
+    assert (await call(8, {"action": "join", "code": "ZZZZZ1"}))[0] == 409
     assert (await call(8, {"action": "start"}))[0] == 409
     _, payload = await call(7, {"action": "start"})
     room = payload["room"]

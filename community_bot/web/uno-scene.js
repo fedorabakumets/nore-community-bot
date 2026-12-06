@@ -33,7 +33,7 @@ export function makeTable(host, actions) {
     if (!alive) return;
     alive=false;
     detach();
-    host.classList.add("uno-flat");
+    actions.onFallback();
   }
   function receive(event) {
     if (!alive || event.origin !== origin || event.source !== frame.contentWindow || event.data?.channel !== channel) return;
