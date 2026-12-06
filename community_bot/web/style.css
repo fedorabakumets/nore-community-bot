@@ -5352,9 +5352,28 @@ body.nora-mini-player-active:not(.nora-desktop):has(#nora-mini-player:not([hidde
   grid-column:span 4;aspect-ratio:auto;min-height:0;height:100%;width:100%;border-radius:14px;
 }
 #app[data-screen="games"] .game-shortcut:nth-child(n+4){grid-column:span 3}
-#app[data-screen="games"] .game-shortcut-art{padding:3% 12% 0}
-#app[data-screen="games"] .game-shortcut-art svg{max-width:104px;max-height:96px}
-#app[data-screen="games"] .game-shortcut-name{padding:2px 4px 9px;font-size:clamp(11px,3.2vw,15px)}
+/* Keep the icon inside its own grid track, regardless of intrinsic SVG size. */
+#app[data-screen="games"] .game-shortcut-art{
+  position:relative;min-width:0;min-height:0;padding:0;overflow:hidden;
+}
+#app[data-screen="games"] .game-shortcut-art svg{
+  position:absolute;inset:0;margin:auto;width:76%;height:90%;
+  max-width:90px;max-height:83px;overflow:hidden;
+}
+#app[data-screen="games"] .game-shortcut-name{
+  min-width:0;min-height:0;padding:2px 2px 7px;
+  font-size:clamp(11px,3.2vw,15px);line-height:1.15;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+#app[data-screen="games"] .game-shortcut:nth-child(n+4) .game-shortcut-name{
+  font-size:clamp(10px,2.95vw,14px);
+}
+#app[data-screen="games"] .game-shortcut-name small{
+  max-width:100%;overflow:hidden;text-overflow:ellipsis;
+}
+#app[data-screen="games"] .game-shortcut-art .game-soon{
+  max-width:96%;padding:4px 7px;font-size:clamp(9px,2.7vw,12px);letter-spacing:.8px;
+}
 #app[data-screen="games"] .nora-game-card{
   min-height:0;height:100%;padding-block:7px;gap:5px;
 }
