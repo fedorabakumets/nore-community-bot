@@ -9,6 +9,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import (
     CallbackQuery,
     FSInputFile,
+    InlineKeyboardMarkup,
     InputMediaPhoto,
     InputRichBlockDetails,
     InputRichBlockParagraph,
@@ -20,18 +21,20 @@ from community_bot.aliases import command_or_alias
 from community_bot.blocks import cover_file
 from community_bot.config import Settings
 from community_bot.database import Database
+from community_bot.ephemeral import delete_user_command
 from community_bot.expedition import (
     ExpeditionLoot,
     announce_expedition_result,
     parse_loot,
     remaining_label,
 )
-from community_bot.keyboards import flow_reply_keyboard, pet_keyboard, shop_category_keyboard
+from community_bot.keyboards import flow_reply_keyboard, ibtn, pet_keyboard, shop_category_keyboard
 from community_bot.menu_art import menu_cover
 from community_bot.pet_care import care_error, needs_care
 from community_bot.pets_talk import SPECIES, aftercare_line, pet_pronouns, species_meta
 from community_bot.private_rich import standalone_rich_message, text_blocks
-from community_bot.recipient_errors import message_error
+from community_bot.recipient_errors import message_error, send_error
+from community_bot.recipient_panel import GROUP_TYPES, edit_panel, send_panel
 from community_bot.reply_rich import bot_publication
 from community_bot.shop_catalog import shop_header_lines, shop_prices_for
 from community_bot.states import PetFlow
@@ -83,7 +86,7 @@ def pet_text(pet: dict[str, object], timezone: str = "Europe/Moscow") -> str:
 def _pet_help(pet: dict[str, object]) -> str:
     words = pet_pronouns(str(pet["species"]))
     expedition = (
-        f"{words['returned'].capitalize()} — одно сообщение в чат и в личку. "
+        f"{words['returned'].capitalize()} — личное уведомление в чате и в личке. "
         "Можно вернуть питомца раньше без находки. Потраченные ресурсы не возвращаются."
         if pet.get("expedition_until") else
         "Поход длится 24 часа. Расход: 60 сытости, 60 воды и 40 настроения. "
@@ -98,7 +101,7 @@ def _pet_help(pet: dict[str, object]) -> str:
     )
 
 
-def _pet_rich(pet: dict[str, object], text: str, photo: FSInputFile | None) -> InputRichMessage:
+def _pet_rich(pet: dict[str, object], text: str, photo: FSInputFile | str | None) -> InputRichMessage:
     blocks = [{"type": "photo", "photo": {"type": "photo", "media": photo}}] if photo else []
     return InputRichMessage(blocks=[
         *blocks,
@@ -130,6 +133,8 @@ async def send_pet_card(
     db: Database | None = None,
     settings: Settings | None = None,
 ) -> Message | None:
+    if message.chat.type in GROUP_TYPES:
+        return await _group_pet_card(message, pet, settings, edit=False)
     timezone = settings.timezone if settings else "Europe/Moscow"
     text = pet_text(pet, timezone)
     photo = pet_photo(str(pet["species"]))
@@ -163,12 +168,28 @@ async def send_pet_card(
     return sent
 
 
+async def _group_pet_card(message, pet, settings, *, edit):
+    text = pet_text(pet, settings.timezone if settings else "Europe/Moscow")
+    previous = getattr(message, "rich_message", None) if edit else None
+    existing = next((block.photo[-1].file_id for block in previous.blocks
+                     if block.type == "photo" and block.photo), None) if previous else None
+    photo = existing or pet_photo(str(pet["species"])) or cover_file("pet")
+    deliver = edit_panel if edit else send_panel
+    return await deliver(
+        message, int(pet["user_id"]), text, rich=_pet_rich(pet, text, photo), photo=photo,
+        reply_markup=pet_keyboard(pet), parse_mode="HTML",
+    )
+
+
 async def refresh_pet_card(
     target: Message,
     pet: dict[str, object],
     db: Database | None = None,
     settings: Settings | None = None,
 ) -> None:
+    if target.chat.type in GROUP_TYPES:
+        await _group_pet_card(target, pet, settings, edit=True)
+        return
     timezone = settings.timezone if settings else "Europe/Moscow"
     text = pet_text(pet, timezone)
     photo = pet_photo(str(pet["species"]))
@@ -214,6 +235,12 @@ async def _show_pet(
     pet = await db.get_pet(user_id)
     if not pet:
         text = "У вас пока нет питомца. Откройте магазин снизу."
+        if message.chat.type in GROUP_TYPES:
+            await send_error(
+                message.bot, message.chat.id, user_id, text, dismissible=True,
+                message_thread_id=message.message_thread_id if message.is_topic_message else None,
+            )
+            return
         if replace:
             from community_bot.blocks import replace_block
 
@@ -234,6 +261,21 @@ async def show_pet(message: Message, db: Database, settings: Settings) -> None:
     if not message.from_user:
         return
     await _show_pet(message, db, message.from_user.id, settings)
+
+
+async def _pet_prompt(callback, text):
+    if callback.message.chat.type in GROUP_TYPES:
+        cancel = InlineKeyboardMarkup(inline_keyboard=[[ibtn("Отмена", "flow:cancel", "danger")]])
+        await send_panel(callback.message, callback.from_user.id, text, reply_markup=cancel)
+    else:
+        await callback.message.answer(f"{text} Чтобы отменить, откройте меню.", reply_markup=flow_reply_keyboard())
+
+
+async def _pet_notice(message, text, **kwargs):
+    if message.chat.type in GROUP_TYPES:
+        await message_error(message, text, dismissible=True, deduplicate=False, **kwargs)
+    else:
+        await message.answer(text, **kwargs)
 
 
 @router.callback_query(F.data.startswith("pet:species:"))
@@ -263,11 +305,9 @@ async def choose_species(callback: CallbackQuery, state: FSMContext, db: Databas
     await callback.answer()
     emoji, label, _gender = SPECIES[species]
     words = pet_pronouns(species)
-    markup = flow_reply_keyboard() if callback.message.chat.type == "private" else None
-    await callback.message.answer(
-        f"Вы выбрали {emoji} {label}. Как {words['name_how']} назвать? До 24 символов.\n"
-        "Чтобы отменить, откройте меню.",
-        reply_markup=markup,
+    await _pet_prompt(
+        callback,
+        f"Вы выбрали {emoji} {label}. Как {words['name_how']} назвать? До 24 символов.",
     )
 
 
@@ -279,6 +319,8 @@ async def create_pet(message: Message, state: FSMContext, db: Database, settings
     if not 1 <= len(name) <= 24:
         await message_error(message, "Имя должно содержать от 1 до 24 символов.")
         return
+    if message.chat.type in GROUP_TYPES:
+        await delete_user_command(message, message.bot)
     data = await state.get_data()
     if not data.get("purchase_intent"):
         await message_error(message, "Покупка устарела. Откройте магазин заново.")
@@ -297,7 +339,8 @@ async def create_pet(message: Message, state: FSMContext, db: Database, settings
     await unlock(db, message.from_user.id, "first_pet")
     pet = await db.get_pet(message.from_user.id, settle=False)
     assert pet is not None
-    await message.answer(
+    await _pet_notice(
+        message,
         f"✅ {SPECIES[species][0]} <b>{html.escape(name)}</b> теперь живёт у вас. Списано {price} 🍪.",
         parse_mode="HTML",
     )
@@ -338,12 +381,8 @@ async def begin_rename(callback: CallbackQuery, state: FSMContext, db: Database)
     await state.set_state(PetFlow.rename)
     await state.set_data({"flow_kind": "pet_rename"})
     await callback.answer()
-    markup = flow_reply_keyboard() if callback.message.chat.type == "private" else None
     words = pet_pronouns(str((pet or {}).get("species") or ""))
-    await callback.message.answer(
-        f"Введите новое имя — до 24 символов. Сейчас зовут {words['pet_acc']}.",
-        reply_markup=markup,
-    )
+    await _pet_prompt(callback, f"Введите новое имя — до 24 символов. Сейчас зовут {words['pet_acc']}.")
 
 
 @router.message(PetFlow.rename)
@@ -354,6 +393,8 @@ async def rename_pet(message: Message, state: FSMContext, db: Database) -> None:
     if not 1 <= len(name) <= 24:
         await message_error(message, "Имя должно содержать от 1 до 24 символов.")
         return
+    if message.chat.type in GROUP_TYPES:
+        await delete_user_command(message, message.bot)
     pet = await db.get_pet(message.from_user.id)
     if pet and (error := care_error(pet)):
         await state.clear()
@@ -365,7 +406,8 @@ async def rename_pet(message: Message, state: FSMContext, db: Database) -> None:
         return
     await state.clear()
     words = pet_pronouns(str((pet or {}).get("species") or ""))
-    await message.answer(
+    await _pet_notice(
+        message,
         f"✅ Теперь {words['pet_acc']} зовут {html.escape(name)}.",
         parse_mode="HTML",
     )
@@ -422,7 +464,8 @@ async def pet_shop(callback: CallbackQuery, db: Database, settings: Settings) ->
     header = shop_header_lines(await db.shop_header())
     title = str((category or {}).get("title") or "🐾 Питомец")
     intro = str((category or {}).get("description") or "")
-    sent = await callback.message.answer(
+    sent = await send_panel(
+        callback.message, callback.from_user.id,
         f"{header}{title}\nБаланс: {user['cookies']} 🍪\n\n{intro}",
         parse_mode="HTML",
         reply_markup=shop_category_keyboard("pets", prices, items=items),

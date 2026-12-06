@@ -138,6 +138,7 @@ from community_bot.recipient_errors import (
     send_error,
     send_reputation_error,
 )
+from community_bot.recipient_panel import GROUP_TYPES, edit_panel, send_panel
 from community_bot.reply_rich import bot_publication
 from community_bot.reputation_chat_access import sync_reputation_chat_access
 from community_bot.shop_catalog import (
@@ -516,7 +517,7 @@ def _target_display(target: dict[str, object]) -> str:
 
 def _reputation_ping(settings: Settings, target: dict[str, object], value: int, text: str, pet_line: str | None) -> str:
     tier = reputation_tier(value, settings.restricted_reputation_threshold)
-    extra = f"\n{pet_line}" if pet_line else ""
+    extra = f"\n{pet_line}" if pet_line and "перехватил" not in pet_line else ""
     return f"{tier.emoji} {_target_display(target)}: {html.escape(text)}{extra}"
 
 
@@ -830,8 +831,8 @@ async def staff_user_card(message: Message, db: Database, settings: Settings) ->
     pet = await db.get_pet(int(target["user_id"]), settle=False)
     note = str(target.get("moderator_note") or "").strip() or "нет"
     pet_line = str(pet["name"]) if pet else "нет"
-    await _respond(
-        message,
+    await send_panel(
+        message, message.from_user.id,
         f"👤 <b>{html.escape(person_label(target))}</b> · <code>{target['user_id']}</code>\n"
         f"Роль: {html.escape(str(target['role']))}\n"
         f"Репутация: <b>{target['reputation']}</b> · 🍪 {target['cookies']}\n"
@@ -1004,7 +1005,7 @@ async def profile_action(callback: CallbackQuery, db: Database, settings: Settin
         from community_bot.life import unlock
 
         await unlock(db, callback.from_user.id, "first_plus")
-    await callback.answer("Питомец вмешался!" if pet_line and "перехватил" in pet_line else text[:180])
+    await callback.answer(text[:180])
     await callback.message.answer(
         _reputation_ping(settings, target, new_value, text, pet_line),
         parse_mode="HTML",
@@ -1012,6 +1013,10 @@ async def profile_action(callback: CallbackQuery, db: Database, settings: Settin
     if pet_line and "перехватил" in pet_line:
         from community_bot.notify import emit
 
+        await send_error(
+            bot, callback.message.chat.id, target_id, pet_line, dismissible=True,
+            message_thread_id=callback.message.message_thread_id if callback.message.is_topic_message else None,
+        )
         await emit(bot, db, target_id, "pet", pet_line)
     if callback.message.chat.id == settings.community_chat_id:
         if new_value < settings.restricted_reputation_threshold:
@@ -1796,12 +1801,11 @@ async def shop_category(callback: CallbackQuery, db: Database, settings: Setting
         items = await db.list_shop_items(category, enabled_only=True, priced_only=True)
     text = f"{header}{title}\nБаланс: <b>{user['cookies']} 🍪</b>\n\n{intro}"
     await callback.answer()
-    await edit_block(
-        callback.message,
-        text,
-        parse_mode="HTML",
-        reply_markup=shop_category_keyboard(category, prices, items=items),
-    )
+    markup = shop_category_keyboard(category, prices, items=items)
+    if category == "pets" and callback.message.chat.type in GROUP_TYPES:
+        await edit_panel(callback.message, callback.from_user.id, text, parse_mode="HTML", reply_markup=markup)
+    else:
+        await edit_block(callback.message, text, parse_mode="HTML", reply_markup=markup)
 
 
 @router.callback_query(F.data == "shop:buy_cookies")
@@ -2013,6 +2017,12 @@ async def buy_shop_item(
     if confirmed and not flexible and price != prices[item]:
         await callback.answer("Цена изменилась. Откройте товар и подтвердите новую цену.", show_alert=True)
         return
+    async def show_purchase(text, **kwargs):
+        if (item == "tamagotchi" or item in PET_SUPPLIES) and callback.message.chat.type in GROUP_TYPES:
+            await edit_panel(callback.message, callback.from_user.id, text, **kwargs)
+        else:
+            await edit_block(callback.message, text, **kwargs)
+
     if confirmed and intent["payload"].get("gift"):
         from community_bot.routers.life import _deliver_shop
 
@@ -2023,8 +2033,7 @@ async def buy_shop_item(
             await callback.answer(error, show_alert=True)
             return
         await callback.answer("Подарок доставлен.")
-        await edit_block(
-            callback.message,
+        await show_purchase(
             f"🎁 Подарок «{html.escape(item_label(item))}» доставлен.\nСписано <b>{price} 🍪</b>.",
             parse_mode="HTML",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
@@ -2039,8 +2048,7 @@ async def buy_shop_item(
         header = shop_header_lines(await db.shop_header())
         extra = f"\n{html.escape(description)}\n" if description else ""
         await callback.answer()
-        await edit_block(
-            callback.message,
+        await show_purchase(
             f"{header}🛒 <b>Подтверждение покупки</b>\n"
             f"{html.escape(label)}\n"
             f"{extra}"
@@ -2077,7 +2085,8 @@ async def buy_shop_item(
             await callback.answer("Недостаточно печенек.", show_alert=True)
             return
         await callback.answer()
-        await callback.message.answer(
+        await send_panel(
+            callback.message, callback.from_user.id,
             f"Выберите питомца. Цена с вашей скидкой: {price} 🍪.",
             reply_markup=pet_species_keyboard(token),
         )
@@ -2099,8 +2108,7 @@ async def buy_shop_item(
 
         await unlock(db, callback.from_user.id, "shop_first")
         fresh = await db.get_user(callback.from_user.id) or user
-        await edit_block(
-            callback.message,
+        await show_purchase(
             await _shop_home_text(db, fresh, settings),
             parse_mode="HTML",
             reply_markup=await _shop_home_markup(db),
@@ -2553,6 +2561,7 @@ async def _apply_chat_reputation(
     if pet_line and "перехватил" in pet_line:
         from community_bot.notify import emit
 
+        await send_error(bot, chat_id, int(target["user_id"]), pet_line, message_thread_id=thread_id, dismissible=True)
         await emit(bot, db, int(target["user_id"]), "pet", pet_line)
     if chat_id == getattr(settings, "community_chat_id", None):
         if new_value < settings.restricted_reputation_threshold:

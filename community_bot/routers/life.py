@@ -129,6 +129,14 @@ async def _deliver_shop(
     return True, "ok"
 
 
+async def _gift_reply(message, buyer_id, item, text, **kwargs):
+    if item in PET_SUPPLIES:
+        from community_bot.recipient_panel import send_panel
+
+        return await send_panel(message, buyer_id, text, **kwargs)
+    return await message.answer(text, **kwargs)
+
+
 async def _confirm_gift(
     message: Message, db: Database, buyer_id: int, target: dict[str, object], item: str, price: int,
 ) -> None:
@@ -137,13 +145,14 @@ async def _confirm_gift(
     if buyer_id != int(target["user_id"]):
         product = await db.get_shop_item(item)
         if not product or not product["price"]:
-            await message.answer("Цена подарка не задана. Открой магазин заново.")
+            await _gift_reply(message, buyer_id, item, "Цена подарка не задана. Открой магазин заново.")
             return
         price = gift_price(product["price"])
     token = await db.create_wallet_intent(
         buyer_id, item, price, target_id=int(target["user_id"]), payload={"gift": True},
     )
-    await message.answer(
+    await _gift_reply(
+        message, buyer_id, item,
         f"🎁 <b>Подтвердите подарок</b>\n{html.escape(ITEM_LABELS.get(item, item))}\n"
         f"Получатель: {html.escape(person_label(target))}\n"
         f"Наценка подарка 10%, без скидки уровня.\nСпишется: <b>{price} 🍪</b>.",
@@ -167,17 +176,26 @@ async def gift_command(
         await message.answer("Ответьте «Нора подарить щит» или напишите «Нора подарить @имя щит».")
         return
     if explicit and not target:
-        await message.answer("Не нашла участника по @имени. Попробуйте ответить на его сообщение.")
+        await _gift_reply(
+            message, message.from_user.id, item,
+            "Не нашла участника по @имени. Попробуйте ответить на его сообщение.",
+        )
         return
     buyer = await register_telegram_user(db, message.from_user)
     if not target:
         await state.set_state(GiftFlow.target)
         await state.set_data({"gift_item": item})
-        await message.answer("Ответьте на сообщение человека или пришлите @username / ID.")
+        await _gift_reply(
+            message, message.from_user.id, item,
+            "Ответьте на сообщение человека или пришлите @username / ID.",
+        )
         return
     prices = shop_prices_for(buyer, settings.restricted_reputation_threshold, await db.priced_shop_map())
     if item not in prices:
-        await message.answer("Цена этого товара ещё не задана. Администратор выставит её в управлении магазином.")
+        await _gift_reply(
+            message, message.from_user.id, item,
+            "Цена этого товара ещё не задана. Администратор выставит её в управлении магазином.",
+        )
         return
     await _confirm_gift(message, db, int(buyer["user_id"]), target, item, prices[item])
 
@@ -199,13 +217,16 @@ async def gift_target_text(message: Message, state: FSMContext, db: Database, se
             users = await db.search_users(token)
             target = users[0] if users else None
     if not target or not item:
-        await message.answer("Человек не найден.")
+        await _gift_reply(message, message.from_user.id, item, "Человек не найден.")
         return
     await state.clear()
     buyer = await register_telegram_user(db, message.from_user)
     prices = shop_prices_for(buyer, settings.restricted_reputation_threshold, await db.priced_shop_map())
     if item not in prices:
-        await message.answer("Цена этого товара ещё не задана. Администратор выставит её в управлении магазином.")
+        await _gift_reply(
+            message, message.from_user.id, item,
+            "Цена этого товара ещё не задана. Администратор выставит её в управлении магазином.",
+        )
         return
     await _confirm_gift(message, db, int(buyer["user_id"]), target, item, prices[item])
 
@@ -220,7 +241,8 @@ async def shop_gift_begin(callback: CallbackQuery, state: FSMContext) -> None:
     await state.set_data({"gift_item": item})
     await callback.answer()
     if callback.message:
-        await callback.message.answer(
+        await _gift_reply(
+            callback.message, callback.from_user.id, item,
             f"🎁 Кому подарить «{ITEM_LABELS.get(item, item)}»? Ответьте на сообщение или пришлите @username / ID."
         )
 

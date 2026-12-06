@@ -105,6 +105,12 @@ async def answer_block(
 
 
 async def edit_block(message: Message, text: str, **kwargs: Any) -> Message | None:
+    if getattr(message, "ephemeral_message_id", None) is not None:
+        from community_bot.recipient_panel import edit_panel, panel_recipient
+
+        if recipient := panel_recipient(message):
+            await edit_panel(message, recipient, text, **kwargs)
+        return None
     try:
         rich = getattr(message, "rich_message", None)
         if rich and any(block.type == "photo" for block in rich.blocks):
@@ -126,6 +132,8 @@ async def edit_block(message: Message, text: str, **kwargs: Any) -> Message | No
 
 
 async def replace_block(message: Message, block: str, text: str, **kwargs: Any) -> Message | None:
+    if getattr(message, "ephemeral_message_id", None) is not None:
+        return await edit_block(message, text, **kwargs)
     if _private_rich(message):
         return await message.edit_text(text, **kwargs)
     path = cover_path(block)

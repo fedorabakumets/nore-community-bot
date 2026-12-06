@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from contextlib import suppress
+
 from aiogram import Bot, F, Router
-from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramForbiddenError
 from aiogram.filters import Filter
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message, User
@@ -19,6 +21,7 @@ from community_bot.keyboards import (
 )
 from community_bot.media_cache import profile_photo_input
 from community_bot.permissions import PERM_ADMIN_PANEL
+from community_bot.recipient_panel import panel_recipient
 
 router = Router(name="flows")
 
@@ -105,7 +108,7 @@ async def _show_inline_menu(
     unread = await db.notify_unread_count(actor.id)
     markup = private_menu_keyboard(show_admin, unread=unread)
     text = cabinet_text(
-        user, await db.get_pet(actor.id, settle=False), unread=unread,
+        user, await db.get_pet(actor.id, settle=False) if message.chat.type == "private" else None, unread=unread,
         restricted_threshold=settings.restricted_reputation_threshold,
     )
     if replace:
@@ -169,6 +172,17 @@ async def persistent_nav(
     await _show_inline_menu(message, db, settings)
 
 
+async def _close_ephemeral_prompt(callback: CallbackQuery) -> bool:
+    message = callback.message
+    if panel_recipient(message) != callback.from_user.id:
+        return False
+    with suppress(TelegramAPIError):
+        await message.bot.delete_ephemeral_message(
+            message.chat.id, callback.from_user.id, message.ephemeral_message_id,
+        )
+    return True
+
+
 @router.callback_query(InFlow(), F.data.in_({"flow:cancel", "flow:restart"}))
 async def flow_callback_control(
     callback: CallbackQuery,
@@ -180,6 +194,11 @@ async def flow_callback_control(
         await callback.answer()
         return
     current = await state.get_state()
+    if current and current.startswith("PetFlow:") and callback.message.chat.type != "private":
+        await state.clear()
+        await _close_ephemeral_prompt(callback)
+        await callback.answer("Действие отменено.")
+        return
     await callback.answer()
     if callback.data == "flow:restart" and current and current.startswith("ApplicationForm:"):
         from community_bot.routers.private import _start_application
@@ -196,7 +215,7 @@ async def flow_callback_control(
 async def flow_cancel_idle(callback: CallbackQuery, state: FSMContext) -> None:
     await state.clear()
     await callback.answer("Закрыто")
-    if callback.message:
+    if callback.message and not await _close_ephemeral_prompt(callback):
         with_context = getattr(callback.message, "edit_reply_markup", None)
         if with_context:
             try:
