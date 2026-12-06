@@ -1,5 +1,4 @@
 /* DICE beta tiles and isolated game shell */
-#app[data-screen="games"] .game-shortcut:nth-child(n+4){grid-column:span 2}
 .game-shortcut-art{position:relative}
 .game-shortcut-art .game-soon{position:absolute;z-index:3;left:50%;top:51%;transform:translate(-50%,-50%) rotate(-9deg);padding:4px 11px;border-radius:6px;background:var(--red);color:var(--on-red);font:800 12px/1.1 system-ui,sans-serif;letter-spacing:1.2px;box-shadow:0 4px 14px #09060a99;pointer-events:none;white-space:nowrap}
 
