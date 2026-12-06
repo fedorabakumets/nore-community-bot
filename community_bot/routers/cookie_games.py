@@ -41,6 +41,7 @@ from community_bot.keyboards import (
     trap_keyboard,
 )
 from community_bot.permissions import PERM_ADMIN_PANEL, PERM_GAMES
+from community_bot.recipient_panel import callback_reply, personal_reply
 from community_bot.texts import GAMES_HELP_TEXT
 
 router = Router(name="cookie_games")
@@ -259,7 +260,7 @@ async def cookie_games_command(
     if not message.from_user:
         return
     if not await db.feature_enabled("games"):
-        await message.answer("Мини-игры временно выключены администрацией.")
+        await personal_reply(message, "Мини-игры временно выключены администрацией.", short=True)
         return
     parsed = parse_trigger(message.text or "")
     if parsed:
@@ -268,10 +269,8 @@ async def cookie_games_command(
         raw = (command.command or "cgames").casefold()
         args = command.args or ""
     if raw == "cgames":
-        await answer_block(
-            message,
-            "games",
-            GAMES_HELP_TEXT,
+        await personal_reply(
+            message, GAMES_HELP_TEXT,
             parse_mode="HTML",
             reply_markup=games_menu_keyboard(),
         )
@@ -284,12 +283,15 @@ async def cookie_games_command(
     except ValueError:
         stake = 0
     if not 1 <= stake <= 500:
-        await message.answer("Ставка — целое число от 1 до 500 🍪. Пример: /blackjack 10 или «капкан 25»")
+        await personal_reply(
+            message, "Ставка — целое число от 1 до 500 🍪. Пример: /blackjack 10 или «капкан 25»", short=True,
+        )
         return
     await register_telegram_user(db, message.from_user)
     game_id, status = await db.create_staked_game(message.chat.id, game_type, message.from_user.id, stake)
     if status != "ok" or game_id is None:
-        await message.answer(status if game_id is None else f"{status} Уже идёт партия №{game_id}.")
+        text = status if game_id is None else f"{status} Уже идёт партия №{game_id}."
+        await personal_reply(message, text, short=True)
         return
     game = await db.get_party_game(game_id)
     players = await db.list_game_players(game_id)
@@ -303,12 +305,13 @@ async def cancel_active_game(message: Message, db: Database, settings: Settings)
         return
     game = await db.active_party_game(message.chat.id)
     if not game:
-        await message.answer("Сейчас нет открытой партии на печеньки.")
+        await personal_reply(message, "Сейчас нет открытой партии на печеньки.", short=True)
         return
     is_admin = await _admin_cancel(db, settings, message.from_user.id)
     if not await db.cancel_party_game(int(game["id"]), message.from_user.id, is_admin):
-        await message.answer(
-            "Создатель может отменить набор игроков. Начатую игру на печеньки может отменить только администратор игр.",
+        await personal_reply(
+            message, "Создатель может отменить набор игроков. "
+            "Начатую игру на печеньки может отменить только администратор игр.", short=True,
         )
         return
     _cancel_game_jobs(int(game["id"]))
@@ -324,9 +327,8 @@ async def cancel_active_game(message: Message, db: Database, settings: Settings)
 async def cookie_games_home(callback: CallbackQuery) -> None:
     await callback.answer()
     if callback.message:
-        await answer_block(
-            callback.message,
-            "games",
+        await callback_reply(
+            callback,
             GAMES_HELP_TEXT,
             parse_mode="HTML",
             reply_markup=games_menu_keyboard(),
@@ -343,9 +345,8 @@ async def cookie_pick_game(callback: CallbackQuery) -> None:
         return
     await callback.answer()
     emoji, title, minimum, maximum = COOKIE_GAMES[game_type]
-    await answer_block(
-        callback.message,
-        _cover(game_type),
+    await callback_reply(
+        callback,
         f"{emoji} <b>{title}</b>\n"
         f"Игроков: {minimum}–{maximum}. Выберите ставку — она спишется при входе в лобби.",
         parse_mode="HTML",

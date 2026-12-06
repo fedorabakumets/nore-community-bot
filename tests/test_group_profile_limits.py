@@ -30,7 +30,10 @@ async def env(tmp_path):
 def _message(bot=None):
     return Message(message_id=15, date=1725000000,
                    chat=Chat(id=-100123, type="supergroup")).as_(
-                       bot or SimpleNamespace(me=AsyncMock(return_value=SimpleNamespace(username="nora_bot")))
+                       bot or SimpleNamespace(
+                           me=AsyncMock(return_value=SimpleNamespace(username="nora_bot")),
+                           send_rich_message=AsyncMock(), delete_ephemeral_message=AsyncMock(),
+                       )
                    )
 
 
@@ -200,12 +203,12 @@ async def test_any_member_can_gift_reset_to_profile_owner_but_not_themselves(env
 
     ask = _callback(message, "gprofile:limits:gift:2", uid=3)
     await profile.group_profile_limits(ask, env.db, env.settings)
-    rich = edit.await_args.kwargs["rich_message"]
+    rich = message.bot.send_rich_message.await_args.kwargs["rich_message"]
     assert "Подарить" in rich.blocks[0].text[0].text
     assert "Владелец профиля" in rich.blocks[1].text
     assert f"Цена: {gift_price(15)} 🍪" in rich.blocks[1].text
     pay = rich.blocks[-2].buttons[0].callback_data
-    back = rich.blocks[-1].buttons[0].callback_data
+    back = rich.blocks[-2].buttons[1].callback_data
     assert pay.startswith("gprofile:limits:pay:2:")
     assert back.startswith("gprofile:limits:back:2:")
     assert (await env.db.get_user(3))["cookies"] == 100
@@ -234,7 +237,7 @@ async def test_any_member_can_gift_reset_to_profile_owner_but_not_themselves(env
         "SELECT amount, details FROM transactions WHERE user_id=3 AND kind='shop'",
     )
     assert tx == {"amount": -gift_price(15), "details": "reset_limits->2"}
-    restored.assert_awaited_once()
+    restored.assert_not_awaited()
     await profile.group_profile_limits(_callback(message, pay, uid=3), env.db, env.settings)
     assert (await env.db.get_user(3))["cookies"] == 100 - gift_price(15)
 
@@ -247,7 +250,7 @@ async def test_gift_back_is_only_for_buyer_and_cancels_without_charge(env, monke
     await env.db.set_cookies(3, 100, 2)
     await profile.group_profile_limits(_callback(message, "gprofile:limits:gift:2", uid=3),
                                        env.db, env.settings)
-    back = Message.edit_text.await_args.kwargs["rich_message"].blocks[-1].buttons[0].callback_data
+    back = message.bot.send_rich_message.await_args.kwargs["rich_message"].blocks[-2].buttons[1].callback_data
     token = back.rsplit(":", 1)[1]
     assert await env.db.get_wallet_intent(3, token)
     await profile.group_profile_limits(_callback(message, back, uid=2), env.db, env.settings)
@@ -264,7 +267,7 @@ async def test_gift_price_change_rejects_stale_confirmation(env, monkeypatch):
     await env.db.set_cookies(3, 100, 2)
     await profile.group_profile_limits(_callback(message, "gprofile:limits:gift:2", uid=3),
                                        env.db, env.settings)
-    pay = Message.edit_text.await_args.kwargs["rich_message"].blocks[-2].buttons[0].callback_data
+    pay = message.bot.send_rich_message.await_args.kwargs["rich_message"].blocks[-2].buttons[0].callback_data
     await env.db.upsert_shop_item("reset_limits", price=50, enabled=1)
     stale = _callback(message, pay, uid=3)
     await profile.group_profile_limits(stale, env.db, env.settings)
@@ -285,6 +288,7 @@ async def test_non_owner_and_new_member_can_open_gift_from_shared_card(env, monk
         _callback(message, "gprofile:limits:gift:2", uid=4), env.db, env.settings,
     )
     assert await env.db.get_user(4) is not None
-    assert edit.await_count == 1
-    rich = edit.await_args.kwargs["rich_message"]
+    edit.assert_not_awaited()
+    assert message.bot.send_rich_message.await_args.kwargs["ephemeral_message_parameters"].receiver_user_id == 4
+    rich = message.bot.send_rich_message.await_args.kwargs["rich_message"]
     assert "Твой баланс: 0 🍪" in rich.blocks[1].text

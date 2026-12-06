@@ -21,7 +21,7 @@ from community_bot.keyboards import (
 )
 from community_bot.media_cache import profile_photo_input
 from community_bot.permissions import PERM_ADMIN_PANEL
-from community_bot.recipient_panel import panel_recipient
+from community_bot.recipient_panel import GROUP_TYPES, edit_panel, panel_recipient, personal_reply, send_panel
 
 router = Router(name="flows")
 
@@ -55,15 +55,17 @@ async def cancel_current_flow(
     state: FSMContext,
     db: Database,
     settings: Settings,
+    *,
+    actor: User | None = None,
 ) -> None:
     data = await state.get_data()
     ticket_id = data.get("ticket_id")
     await state.clear()
     if ticket_id:
         await db.close_ticket(int(ticket_id))
-        await message.answer(f"Тикет №{ticket_id} закрыт.")
+        await personal_reply(message, f"Тикет №{ticket_id} закрыт.", actor=actor, short=True)
     else:
-        await message.answer("Ок, закрываю это действие.")
+        await personal_reply(message, "Ок, закрываю это действие.", actor=actor, short=True)
     if message.chat.type == "private":
         await restore_private_menu(message, db, settings)
 
@@ -111,6 +113,10 @@ async def _show_inline_menu(
         user, await db.get_pet(actor.id, settle=False) if message.chat.type == "private" else None, unread=unread,
         restricted_threshold=settings.restricted_reputation_threshold,
     )
+    if message.chat.type in GROUP_TYPES:
+        deliver = edit_panel if replace else send_panel
+        await deliver(message, actor.id, text, parse_mode="HTML", reply_markup=markup)
+        return
     if replace:
         await replace_block(message, "cabinet", text, parse_mode="HTML", reply_markup=markup)
         return
@@ -208,7 +214,7 @@ async def flow_callback_control(
     if callback.data == "flow:restart":
         await callback.message.answer("Здесь можно только отменить.")
         return
-    await cancel_current_flow(callback.message, state, db, settings)
+    await cancel_current_flow(callback.message, state, db, settings, actor=callback.from_user)
 
 
 @router.callback_query(F.data == "flow:cancel")

@@ -180,7 +180,9 @@ async def test_group_friendship_request_and_removal(tmp_path, monkeypatch, decli
     assert notice["user_id"] == 2 and "Пётр хочет добавить тебя в друзья" in notice["text"]
     sent = bot.send_rich_message.await_args.kwargs
     assert sent["message_thread_id"] == 123 and sent["reply_parameters"].message_id == message.message_id
-    paragraph, actions = sent["rich_message"].blocks
+    assert sent["ephemeral_message_parameters"].receiver_user_id == 2
+    paragraph, actions, close = sent["rich_message"].blocks
+    assert close.buttons[0].callback_data == "recipient-error:close:2"
     assert paragraph.text[0].user.id == 2 and paragraph.text[2].user.id == 1
     assert [button.text for button in actions.buttons] == ["Принять", "Отказаться"]
     invite_count = bot.send_rich_message.await_count
@@ -205,7 +207,9 @@ async def test_group_friendship_request_and_removal(tmp_path, monkeypatch, decli
     assert edit.await_args.kwargs["rich_message"].blocks[-1].buttons[2].text == "🫂"
 
     await profile.group_profile_friend(callback, db, settings, bot)
-    warning, choices = bot.send_rich_message.await_args.kwargs["rich_message"].blocks
+    removal = bot.send_rich_message.await_args.kwargs
+    assert removal["ephemeral_message_parameters"].receiver_user_id == 1
+    warning, choices, _ = removal["rich_message"].blocks
     assert warning.text[1].text == "@anna"
     assert [(btn.text, btn.style) for btn in choices.buttons] == [("ДА", "danger"), ("Нет", "link")]
     decision.message = prompt.model_copy(update={"message_id": 10})
@@ -216,7 +220,7 @@ async def test_group_friendship_request_and_removal(tmp_path, monkeypatch, decli
     assert delete.await_count == 2
 
     await profile.group_profile_friend(callback, db, settings, bot)
-    choices = bot.send_rich_message.await_args.kwargs["rich_message"].blocks[-1]
+    choices = bot.send_rich_message.await_args.kwargs["rich_message"].blocks[-2]
     decision.message = prompt.model_copy(update={"message_id": 11})
     decision.data = choices.buttons[0].callback_data
     decision.from_user.id = 2

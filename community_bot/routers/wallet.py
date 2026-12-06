@@ -7,7 +7,7 @@ from aiogram import F, Router
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message, User
 
 from community_bot.aliases import command_or_alias
-from community_bot.blocks import answer_block, edit_block, replace_block
+from community_bot.blocks import answer_block, replace_block
 from community_bot.config import Settings
 from community_bot.database import Database
 from community_bot.domain import reputation_tier, transfer_commission_percent
@@ -23,6 +23,7 @@ from community_bot.economy import (
 )
 from community_bot.helpers import register_telegram_user
 from community_bot.keyboards import back_btn, close_btn, ibtn, wallet_keyboard, wallet_loan_confirm_keyboard
+from community_bot.recipient_panel import GROUP_TYPES, callback_reply, edit_panel, send_panel
 from community_bot.routers.group import _shop_home_markup, _shop_home_text
 from community_bot.texts import WALLET_HELP_TEXT
 
@@ -90,6 +91,10 @@ async def send_wallet(
     can_borrow = loan is None and int(user.get("cookie_debt") or 0) == 0
     text = await wallet_text(db, settings, user)
     markup = wallet_keyboard(can_borrow, has_debt=bool(user.get("cookie_debt")))
+    if message.chat.type in GROUP_TYPES:
+        deliver = edit_panel if replace else send_panel
+        await deliver(message, actor.id, text, parse_mode="HTML", reply_markup=markup)
+        return
     if replace:
         await replace_block(message, "wallet", text, parse_mode="HTML", reply_markup=markup)
         return
@@ -139,13 +144,13 @@ async def wallet_history(callback: CallbackQuery, db: Database, settings: Settin
     if len(rows) > 5:
         nav.append(ibtn("Старее →", f"{page_prefix}{offset + 5}"))
     filters = [ibtn(label, f"wallet:history:{key}") for key, label in HISTORY_FILTERS.items() if key != direction]
-    await edit_block(
-        callback.message,
-        text,
+    await callback_reply(
+        callback, text,
         parse_mode="HTML",
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[filters] + ([nav] if nav else []) + [[back_btn("wallet:home"), close_btn("ui:close")]],
         ),
+        edit=True,
     )
 
 
@@ -153,16 +158,14 @@ async def wallet_history(callback: CallbackQuery, db: Database, settings: Settin
 async def wallet_shop(callback: CallbackQuery, db: Database, settings: Settings) -> None:
     if not callback.message:
         return
-    from community_bot.blocks import replace_block
-
     user = await register_telegram_user(db, callback.from_user)
     await callback.answer()
-    await replace_block(
-        callback.message,
-        "shop",
+    await callback_reply(
+        callback,
         await _shop_home_text(db, user, settings),
         parse_mode="HTML",
         reply_markup=await _shop_home_markup(db),
+        edit=True,
     )
 
 
@@ -170,11 +173,11 @@ async def wallet_shop(callback: CallbackQuery, db: Database, settings: Settings)
 async def wallet_help(callback: CallbackQuery) -> None:
     await callback.answer()
     if callback.message:
-        await edit_block(
-            callback.message,
-            WALLET_HELP_TEXT,
+        await callback_reply(
+            callback, WALLET_HELP_TEXT,
             parse_mode="HTML",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[[back_btn("wallet:home"), close_btn("ui:close")]]),
+            edit=True,
         )
 
 
@@ -182,12 +185,12 @@ async def wallet_help(callback: CallbackQuery) -> None:
 async def wallet_send_hint(callback: CallbackQuery) -> None:
     await callback.answer()
     if callback.message:
-        await edit_block(
-            callback.message,
-            "💸 <b>Перевод</b>\nВ общем чате ответьте получателю <code>Нора перевести 10</code> "
+        await callback_reply(
+            callback, "💸 <b>Перевод</b>\nВ общем чате ответьте получателю <code>Нора перевести 10</code> "
             "или напишите <code>Нора перевести @имя 10</code>.",
             parse_mode="HTML",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[[back_btn("wallet:home"), close_btn("ui:close")]]),
+            edit=True,
         )
 
 
@@ -205,13 +208,13 @@ async def wallet_loan_ask(callback: CallbackQuery, db: Database, settings: Setti
     )
     await callback.answer()
     if callback.message:
-        await edit_block(
-            callback.message,
-            f"💳 Взять <b>{LOAN_PRINCIPAL} 🍪</b> в долг?\n"
+        await callback_reply(
+            callback, f"💳 Взять <b>{LOAN_PRINCIPAL} 🍪</b> в долг?\n"
             f"Ставка <b>{interest}%</b> по вашему уровню. Через {LOAN_DAYS} дней спишется "
             f"<b>{repay} 🍪</b> (недостающее уйдёт в минус кошелька).",
             parse_mode="HTML",
             reply_markup=wallet_loan_confirm_keyboard(token),
+            edit=True,
         )
 
 
@@ -241,13 +244,13 @@ async def wallet_loan_yes(callback: CallbackQuery, db: Database, settings: Setti
     user = await db.get_user(callback.from_user.id)
     assert user is not None
     await callback.answer("Стартер-пак зачислен.")
-    await edit_block(
-        callback.message,
-        f"✅ На кошелёк пришло {loan['principal']} 🍪.\n"
+    await callback_reply(
+        callback, f"✅ На кошелёк пришло {loan['principal']} 🍪.\n"
         f"Вернуть {loan['due_amount']} 🍪 до {str(loan['due_at'])[:16].replace('T', ' ')} UTC.\n\n"
         + await wallet_text(db, settings, user),
         parse_mode="HTML",
         reply_markup=wallet_keyboard(False),
+        edit=True,
     )
 
 
@@ -264,9 +267,8 @@ async def wallet_repay_ask(callback: CallbackQuery, db: Database) -> None:
     token = await db.create_wallet_intent(callback.from_user.id, "debt_repay", amount)
     await callback.answer()
     if callback.message:
-        await edit_block(
-            callback.message,
-            f"💳 <b>Погасить просроченный долг?</b>\n\nСпишется: <b>{amount} 🍪</b>\n"
+        await callback_reply(
+            callback, f"💳 <b>Погасить просроченный долг?</b>\n\nСпишется: <b>{amount} 🍪</b>\n"
             f"Останется на балансе: {int(user['cookies']) - amount} 🍪\n"
             f"Останется долга: {int(user['cookie_debt']) - amount} 🍪",
             parse_mode="HTML",
@@ -274,6 +276,7 @@ async def wallet_repay_ask(callback: CallbackQuery, db: Database) -> None:
                 [ibtn(f"Погасить {amount} 🍪", f"wallet:repay:yes:{token}")],
                 [back_btn("wallet:home"), close_btn("ui:close")],
             ]),
+            edit=True,
         )
 
 

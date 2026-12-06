@@ -10,6 +10,7 @@ from aiogram.filters import Command, CommandObject, Filter
 from aiogram.fsm.context import FSMContext
 from aiogram.types import (
     CallbackQuery,
+    InlineKeyboardButton,
     InlineKeyboardMarkup,
     InputRichBlockButtons,
     InputRichBlockParagraph,
@@ -56,7 +57,7 @@ from community_bot.profile_fields import PROFILE_LINKS, parse_birth_date
 from community_bot.profile_track import audio_block, get_track
 from community_bot.profile_visibility import visible_fields
 from community_bot.recipient_errors import send_error
-from community_bot.recipient_panel import GROUP_TYPES, send_panel
+from community_bot.recipient_panel import GROUP_TYPES, callback_reply, close_panel, personal_reply, send_panel
 from community_bot.reply_rich import bot_publication
 from community_bot.routers.flows import restore_private_menu
 from community_bot.rule_sanctions import active_warnings, case_history
@@ -330,7 +331,9 @@ async def show_profile(message: Message, db: Database, settings: Settings) -> No
     if message.chat.type in {"group", "supergroup"}:
         person, args, explicit = await resolve_command_target(message, db)
         if args or (explicit and not person):
-            await message.answer("Не нашла профиль этого участника. Попробуй ответить на его сообщение.")
+            await personal_reply(
+                message, "Не нашла профиль этого участника. Попробуй ответить на его сообщение.", short=True,
+            )
             return
         if person:
             target = person
@@ -340,7 +343,7 @@ async def show_profile(message: Message, db: Database, settings: Settings) -> No
     editable = int(target["user_id"]) == viewer
     fields = await visible_fields(db, target, viewer)
     if not fields and not await can_view_profile(db, settings, viewer, target):
-        await message.answer("🔒 Этот профиль скрыт.")
+        await personal_reply(message, "🔒 Этот профиль скрыт.", short=True)
         return
     if target.get("profile_private") and not editable:
         from community_bot.helpers import compact_profile_text, role_title
@@ -411,7 +414,7 @@ def _limits_confirmation(
     F.data.startswith(LIMITS_CALLBACK), F.message.chat.type.in_({"group", "supergroup"}),
 )
 async def group_profile_limits(callback: CallbackQuery, db: Database, settings: Settings) -> None:
-    """Edit the shared card in place; only the clicking buyer owns the payment intent."""
+    """Handle a recipient-only purchase and retain the buyer-bound payment intent."""
     message = callback.message
     if not isinstance(message, Message) or not callback.data:
         await callback.answer("Карточка профиля больше недоступна.", show_alert=True)
@@ -458,9 +461,18 @@ async def group_profile_limits(callback: CallbackQuery, db: Database, settings: 
         )
         try:
             with keep_in_chat(), bot_publication():
-                await edit_group_profile_rich(
-                    message, _limits_confirmation(payer, recipient, price, token, gift=gift),
-                )
+                confirmation = _limits_confirmation(payer, recipient, price, token, gift=gift)
+                if gift:
+                    await callback_reply(
+                        callback, f"🎁 Отправить восстановление лимитов за {price} 🍪?",
+                        rich=InputRichMessage(blocks=confirmation.blocks[:-2]),
+                        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+                            InlineKeyboardButton(text="Оплатить", callback_data=f"gprofile:limits:pay:{uid}:{token}"),
+                            InlineKeyboardButton(text="Отмена", callback_data=f"gprofile:limits:back:{uid}:{token}"),
+                        ]]),
+                    )
+                else:
+                    await edit_group_profile_rich(message, confirmation)
         except (TelegramBadRequest, TelegramNotFound):
             await db.cancel_wallet_intent(payer_id, token)
             await callback.answer("Не удалось открыть подтверждение покупки.", show_alert=True)
@@ -480,6 +492,10 @@ async def group_profile_limits(callback: CallbackQuery, db: Database, settings: 
     requester = await db.get_ui_owner(message.chat.id, message.message_id) or uid
     if action == "back":
         await db.cancel_wallet_intent(payer_id, token)
+        if gift:
+            await close_panel(message, payer_id)
+            await callback.answer("Покупка отменена.")
+            return
         restored = await restore_group_profile_card(message, db, settings, recipient, requester)
         await callback.answer("" if restored else "Не удалось вернуть карточку.", show_alert=not restored)
         return
@@ -501,9 +517,13 @@ async def group_profile_limits(callback: CallbackQuery, db: Database, settings: 
 
     await unlock(db, payer_id, "shop_first")
     await vitrine_consumed(message.bot, db, "reset_limits")
+    if gift:
+        await close_panel(message, payer_id)
+        await callback.answer("Подарок отправлен ✓")
+        return
     fresh = await db.get_user(uid) or recipient
     edited = await restore_group_profile_card(message, db, settings, fresh, requester)
-    result = "Подарок отправлен ✓" if gift else "Лимиты восстановлены ✓"
+    result = "Лимиты восстановлены ✓"
     await callback.answer(result if edited else f"{result} Открой профиль заново.")
 
 

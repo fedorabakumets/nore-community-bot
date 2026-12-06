@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 from aiogram import Bot, F, Router
 from aiogram.dispatcher.event.bases import SkipHandler
-from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramForbiddenError
 from aiogram.fsm.context import FSMContext
 from aiogram.types import (
     CallbackQuery,
@@ -18,7 +18,6 @@ from aiogram.types import (
 
 from community_bot.aliases import command_or_alias, remainder_args
 from community_bot.audit import person_label
-from community_bot.blocks import answer_block
 from community_bot.config import Settings
 from community_bot.database import Database
 from community_bot.ephemeral import keep_in_chat
@@ -30,7 +29,6 @@ from community_bot.helpers import (
     resolve_command_target,
     resolve_member_mention,
     resolve_reply_target,
-    user_link,
 )
 from community_bot.keyboards import STYLE_GO, ibtn, shop_confirm_keyboard
 from community_bot.life import (
@@ -38,6 +36,7 @@ from community_bot.life import (
     unlock,
 )
 from community_bot.permissions import PERM_POST
+from community_bot.recipient_panel import GROUP_TYPES, callback_reply, close_panel, personal_reply
 from community_bot.reputation_chat_access import sync_reputation_chat_access
 from community_bot.rsvp import attendance_action, event_lock, published_event, refresh_event_markup
 from community_bot.shop_catalog import (
@@ -129,14 +128,6 @@ async def _deliver_shop(
     return True, "ok"
 
 
-async def _gift_reply(message, buyer_id, item, text, **kwargs):
-    if item in PET_SUPPLIES:
-        from community_bot.recipient_panel import send_panel
-
-        return await send_panel(message, buyer_id, text, **kwargs)
-    return await message.answer(text, **kwargs)
-
-
 async def _confirm_gift(
     message: Message, db: Database, buyer_id: int, target: dict[str, object], item: str, price: int,
 ) -> None:
@@ -145,14 +136,14 @@ async def _confirm_gift(
     if buyer_id != int(target["user_id"]):
         product = await db.get_shop_item(item)
         if not product or not product["price"]:
-            await _gift_reply(message, buyer_id, item, "Цена подарка не задана. Открой магазин заново.")
+            await personal_reply(message, "Цена подарка не задана. Открой магазин заново.")
             return
         price = gift_price(product["price"])
     token = await db.create_wallet_intent(
         buyer_id, item, price, target_id=int(target["user_id"]), payload={"gift": True},
     )
-    await _gift_reply(
-        message, buyer_id, item,
+    await personal_reply(
+        message,
         f"🎁 <b>Подтвердите подарок</b>\n{html.escape(ITEM_LABELS.get(item, item))}\n"
         f"Получатель: {html.escape(person_label(target))}\n"
         f"Наценка подарка 10%, без скидки уровня.\nСпишется: <b>{price} 🍪</b>.",
@@ -173,11 +164,11 @@ async def gift_command(
     target, args, explicit = await resolve_command_target(message, db, after_first=True)
     item = gift_item_from_args(" ".join(args))
     if not item:
-        await message.answer("Ответьте «Нора подарить щит» или напишите «Нора подарить @имя щит».")
+        await personal_reply(message, "Ответьте «Нора подарить щит» или напишите «Нора подарить @имя щит».", short=True)
         return
     if explicit and not target:
-        await _gift_reply(
-            message, message.from_user.id, item,
+        await personal_reply(
+            message,
             "Не нашла участника по @имени. Попробуйте ответить на его сообщение.",
         )
         return
@@ -185,15 +176,15 @@ async def gift_command(
     if not target:
         await state.set_state(GiftFlow.target)
         await state.set_data({"gift_item": item})
-        await _gift_reply(
-            message, message.from_user.id, item,
+        await personal_reply(
+            message,
             "Ответьте на сообщение человека или пришлите @username / ID.",
         )
         return
     prices = shop_prices_for(buyer, settings.restricted_reputation_threshold, await db.priced_shop_map())
     if item not in prices:
-        await _gift_reply(
-            message, message.from_user.id, item,
+        await personal_reply(
+            message,
             "Цена этого товара ещё не задана. Администратор выставит её в управлении магазином.",
         )
         return
@@ -217,14 +208,14 @@ async def gift_target_text(message: Message, state: FSMContext, db: Database, se
             users = await db.search_users(token)
             target = users[0] if users else None
     if not target or not item:
-        await _gift_reply(message, message.from_user.id, item, "Человек не найден.")
+        await personal_reply(message, "Человек не найден.", short=True)
         return
     await state.clear()
     buyer = await register_telegram_user(db, message.from_user)
     prices = shop_prices_for(buyer, settings.restricted_reputation_threshold, await db.priced_shop_map())
     if item not in prices:
-        await _gift_reply(
-            message, message.from_user.id, item,
+        await personal_reply(
+            message,
             "Цена этого товара ещё не задана. Администратор выставит её в управлении магазином.",
         )
         return
@@ -241,8 +232,8 @@ async def shop_gift_begin(callback: CallbackQuery, state: FSMContext) -> None:
     await state.set_data({"gift_item": item})
     await callback.answer()
     if callback.message:
-        await _gift_reply(
-            callback.message, callback.from_user.id, item,
+        await callback_reply(
+            callback,
             f"🎁 Кому подарить «{ITEM_LABELS.get(item, item)}»? Ответьте на сообщение или пришлите @username / ID."
         )
 
@@ -252,14 +243,17 @@ async def bug_message(message: Message, db: Database, settings: Settings) -> Non
     if not message.from_user:
         return
     if await effective_role(db, settings, message.from_user.id) not in {"admin", "owner"}:
-        await message.answer("Команда «баг» доступна администраторам и владельцам.")
+        await personal_reply(message, "Команда «баг» доступна администраторам и владельцам.", short=True)
         return
     target, args, explicit = await resolve_command_target(message, db)
     source = message.reply_to_message
     if explicit and source and (not target or not source.from_user or source.from_user.id != target["user_id"]):
         source = None
     if source is None and (not target or not args):
-        await message.answer("Ответьте на проблемное сообщение «Нора баг» или напишите «Нора баг @имя описание».")
+        await personal_reply(
+            message, "Ответьте на проблемное сообщение «Нора баг» или напишите «Нора баг @имя описание».",
+            short=True,
+        )
         return
     await register_telegram_user(db, message.from_user)
     # Anonymous/channel posts may have no from_user; the reporter owns this technical note.
@@ -279,7 +273,7 @@ async def bug_message(message: Message, db: Database, settings: Settings) -> Non
         message.from_user.id, target_id, message.chat.id, source.message_id if source else 0, text, f"БАГ · {note}",
         attachment=(media_type, file_id) if media_type and file_id else None,
     )
-    await message.answer(f"🐞 Баг #{report_id} сохранён: админ-панель → Очередь → Репорты.")
+    await personal_reply(message, f"🐞 Баг #{report_id} сохранён: админ-панель → Очередь → Репорты.", short=True)
 
 
 @router.message(command_or_alias("report"), F.chat.type.in_({"group", "supergroup"}))
@@ -289,12 +283,12 @@ async def report_message(message: Message, db: Database) -> None:
     target, args, _ = await resolve_command_target(message, db)
     source = message.reply_to_message
     if not target:
-        await message.answer("Ответьте «Нора репорт» или напишите «Нора репорт @имя причина».")
+        await personal_reply(message, "Ответьте «Нора репорт» или напишите «Нора репорт @имя причина».", short=True)
         return
     if source and (not source.from_user or source.from_user.id != target["user_id"]):
         source = None
     if not source and not args:
-        await message.answer("Укажите причину жалобы. Пример: «Нора репорт @имя спам».")
+        await personal_reply(message, "Укажите причину жалобы. Пример: «Нора репорт @имя спам».", short=True)
         return
     await db.create_report(
         message.from_user.id,
@@ -304,16 +298,16 @@ async def report_message(message: Message, db: Database) -> None:
         (source.text or source.caption or "") if source else "",
         " ".join(args) or "без причины",
     )
-    await message.answer("🚩 Репорт ушёл в очередь модераторов.")
+    await personal_reply(message, "🚩 Репорт ушёл в очередь модераторов.", short=True)
 
 
 @router.message(command_or_alias("mail"))
 async def mail_begin(message: Message, state: FSMContext) -> None:
     if message.chat.type != "private":
-        await message.answer("Письмо пишут боту в личке: /mail или «почта».")
+        await personal_reply(message, "Письмо пишут боту в личке: /mail или «почта».", short=True)
         return
     await state.set_state(MailboxForm.text)
-    await message.answer("Напишите текст письма. Имя в чате не покажем. До 2000 символов.")
+    await personal_reply(message, "Напишите текст письма. Имя в чате не покажем. До 2000 символов.", short=True)
 
 
 @router.message(MailboxForm.text)
@@ -333,7 +327,7 @@ async def mail_save(message: Message, state: FSMContext, db: Database) -> None:
 async def show_board(message: Message, db: Database) -> None:
     week_id = datetime.now(UTC).strftime("%G-W%V")
     board = await db.weekly_board(week_id)
-    await answer_block(message, "events", _format_board(week_id, board), parse_mode="HTML")
+    await personal_reply(message, _format_board(week_id, board), parse_mode="HTML")
 
 
 def _format_board(week_id: str, board: dict) -> str:
@@ -364,7 +358,7 @@ async def lottery_start(message: Message, db: Database, settings: Settings) -> N
     fee = int(tokens[0]) if tokens and tokens[0].isdigit() else 5
     lottery_id, error = await db.create_lottery(message.chat.id, message.from_user.id, fee)
     if not lottery_id:
-        await message.answer(error)
+        await personal_reply(message, error, short=True)
         return
     with keep_in_chat():
         await message.answer(
@@ -382,11 +376,11 @@ async def lottery_draw_cmd(message: Message, db: Database, settings: Settings) -
         return
     lottery = await db.open_lottery(message.chat.id)
     if not lottery:
-        await message.answer("Открытого розыгрыша нет.")
+        await personal_reply(message, "Открытого розыгрыша нет.", short=True)
         return
     ok, error, result = await db.draw_lottery(int(lottery["id"]))
     if not ok or not result:
-        await message.answer(error)
+        await personal_reply(message, error, short=True)
         return
     winner = await db.get_user(int(result["winner_id"]))
     name = person_label(winner, str(result["winner_id"]))
@@ -421,8 +415,8 @@ async def rsvp_join(callback: CallbackQuery, db: Database, settings: Settings) -
         return
     if await db.has_event_rsvp(event_id, callback.from_user.id):
         await callback.answer("Вы уже в списке")
-        await callback.message.answer(
-            f"Вы записаны на «{html.escape(event['title'])}». Отменить участие?",
+        await callback_reply(
+            callback, f"Вы записаны на «{html.escape(event['title'])}». Отменить участие?",
             parse_mode="HTML",
             reply_markup=attendance_action(event_id, callback.from_user.id, cancel=True),
         )
@@ -430,8 +424,8 @@ async def rsvp_join(callback: CallbackQuery, db: Database, settings: Settings) -
     stake = int(event["stake"])
     if stake:
         await callback.answer()
-        await callback.message.answer(
-            f"Запись на «{html.escape(event['title'])}»: залог {stake} 🍪.\n"
+        await callback_reply(
+            callback, f"Запись на «{html.escape(event['title'])}»: залог {stake} 🍪.\n"
             "При отмене записи залог вернётся. При покупке билета он войдёт в оплату.",
             parse_mode="HTML",
             reply_markup=attendance_action(event_id, callback.from_user.id, cancel=False, stake=stake),
@@ -501,8 +495,8 @@ async def event_pay_open(callback: CallbackQuery, db: Database) -> None:
     )
     await callback.answer()
     with keep_in_chat():
-        await callback.message.answer(
-            text[:3500],
+        await callback_reply(
+            callback, text[:3500],
             parse_mode="HTML",
             reply_markup=event_pay_keyboard(event_id, price),
         )
@@ -528,10 +522,11 @@ async def event_pay_confirm(callback: CallbackQuery, db: Database) -> None:
     from community_bot.posting import event_pay_confirm_keyboard
 
     await callback.answer()
-    await callback.message.answer(
-        f"Билет стоит {price} 🍪. Внесён залог: {deposit} 🍪.\nСпишется: {charge} 🍪. "
+    await callback_reply(
+        callback, f"Билет стоит {price} 🍪. Внесён залог: {deposit} 🍪.\nСпишется: {charge} 🍪. "
         + (f"Вернётся остаток залога: {refund} 🍪. " if refund else "") + "Подтвердить оплату?",
         reply_markup=event_pay_confirm_keyboard(f"{event_id}:{price}"),
+        edit=callback.message.chat.type in GROUP_TYPES,
     )
 
 
@@ -561,13 +556,15 @@ async def event_pay_charge(callback: CallbackQuery, db: Database) -> None:
         return
     await callback.answer("Участие оплачено.")
     result = f"Списано {charged} 🍪." if charged >= 0 else f"Возвращён остаток залога {-charged} 🍪."
-    try:
-        await callback.message.edit_text(
-            f"✅ Участие оплачено. {result}",
-            reply_markup=None,
-        )
-    except Exception:
-        await callback.message.answer(f"✅ Участие оплачено. {result}")
+    text = f"✅ Участие оплачено. {result}"
+    if callback.message.chat.type in GROUP_TYPES:
+        await callback_reply(callback, text, short=True)
+        await close_panel(callback.message, callback.from_user.id)
+    else:
+        try:
+            await callback.message.edit_text(text, reply_markup=None)
+        except TelegramAPIError:
+            await callback_reply(callback, text)
     from community_bot.notify import emit
 
     await emit(
@@ -622,14 +619,10 @@ async def captcha_new_members(message: Message, db: Database, bot: Bot, settings
                 reply_markup=_captcha_markup(message.chat.id),
             )
         except _TG_ERRORS:
-            from community_bot.group_message_close import group_message_actors
-
-            with group_message_actors(member.id):
-                await message.answer(
-                    f"{user_link(member.id, member.full_name)}, подтвердите, что вы человек.",
-                    parse_mode="HTML",
-                    reply_markup=_captcha_markup(message.chat.id),
-                )
+            await personal_reply(
+                message, "Подтвердите, что вы человек.", actor=member,
+                reply_markup=_captcha_markup(message.chat.id),
+            )
 
 
 @router.callback_query(F.data.startswith("captcha:ok:"))

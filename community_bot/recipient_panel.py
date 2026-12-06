@@ -1,6 +1,6 @@
 """Rich controls for a single recipient inside a Telegram group."""
 
-from aiogram.exceptions import TelegramBadRequest, TelegramNotFound
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramNotFound
 from aiogram.types import EphemeralMessageParameters, InlineKeyboardButton, InlineKeyboardMarkup, InputRichMessage
 
 from community_bot.private_rich import text_blocks
@@ -30,6 +30,7 @@ def _controls(markup, user_id):
 
 async def send_panel(
     message, user_id, text, *, reply_markup=None, parse_mode=None, rich=None, photo=None, callback_id=None,
+    link_preview_options=None, reply_parameters=None,
 ):
     if message.chat.type not in GROUP_TYPES:
         return await message.answer(text, reply_markup=reply_markup, parse_mode=parse_mode)
@@ -41,7 +42,10 @@ async def send_panel(
         ),
         "message_thread_id": message.message_thread_id if getattr(message, "is_topic_message", False) else None,
     }
-    if callback_id is None and getattr(message, "ephemeral_message_id", None) is not None and message.from_user:
+    if reply_parameters is not None:
+        options["reply_parameters"] = reply_parameters
+    if (reply_parameters is None and callback_id is None
+            and getattr(message, "ephemeral_message_id", None) is not None and message.from_user):
         if message.from_user.id == user_id:
             options["reply_parameters"] = message.as_reply_parameters()
     markup = _controls(reply_markup, user_id)
@@ -60,12 +64,17 @@ async def send_panel(
             except (TelegramBadRequest, TelegramNotFound):
                 pass
         try:
-            return await bot.send_message(chat_id, text, parse_mode=parse_mode, reply_markup=markup, **options)
+            return await bot.send_message(
+                chat_id, text, parse_mode=parse_mode, reply_markup=markup,
+                link_preview_options=link_preview_options, **options,
+            )
         except (TelegramBadRequest, TelegramNotFound):
             return None
 
 
-async def edit_panel(message, user_id, text, *, reply_markup=None, parse_mode=None, rich=None, photo=None):
+async def edit_panel(
+    message, user_id, text, *, reply_markup=None, parse_mode=None, rich=None, photo=None, callback_id=None,
+):
     if panel_recipient(message) == user_id:
         bot = message.bot
         target = (message.chat.id, user_id, message.ephemeral_message_id)
@@ -87,4 +96,50 @@ async def edit_panel(message, user_id, text, *, reply_markup=None, parse_mode=No
         except (TelegramBadRequest, TelegramNotFound) as error:
             if "message is not modified" in str(error).casefold():
                 return
-    await send_panel(message, user_id, text, reply_markup=reply_markup, parse_mode=parse_mode, rich=rich, photo=photo)
+    return await send_panel(
+        message, user_id, text, reply_markup=reply_markup, parse_mode=parse_mode,
+        rich=rich, photo=photo, callback_id=callback_id,
+    )
+
+
+async def personal_reply(message, text, *, actor=None, short=False, callback_id=None, **kwargs):
+    """Send an ordinary DM or a reply addressed to the triggering participant."""
+    if message.chat.type not in GROUP_TYPES:
+        return await message.answer(text, **kwargs)
+    actor = actor or message.from_user
+    if not actor or actor.is_bot:
+        return None
+    if short:
+        from community_bot.recipient_errors import expire_error
+
+        sent = await send_panel(message, actor.id, text, callback_id=callback_id, **kwargs)
+        expire_error(message.bot, sent, actor.id)
+        return sent
+    return await send_panel(message, actor.id, text, callback_id=callback_id, **kwargs)
+
+
+async def callback_reply(callback, text, *, edit=False, short=False, **kwargs):
+    message = callback.message
+    if message is None:
+        return None
+    if not edit:
+        return await personal_reply(
+            message, text, actor=callback.from_user, short=short, callback_id=getattr(callback, "id", None), **kwargs,
+        )
+    if message.chat.type in GROUP_TYPES:
+        return await edit_panel(
+            message, callback.from_user.id, text, callback_id=getattr(callback, "id", None), **kwargs,
+        )
+    from community_bot.blocks import edit_block
+
+    return await edit_block(message, text, **kwargs)
+
+
+async def close_panel(message, user_id):
+    """Close the recipient’s ephemeral message."""
+    if panel_recipient(message) != user_id:
+        return
+    try:
+        await message.bot.delete_ephemeral_message(message.chat.id, user_id, message.ephemeral_message_id)
+    except (TelegramAPIError, OSError, TimeoutError):
+        pass

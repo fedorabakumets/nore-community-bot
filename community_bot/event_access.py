@@ -9,6 +9,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 from community_bot.aliases import command_or_alias
 from community_bot.helpers import has_permission, register_telegram_user, user_link
 from community_bot.permissions import PERM_EVENT_PARTICIPANTS
+from community_bot.recipient_panel import callback_reply, personal_reply
 
 router = Router(name="event_access")
 
@@ -37,9 +38,10 @@ async def open_event_purchase(callback, db):
         return
     ok, error = await db.add_rsvp(event_id, callback.from_user.id, 0, kind="rsvp")
     await callback.answer()
-    await callback.message.answer(
-        f"🎟 <b>{html.escape(event['title'])}</b>\n"
+    await callback_reply(
+        callback, f"🎟 <b>{html.escape(event['title'])}</b>\n"
         + ("Это мероприятие бесплатное, вы записаны в список участников!" if ok else error), parse_mode="HTML",
+        short=True,
     )
     from community_bot.rsvp import event_lock, refresh_event_markup
 
@@ -86,14 +88,14 @@ async def roster(db, event_id, page=0, ledger=False):
 @router.message(command_or_alias("participants"))
 async def participants(message: Message, db, settings):
     if not message.from_user or not await has_permission(db, settings, message.from_user.id, PERM_EVENT_PARTICIPANTS):
-        await message.answer("Недостаточно прав: нужен доступ к участникам мероприятий.")
+        await personal_reply(message, "Недостаточно прав: нужен доступ к участникам мероприятий.")
         return
     event = await current_event(db)
     if not event:
-        await message.answer("Сейчас нет опубликованного мероприятия.")
+        await personal_reply(message, "Сейчас нет опубликованного мероприятия.")
         return
     text, markup = await roster(db, event['event_id'])
-    await message.answer(text, parse_mode="HTML", reply_markup=markup)
+    await personal_reply(message, text, parse_mode="HTML", reply_markup=markup)
 
 
 @router.callback_query(F.data.startswith("eventlist:"))
@@ -106,4 +108,4 @@ async def participant_page(callback: CallbackQuery, db, settings):
         return
     text, markup = await roster(db, event_id, int(page), bool(int(mode)))
     await callback.answer()
-    await callback.message.answer(text, parse_mode="HTML", reply_markup=markup)
+    await callback_reply(callback, text, parse_mode="HTML", reply_markup=markup, edit=True)

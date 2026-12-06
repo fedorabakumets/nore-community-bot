@@ -1,5 +1,5 @@
 import asyncio
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -216,7 +216,7 @@ async def test_concurrent_video_messages_only_apply_one_paid_value(db):
 async def test_gift_requires_confirmation_and_only_delivers_once(db, monkeypatch):
     await db.ensure_user(8, telegram_name="Борис")
     await db.upsert_shop_item("rep_shield", price=10, enabled=1)
-    message = SimpleNamespace(answer=AsyncMock())
+    message = SimpleNamespace(chat=SimpleNamespace(type="private"), answer=AsyncMock())
     await life._confirm_gift(message, db, 7, await db.get_user(8), "rep_shield", 12)
     assert (await db.get_user(7))["cookies"] == 150
     data = message.answer.call_args.kwargs["reply_markup"].inline_keyboard[0][0].callback_data
@@ -229,11 +229,14 @@ async def test_gift_requires_confirmation_and_only_delivers_once(db, monkeypatch
 
 async def test_legacy_event_amount_cannot_charge_without_published_event(db, monkeypatch):
     state = Flow(flex_item="event_pass", flex_discount=0)
-    message = SimpleNamespace(from_user=User(id=7, is_bot=False, first_name="Анна"), text="30", answer=AsyncMock())
+    message = SimpleNamespace(
+        chat=SimpleNamespace(type="private"), from_user=User(id=7, is_bot=False, first_name="Анна"),
+        text="30", answer=AsyncMock(),
+    )
     await group.finish_flexible_purchase(message, state, db, settings(), SimpleNamespace())
     assert (await db.get_user(7))["cookies"] == 150
     data = message.answer.call_args.kwargs["reply_markup"].inline_keyboard[0][0].callback_data
-    monkeypatch.setattr(group, "edit_block", AsyncMock())
+    monkeypatch.setattr(group, "callback_reply", AsyncMock())
     import community_bot.notify as notify
 
     monkeypatch.setattr(notify, "vitrine_consumed", AsyncMock())
@@ -246,7 +249,7 @@ async def test_legacy_event_amount_cannot_charge_without_published_event(db, mon
 async def test_actual_shop_callbacks_with_double_click_only_charge_once(db, monkeypatch):
     await db.upsert_shop_item("rep_shield", price=12)
     edited = AsyncMock()
-    monkeypatch.setattr(group, "edit_block", edited)
+    monkeypatch.setattr(group, "callback_reply", edited)
     import community_bot.notify as notify
 
     monkeypatch.setattr(notify, "vitrine_consumed", AsyncMock())
@@ -394,7 +397,7 @@ async def test_wallet_history_has_complete_pages_and_local_times(db, monkeypatch
     for i in range(10):
         await db.add_cookies(7, i + 1, "subscription_freebie")
     edited = AsyncMock()
-    monkeypatch.setattr(wallet, "edit_block", edited)
+    monkeypatch.setattr(wallet, "callback_reply", edited)
     await wallet.wallet_history(callback_for("wallet:history"), db, settings())
     text = edited.call_args.args[1]
     assert text.count("<i>") == 5

@@ -35,6 +35,7 @@ from community_bot.ephemeral import delete_user_command
 from community_bot.pet_care import care_error
 from community_bot.pet_progress import VIDEO_DAILY_LIMIT, moscow_now
 from community_bot.recipient_errors import message_error, send_error
+from community_bot.recipient_panel import personal_reply
 from community_bot.song_worker import MAX_FILE_BYTES, Song, SongError
 
 router = Router(name="song_requests")
@@ -381,7 +382,10 @@ async def send_song(bot, db: Database, choice: Choices, song: Song) -> None:
                 await _mark_sent(db, choice)
                 return sent.audio
 
-        status = await bot.send_message(choice.chat_id, f"🎧 Загружаю: {song.artist} — {song.title}")
+        status = await send_error(
+        bot, choice.chat_id, choice.user_id, f"🎧 Загружаю: {song.artist} — {song.title}",
+        deduplicate=False, dismissible=True,
+    )
         try:
             with tempfile.TemporaryDirectory(prefix="nora-song-") as temp:
                 path = await download_song(song, temp)
@@ -493,7 +497,7 @@ async def request_song(message: Message, settings: Settings, db: Database) -> No
                               callback_data=f"song:{key}:{i}")]
         for i, song in enumerate(tracks)
     ]
-    await message.answer("🎵 Выбери песню:", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+    await personal_reply(message, "🎵 Выбери песню:", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
     if message.chat.type != "private":
         await delete_user_command(message, message.bot)
 

@@ -39,22 +39,22 @@ MAX_RECENT = 1024
 _expirations: dict[tuple[int, int, int, int], Task[None]] = {}
 
 
-async def _delete_error_later(bot, chat_id: int, user_id: int, ephemeral_id: int) -> None:
-    await sleep(ERROR_TTL)
+async def _delete_error_later(bot, chat_id: int, user_id: int, ephemeral_id: int, ttl: float) -> None:
+    await sleep(ttl)
     with suppress(TelegramAPIError, OSError, TimeoutError):
         await bot.delete_ephemeral_message(
             chat_id=chat_id, receiver_user_id=user_id, ephemeral_message_id=ephemeral_id,
         )
 
 
-def expire_error(bot, message: Message, user_id: int) -> None:
+def expire_error(bot, message: Message | None, user_id: int, ttl: float = ERROR_TTL) -> None:
     if not isinstance(message, Message) or message.ephemeral_message_id is None:
         return
     chat_id, ephemeral_id = message.chat.id, message.ephemeral_message_id
     key = (id(bot), chat_id, user_id, ephemeral_id)
     if previous := _expirations.get(key):
         previous.cancel()
-    task = _expirations[key] = create_task(_delete_error_later(bot, chat_id, user_id, ephemeral_id))
+    task = _expirations[key] = create_task(_delete_error_later(bot, chat_id, user_id, ephemeral_id, ttl))
 
     def forget(finished: Task[None]) -> None:
         if _expirations.get(key) is finished:

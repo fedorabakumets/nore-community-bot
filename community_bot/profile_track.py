@@ -92,6 +92,7 @@ async def save_from_message(message, db, settings):
     from community_bot.ephemeral import reply_ttl
     from community_bot.helpers import register_telegram_user
     from community_bot.private_rich import standalone_rich_message
+    from community_bot.recipient_panel import personal_reply
     from community_bot.reply_rich import bot_publication
 
     user = message.from_user
@@ -111,11 +112,11 @@ async def save_from_message(message, db, settings):
             try:
                 track = await _build_track(message, audio, document)
             except ValueError as error:
-                await message.reply(str(error), allow_sending_without_reply=True)
+                await personal_reply(message, str(error), short=True)
                 return
             except (TelegramAPIError, TimeoutError, OSError):
-                await message.reply(
-                    "Не удалось открыть аудиофайл. Попробуй отправить его ещё раз.", allow_sending_without_reply=True,
+                await personal_reply(
+                    message, "Не удалось открыть аудиофайл. Попробуй отправить его ещё раз.", short=True,
                 )
                 return
             async with db.connect() as conn:
@@ -130,7 +131,7 @@ async def save_from_message(message, db, settings):
                     (track_key(user.id), json.dumps(track, ensure_ascii=False)),
                 )
                 await conn.commit()
-            await message.reply("🎵 Трек в профиле обновлён.", allow_sending_without_reply=True)
+            await personal_reply(message, "🎵 Трек в профиле обновлён.", short=True)
 
 
 async def _build_track(message, audio, document):
@@ -158,9 +159,16 @@ async def _build_track(message, audio, document):
             valid = len(data) >= 12 and data[4:8] == b"ftyp"
         if not valid:
             raise ValueError("Файл не удалось распознать как MP3 или M4A.")
-        sent = await message.reply_audio(
-            BufferedInputFile(data, filename="track" + ext), allow_sending_without_reply=True,
-        )
+        upload = BufferedInputFile(data, filename="track" + ext)
+        if message.chat.type == "private":
+            sent = await message.reply_audio(upload, allow_sending_without_reply=True)
+        else:
+            from aiogram.types import EphemeralMessageParameters
+
+            sent = await message.answer_audio(
+                upload,
+                ephemeral_message_parameters=EphemeralMessageParameters(receiver_user_id=message.from_user.id),
+            )
         audio = sent.audio
         if not audio:
             raise ValueError("Telegram не распознал аудио в этом файле.")

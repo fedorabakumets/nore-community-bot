@@ -101,6 +101,7 @@ from community_bot.permissions import (
 )
 from community_bot.private_rich import fresh_private_panel, send_private_copy, standalone_rich_message
 from community_bot.profile_fields import parse_birth_date, profile_age
+from community_bot.recipient_panel import GROUP_TYPES, callback_reply, personal_reply
 from community_bot.restart import play_countdown, try_begin
 from community_bot.routers.flows import restore_private_menu
 from community_bot.staff_guide import STAFF_GUIDE_VERSION, staff_guide_text
@@ -250,11 +251,23 @@ async def emergency_stop_confirm(
 async def start(message: Message, state: FSMContext, db: Database, settings: Settings) -> None:
     if not message.from_user:
         return
+    if message.chat.type in GROUP_TYPES:
+        await _group_registration_link(message, message.from_user)
+        return
     payload = (message.text or "").partition(" ")[2].strip()
     if message.chat.type == "private":
         from community_bot.private_rich import reopen_private_panel
 
         reopen_private_panel()
+        amount = payload.removeprefix("sbp_")
+        if payload.startswith("sbp_") and amount.isascii() and amount.isdecimal() and len(amount) <= 8:
+            from community_bot.access import private_allowed
+            from community_bot.routers.group import open_sbp_payment
+
+            actor = await register_telegram_user(db, message.from_user)
+            if await private_allowed(db, settings, actor["user_id"]):
+                await open_sbp_payment(message, state, db, int(amount))
+                return
         from community_bot.birthday import (
             SPECIAL_DAY,
             SPECIAL_USERNAME,
@@ -381,17 +394,16 @@ async def menu_question(
 async def menu_shop(callback: CallbackQuery, db: Database, settings: Settings) -> None:
     if not callback.message or not callback.from_user:
         return
-    from community_bot.blocks import replace_block
     from community_bot.routers.group import _shop_home_markup, _shop_home_text
 
     user = await register_telegram_user(db, callback.from_user)
     await callback.answer()
-    await replace_block(
-        callback.message,
-        "shop",
+    await callback_reply(
+        callback,
         await _shop_home_text(db, user, settings),
         parse_mode="HTML",
         reply_markup=await _shop_home_markup(db),
+        edit=True,
     )
 
 
@@ -1227,7 +1239,20 @@ async def admin_inactive(callback: CallbackQuery, db: Database, settings: Settin
     )
 
 
+async def _group_registration_link(
+    message: Message, user: User, *, text="Анкета и личное меню открываются в личке с Норой.",
+) -> None:
+    username = (await message.bot.me()).username
+    markup = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="Открыть Нору", url=f"https://t.me/{username}?start=private"),
+    ]]) if username else None
+    await personal_reply(message, text, actor=user, reply_markup=markup)
+
+
 async def _start_application(message: Message, state: FSMContext, db: Database, user: User) -> bool:
+    if message.chat.type in GROUP_TYPES:
+        await _group_registration_link(message, user)
+        return False
     reason = await application_block_reason(db, user.id)
     if reason:
         await state.clear()
@@ -1495,6 +1520,9 @@ async def _send_pending_applications(message: Message, db: Database) -> None:
 @router.message(command_or_alias("applications"))
 async def applications_list(message: Message, db: Database, settings: Settings) -> None:
     if not message.from_user or not await has_permission(db, settings, message.from_user.id, PERM_APPLICATIONS):
+        return
+    if message.chat.type in GROUP_TYPES:
+        await _group_registration_link(message, message.from_user, text="Очередь анкет открывается в личке с Норой.")
         return
     await _send_pending_applications(message, db)
 
@@ -3219,6 +3247,9 @@ async def open_ticket(
 ) -> None:
     actor = actor or message.from_user
     if not actor or actor.is_bot:
+        return
+    if message.chat.type in GROUP_TYPES:
+        await _group_registration_link(message, actor, text="Напиши Норе в личку, чтобы открыть тикет.")
         return
     await register_telegram_user(db, actor)
     ticket_id, created = await db.get_or_create_ticket(actor.id)

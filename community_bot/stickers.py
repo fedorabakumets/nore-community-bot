@@ -117,8 +117,11 @@ async def send_pack_invitation(message, bot) -> bool:
     markup = InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(text="Добавить стикеры Норы", url=STICKER_PACK_URL),
     ]])
+    from community_bot.recipient_panel import GROUP_TYPES, personal_reply
+
     try:
-        await message.answer(
+        await personal_reply(
+            message,
             "😎 <b>Бабушка теперь и в стикерах</b>\n\n"
             "Когда слов уже мало: «Ну погоди», «Я всё» или просто «Это база». "
             "Забирайте набор и отправляйте бабушку в свои чаты.",
@@ -127,6 +130,8 @@ async def send_pack_invitation(message, bot) -> bool:
     except Exception as error:
         logger.warning("Sticker invitation failed: %s", type(error).__name__)
         return False
+    if message.chat.type in GROUP_TYPES:
+        return True
     try:
         pack = await bot.get_sticker_set(name=STICKER_PACK_NAME)
         if pack.stickers:

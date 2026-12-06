@@ -30,6 +30,7 @@ from community_bot.music_library import (
 )
 from community_bot.private_rich import standalone_rich_message
 from community_bot.profile_track import audio_block
+from community_bot.recipient_panel import personal_reply
 from community_bot.reply_rich import bot_publication
 
 
@@ -99,19 +100,19 @@ async def show_tracks(message: Message, db: Database, settings: Settings):
         return
     person, args, explicit = await resolve_command_target(message, db)
     if args or (explicit and not person):
-        await message.answer("Не нашла участника. Используй Нора треки @username.")
+        await personal_reply(message, "Не нашла участника. Используй Нора треки @username.", short=True)
         return
     owner = int(person["user_id"]) if person else uid
     if not await can_read_library(db, settings, uid, owner):
-        await message.answer("🔒 Коллекция закрыта или недоступна.")
+        await personal_reply(message, "🔒 Коллекция закрыта или недоступна.", short=True)
         return
     try:
         await deliver(message.bot, db, uid, owner)
     except TelegramAPIError:
-        await message.answer("Открой личный чат с Норой, нажми «Старт» и повтори команду.")
+        await personal_reply(message, "Открой личный чат с Норой, нажми «Старт» и повтори команду.", short=True)
         return
     if message.chat.type != "private":
-        await message.answer("🎧 Отправила треки тебе в личку.")
+        await personal_reply(message, "🎧 Отправила треки тебе в личку.", short=True)
 
 
 async def edit_profile_library(message, db, uid, page=0):

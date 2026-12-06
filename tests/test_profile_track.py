@@ -37,7 +37,7 @@ async def test_reply_replaces_profile_audio_and_uses_same_file_in_both_profiles(
                        text=command, reply_to_message=source).as_(bot)
 
     replies = AsyncMock()
-    monkeypatch.setattr(Message, "reply", replies)
+    bot.send_rich_message = replies
     for i, command in enumerate(("Нора добавить", "добавить", "+"), 2):
         message = telegram_file(f"audio_{i}", command, i)
         assert track_command(message)
@@ -46,6 +46,9 @@ async def test_reply_replaces_profile_audio_and_uses_same_file_in_both_profiles(
     track = await get_track(db, user.id)
     assert track["file_id"] == "audio_4"
     assert replies.await_count == 3
+    assert {sent.kwargs["ephemeral_message_parameters"].receiver_user_id for sent in replies.await_args_list} == {
+        user.id,
+    }
 
     bot.send_rich_message = AsyncMock(return_value=message)
     await send_group_profile(message, db, settings, await db.get_user(user.id), user.id)

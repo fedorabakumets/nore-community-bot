@@ -62,7 +62,6 @@ from community_bot.audit import (
     parse_warn_args,
     person_label,
 )
-from community_bot.blocks import answer_block, edit_block
 from community_bot.bot_identity import is_bot
 from community_bot.config import COOKIE_PAYMENT_MESSAGE_QR, COOKIE_PAYMENT_URL, Settings
 from community_bot.database import Database
@@ -87,7 +86,6 @@ from community_bot.group_profile import LIKE_PREFIX, refresh_group_profile
 from community_bot.helpers import (
     BOT_REPLY_TTL,
     can_manage_user,
-    delete_later,
     display_name,
     effective_role,
     has_permission,
@@ -138,7 +136,14 @@ from community_bot.recipient_errors import (
     send_error,
     send_reputation_error,
 )
-from community_bot.recipient_panel import GROUP_TYPES, edit_panel, send_panel
+from community_bot.recipient_panel import (
+    GROUP_TYPES,
+    callback_reply,
+    close_panel,
+    panel_recipient,
+    personal_reply,
+    send_panel,
+)
 from community_bot.reply_rich import bot_publication
 from community_bot.reputation_chat_access import sync_reputation_chat_access
 from community_bot.shop_catalog import (
@@ -483,19 +488,28 @@ async def _respond(
     return await message.reply(text, **kwargs)
 
 
-async def _delete_later(message: Message, delay: float = BOT_REPLY_TTL) -> None:
-    await delete_later(message, delay)
+async def _sanction_details(message: Message, target_id: int, details: str, *, public_notice=None) -> None:
+    if message.chat.type not in GROUP_TYPES:
+        await _respond(message, details, parse_mode="HTML")
+        return
+    await personal_reply(message, details, parse_mode="HTML", short=True)
+    if message.from_user and target_id != message.from_user.id:
+        await send_error(
+            message.bot, message.chat.id, target_id, details, parse_mode="HTML", dismissible=True,
+            message_thread_id=message.message_thread_id if message.is_topic_message else None,
+        )
+    if public_notice:
+        await _respond(message, public_notice, parse_mode="HTML")
 
 
 async def _private_chat_notice(message: Message, bot: Bot) -> None:
     me = await bot.get_me()
     builder = InlineKeyboardBuilder()
     builder.button(text="Открыть бота", url=f"https://t.me/{me.username}?start=private")
-    notice = await message.answer(
-        "Чтобы получить личный ответ, сначала откройте бота и нажмите Start.",
-        reply_markup=builder.as_markup(),
+    await personal_reply(
+        message, "Чтобы получить личный ответ, сначала откройте бота и нажмите Start.",
+        reply_markup=builder.as_markup(), short=True,
     )
-    asyncio.create_task(_delete_later(notice))
 
 
 async def _require_role(message: Message, db: Database, settings: Settings, minimum: str = "moderator") -> str | None:
@@ -720,10 +734,9 @@ async def _delete_message_ids(bot: Bot, chat_id: int, message_ids: list[int]) ->
 
 @router.message(command_or_alias("question"), F.chat.type.in_({"group", "supergroup"}))
 async def question_in_group(message: Message) -> None:
-    notice = await message.reply(
-        "Тикет открывается в личке с ботом: напишите «вопрос» или нажмите «🎫 Тикет»."
+    await personal_reply(
+        message, "Тикет открывается в личке с ботом: напишите «вопрос» или нажмите «🎫 Тикет».", short=True
     )
-    asyncio.create_task(_delete_later(notice))
 
 
 @router.message(command_or_alias("commands", "help"), F.chat.type.in_({"group", "supergroup"}))
@@ -757,7 +770,7 @@ async def cinema_from_chat(message: Message, bot: Bot, settings: Settings, nora_
     except ValueError as error:
         await message_error(message, str(error))
         return
-    await _respond(message, "Ролик в кинотеатре. Открой список «Видео из Telegram» в зале.")
+    await personal_reply(message, "Ролик в кинотеатре. Открой список «Видео из Telegram» в зале.", short=True)
 
 
 @router.message(command_or_alias("pogoda"), F.chat.type.in_({"group", "supergroup"}))
@@ -765,8 +778,8 @@ async def group_weather(message: Message, settings: Settings) -> None:
     from community_bot.morning import weather_reply
 
     now = datetime.now(ZoneInfo(settings.timezone))
-    await message.answer(
-        await weather_reply(now),
+    await personal_reply(
+        message, await weather_reply(now),
         parse_mode="HTML",
         link_preview_options=LinkPreviewOptions(is_disabled=True),
     )
@@ -774,12 +787,12 @@ async def group_weather(message: Message, settings: Settings) -> None:
 
 @router.message(command_or_alias("reputation"), F.chat.type.in_({"group", "supergroup"}))
 async def reputation_help(message: Message) -> None:
-    await answer_block(message, "reputation", REPUTATION_HELP_TEXT, parse_mode="HTML")
+    await personal_reply(message, REPUTATION_HELP_TEXT, parse_mode="HTML")
 
 
 @router.message(command_or_alias("store"), F.chat.type.in_({"group", "supergroup"}))
 async def store_help(message: Message) -> None:
-    await answer_block(message, "shop", STORE_HELP_TEXT, parse_mode="HTML")
+    await personal_reply(message, STORE_HELP_TEXT, parse_mode="HTML")
 
 
 @router.message(command_or_alias("updates"), F.chat.type.in_({"group", "supergroup"}))
@@ -790,7 +803,7 @@ async def group_updates(message: Message, db: Database, settings: Settings) -> N
         return
     from community_bot.updates import updates_text
 
-    await _respond(message, updates_text(), parse_mode="HTML")
+    await personal_reply(message, updates_text(), parse_mode="HTML")
 
 
 @router.message(command_or_alias("admin"), F.chat.type.in_({"group", "supergroup"}))
@@ -900,10 +913,10 @@ async def mute_member(message: Message, db: Database, settings: Settings, bot: B
         target_name=person_label(target),
         default_duration=used_default,
     )
-    await _respond(
-        message,
+    await _sanction_details(
+        message, int(target["user_id"]),
         f"🔇 {_target_display(target)} получает мут на {label}{_sanction_reason_text(reason)}.",
-        parse_mode="HTML",
+        public_notice=f"🔇 {_target_display(target)} получил мут.",
     )
 
 
@@ -956,11 +969,16 @@ async def profile_action(callback: CallbackQuery, db: Database, settings: Settin
         if callback.from_user.id == target_id:
             await callback.answer("Нельзя перевести печеньки самому себе.", show_alert=True)
             return
-        await callback.message.edit_reply_markup(reply_markup=profile_transfer_keyboard(target_id))
-        await callback.answer("Выберите сумму перевода.")
+        await callback.answer()
+        await callback_reply(
+            callback, "Выберите сумму перевода.", reply_markup=profile_transfer_keyboard(target_id),
+        )
         return
     if action == "back":
-        await callback.message.edit_reply_markup(reply_markup=public_profile_keyboard(target_id))
+        if panel_recipient(callback.message) == callback.from_user.id:
+            await close_panel(callback.message, callback.from_user.id)
+        else:
+            await callback.message.edit_reply_markup(reply_markup=public_profile_keyboard(target_id))
         await callback.answer()
         return
     actor = await register_telegram_user(db, callback.from_user)
@@ -1060,18 +1078,17 @@ async def profile_transfer(callback: CallbackQuery, db: Database, settings: Sett
         settings.restricted_reputation_threshold,
     )
     received = amount * (100 - percent) // 100
-    transfer_id = await db.create_transfer(callback.from_user.id, target_id, amount)
-    await callback.message.edit_reply_markup(reply_markup=public_profile_keyboard(target_id))
-    await callback.answer("Подтвердите перевод.")
-    from community_bot.message_widgets import transfer_card
-
-    if await transfer_card(callback.message, target, amount, percent, received, transfer_keyboard(transfer_id)):
+    if received <= 0:
+        await callback.answer("После комиссии получателю ничего не останется.", show_alert=True)
         return
-    await callback.message.answer(
+    transfer_id = await db.create_transfer(callback.from_user.id, target_id, amount)
+    await callback.answer()
+    await callback_reply(
+        callback,
         f"<b>Перевод · {amount} 🍪</b>\nПолучатель: {_target_display(target)}\n"
         f"Комиссия {percent}% (по уровню репутации), пользователь получит {received} 🍪.",
         parse_mode="HTML",
-        reply_markup=transfer_keyboard(transfer_id),
+        reply_markup=transfer_keyboard(transfer_id), edit=True,
     )
 
 
@@ -1156,7 +1173,7 @@ async def unmute_all_members(
         await db.log_admin_action(
             message.from_user.id, "unmute_all", str(chat_id), result, actor_name=message.from_user.full_name,
         )
-    await _respond(message, result)
+    await personal_reply(message, result, short=True)
 
 
 @router.message(command_or_alias("unmute"), F.chat.type.in_({"group", "supergroup"}))
@@ -1182,7 +1199,7 @@ async def unmute_member(message: Message, db: Database, settings: Settings, bot:
         target_name=person_label(target),
         reason=" ".join(args),
     )
-    await _respond(message, f"🔊 Мут с {_target_display(target)} снят.", parse_mode="HTML")
+    await _sanction_details(message, int(target["user_id"]), f"🔊 Мут с {_target_display(target)} снят.")
 
 
 @router.message(command_or_alias("kick"), F.chat.type.in_({"group", "supergroup"}))
@@ -1212,10 +1229,10 @@ async def kick_member(message: Message, db: Database, settings: Settings, bot: B
         target_name=person_label(target),
         reason=reason,
     )
-    await _respond(
-        message,
+    await _sanction_details(
+        message, int(target["user_id"]),
         f"👢 {_target_display(target)} исключён из чата · {html.escape(reason)}.",
-        parse_mode="HTML",
+        public_notice=f"👢 {_target_display(target)} исключён из чата.",
     )
 
 
@@ -1277,11 +1294,11 @@ async def ban_member(message: Message, db: Database, settings: Settings, bot: Bo
         reason=reason,
         default_duration=used_default,
     )
-    await _respond(
-        message,
-        f"⛔ {_target_display(target)} заблокирован на {label}{_sanction_reason_text(reason)}."
-        + (" Профиль и прогресс сброшены." if resets_account else ""),
-        parse_mode="HTML",
+    await _sanction_details(
+        message, int(target["user_id"]),
+        (f"⛔ {_target_display(target)} заблокирован на {label}{_sanction_reason_text(reason)}."
+        + (" Профиль и прогресс сброшены." if resets_account else "")),
+        public_notice=f"⛔ {_target_display(target)} заблокирован.",
     )
 
 
@@ -1320,7 +1337,7 @@ async def unban_member(message: Message, db: Database, settings: Settings, bot: 
         target_name=person_label(stored, str(target_id)),
         reason=reason,
     )
-    await _respond(message, f"Пользователь разблокирован · {html.escape(reason)}.")
+    await _sanction_details(message, target_id, f"Пользователь разблокирован · {html.escape(reason)}.")
 
 
 async def _can_use_rule_commands(message: Message, db: Database, settings: Settings) -> bool:
@@ -1363,7 +1380,7 @@ async def punish_by_rule(message: Message, db: Database, settings: Settings, bot
     async with _rule_sanction_lock:
         result = await _apply_rule_case(message, db, settings, bot, actor, target, codes, private, reply)
     if isinstance(result, str):
-        await _respond(message, result, parse_mode=None)
+        await personal_reply(message, result, parse_mode=None, short=True)
         return
 
     case_id, decision, kept_mute = result
@@ -1386,9 +1403,11 @@ async def punish_by_rule(message: Message, db: Database, settings: Settings, bot
         notice = "" if delivered else "\nУчастнику не удалось доставить сообщение в личку."
     else:
         notice = "\nОбжалование: напишите «вопрос» боту в течение 24 часов."
-    await _respond(
-        message, f"{_target_display(target)} · {reference}\n{sanction}.{notice}", parse_mode="HTML",
+    await personal_reply(
+        message, f"{_target_display(target)} · {reference}\n{sanction}.{notice}", parse_mode="HTML", short=True,
     )
+    if message.chat.type in GROUP_TYPES and not private:
+        await _respond(message, f"{_target_display(target)} · применена санкция.", parse_mode="HTML")
 
 
 async def _apply_rule_case(
@@ -1492,7 +1511,7 @@ async def void_rule_case(message: Message, db: Database, settings: Settings) -> 
         return
     async with _rule_sanction_lock:
         result = await _void_rule_case(db, settings, actor, audit_id, reason)
-    await _respond(message, result, parse_mode=None)
+    await personal_reply(message, result, parse_mode=None, short=True)
 
 
 async def _void_rule_case(db: Database, settings: Settings, actor: User, audit_id: int, reason: str) -> str:
@@ -1568,11 +1587,11 @@ async def warn_member(message: Message, db: Database, settings: Settings, bot: B
         target_name=person_label(target),
         reason=reason,
     )
-    await _respond(
-        message,
-        f"⚠️ {_target_display(target)} получает предупреждение. Всего: {warnings}."
-        f"{_sanction_reason_text(reason)}{html.escape(mute_note)}",
-        parse_mode="HTML",
+    await _sanction_details(
+        message, int(target["user_id"]),
+        (f"⚠️ {_target_display(target)} получает предупреждение. Всего: {warnings}."
+        f"{_sanction_reason_text(reason)}{html.escape(mute_note)}"),
+        public_notice=f"⚠️ {_target_display(target)} получил предупреждение.",
     )
 
 
@@ -1593,10 +1612,9 @@ async def unwarn_member(message: Message, db: Database, settings: Settings) -> N
         target_name=person_label(target),
         reason=" ".join(args),
     )
-    await _respond(
-        message,
+    await _sanction_details(
+        message, int(target["user_id"]),
         f"✅ С {_target_display(target)} снято предупреждение. Осталось: {warnings}.",
-        parse_mode="HTML",
     )
 
 
@@ -1628,7 +1646,7 @@ async def purge_chat(message: Message, db: Database, settings: Settings, bot: Bo
         target_name=str(message.chat.id),
         reason=reason,
     )
-    await _respond(message, f"🧹 Удалено сообщений: {removed} · {html.escape(reason)}")
+    await personal_reply(message, f"🧹 Удалено сообщений: {removed} · {html.escape(reason)}", short=True)
 
 
 @router.message(command_or_alias("botsweep"), F.chat.type.in_({"group", "supergroup"}))
@@ -1659,7 +1677,7 @@ async def sweep_bot_messages(message: Message, db: Database, settings: Settings,
         target_name=str(message.chat.id),
         reason=reason,
     )
-    await _respond(message, f"🤖 Удалено сообщений бота: {removed} · {html.escape(reason)}")
+    await personal_reply(message, f"🤖 Удалено сообщений бота: {removed} · {html.escape(reason)}", short=True)
 
 
 @router.message(command_or_alias("role"), F.chat.type.in_({"group", "supergroup"}))
@@ -1696,10 +1714,10 @@ async def change_role(message: Message, db: Database, settings: Settings) -> Non
         target_name=person_label(target),
         reason=str(role["name"]),
     )
-    await _respond(
-        message,
-        f"Роль {_target_display(target)}: {html.escape(str(role['name']))}.",
+    await personal_reply(
+        message, f"Роль {_target_display(target)}: {html.escape(str(role['name']))}.",
         parse_mode="HTML",
+        short=True,
     )
 
 
@@ -1760,10 +1778,8 @@ async def show_shop(message: Message, db: Database, settings: Settings) -> None:
     if not message.from_user:
         return
     user = await register_telegram_user(db, message.from_user)
-    sent = await answer_block(
-        message,
-        "shop",
-        await _shop_home_text(db, user, settings),
+    sent = await personal_reply(
+        message, await _shop_home_text(db, user, settings),
         parse_mode="HTML",
         reply_markup=await _shop_home_markup(db),
     )
@@ -1777,11 +1793,11 @@ async def shop_home(callback: CallbackQuery, db: Database, settings: Settings) -
     user = await register_telegram_user(db, callback.from_user)
     await callback.answer()
     markup = await _shop_home_markup(db)
-    await edit_block(
-        callback.message,
-        await _shop_home_text(db, user, settings),
+    await callback_reply(
+        callback, await _shop_home_text(db, user, settings),
         parse_mode="HTML",
         reply_markup=markup,
+        edit=True,
     )
 
 
@@ -1812,10 +1828,7 @@ async def shop_category(callback: CallbackQuery, db: Database, settings: Setting
     text = f"{header}{title}\nБаланс: <b>{user['cookies']} 🍪</b>\n\n{intro}"
     await callback.answer()
     markup = shop_category_keyboard(category, prices, items=items)
-    if category == "pets" and callback.message.chat.type in GROUP_TYPES:
-        await edit_panel(callback.message, callback.from_user.id, text, parse_mode="HTML", reply_markup=markup)
-    else:
-        await edit_block(callback.message, text, parse_mode="HTML", reply_markup=markup)
+    await callback_reply(callback, text, parse_mode="HTML", reply_markup=markup, edit=True)
 
 
 @router.callback_query(F.data == "shop:buy_cookies")
@@ -1828,11 +1841,11 @@ async def choose_cookie_pack(callback: CallbackQuery, db: Database) -> None:
     if not callback.message:
         return
     header = shop_header_lines(await db.shop_header())
-    await edit_block(
-        callback.message,
-        cookie_shop_member_text(shop, header),
+    await callback_reply(
+        callback, cookie_shop_member_text(shop, header),
         parse_mode="HTML",
         reply_markup=cookie_packages_keyboard(shop),
+        edit=True,
     )
 
 
@@ -1840,11 +1853,11 @@ async def choose_cookie_pack(callback: CallbackQuery, db: Database) -> None:
 async def buycookies_command(message: Message, db: Database) -> None:
     shop = await db.cookie_shop()
     if not shop.get("enabled"):
-        await message.answer("Покупка печенек временно закрыта.")
+        await personal_reply(message, "Покупка печенек временно закрыта.")
         return
     header = shop_header_lines(await db.shop_header())
-    await message.answer(
-        cookie_shop_member_text(shop, header),
+    await personal_reply(
+        message, cookie_shop_member_text(shop, header),
         parse_mode="HTML",
         reply_markup=cookie_packages_keyboard(shop),
     )
@@ -1863,11 +1876,32 @@ async def begin_sbp_purchase(callback: CallbackQuery, state: FSMContext, db: Dat
     if amount not in packs:
         await callback.answer("Некорректный пакет.", show_alert=True)
         return
+    if callback.message.chat.type in GROUP_TYPES:
+        username = (await callback.bot.me()).username
+        await callback.answer()
+        if username:
+            await callback_reply(
+                callback, "Оплата и чек оформляются в личке с Норой.",
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+                    InlineKeyboardButton(text="Открыть оплату", url=f"https://t.me/{username}?start=sbp_{amount}"),
+                ]]),
+            )
+        return
+    await callback.answer()
+    await open_sbp_payment(callback.message, state, db, amount)
+
+
+async def open_sbp_payment(message: Message, state: FSMContext, db: Database, amount: int) -> None:
+    if message.chat.type != "private":
+        return
+    shop = await db.cookie_shop()
+    if not shop.get("enabled") or amount not in {int(item) for item in shop["packs"]}:
+        await message.answer("Этот пакет сейчас недоступен. Откройте магазин заново.")
+        return
     rubles = amount * int(shop["rate_rub"])
     await state.set_state(CookiePurchase.receipt)
     await state.set_data({"amount": amount, "rubles": rubles})
-    await callback.answer()
-    await callback.message.answer_photo(
+    await message.answer_photo(
         photo=FSInputFile(COOKIE_PAYMENT_MESSAGE_QR),
         caption=(
             f"Вы выбрали <b>{cookies_phrase(amount, case='acc')}</b> ({amount} 🍪). "
@@ -1878,8 +1912,8 @@ async def begin_sbp_purchase(callback: CallbackQuery, state: FSMContext, db: Dat
         parse_mode="HTML",
         reply_markup=sbp_payment_keyboard(COOKIE_PAYMENT_URL),
     )
-    if callback.message.chat.type == "private":
-        await callback.message.answer(
+    if message.chat.type == "private":
+        await message.answer(
             "Чтобы отменить оплату, напишите /close или откройте меню.",
             reply_markup=flow_reply_keyboard(),
         )
@@ -1894,6 +1928,12 @@ async def receive_sbp_receipt(
     bot: Bot,
 ) -> None:
     if not message.from_user:
+        return
+    if message.chat.type != "private":
+        await state.clear()
+        if message.photo or message.document:
+            await delete_user_command(message, bot)
+        await personal_reply(message, "Пришлите чек в личку с Норой через «Купить печеньки».", short=True)
         return
     media_type: str | None = None
     file_id: str | None = None
@@ -2010,8 +2050,8 @@ async def buy_shop_item(
             else f"Ваша скидка уровня — {discount}%; итог бот покажет перед списанием."
         )
         await callback.answer()
-        await callback.message.answer(
-            f"Введите желаемую сумму для {label} в печеньках. {extra}",
+        await callback_reply(
+            callback, f"Введите желаемую сумму для {label} в печеньках. {extra}",
             reply_markup=flow_reply_keyboard() if callback.message.chat.type == "private" else None,
         )
         return
@@ -2028,10 +2068,7 @@ async def buy_shop_item(
         await callback.answer("Цена изменилась. Откройте товар и подтвердите новую цену.", show_alert=True)
         return
     async def show_purchase(text, **kwargs):
-        if (item == "tamagotchi" or item in PET_SUPPLIES) and callback.message.chat.type in GROUP_TYPES:
-            await edit_panel(callback.message, callback.from_user.id, text, **kwargs)
-        else:
-            await edit_block(callback.message, text, **kwargs)
+        await callback_reply(callback, text, edit=True, **kwargs)
 
     if confirmed and intent["payload"].get("gift"):
         from community_bot.routers.life import _deliver_shop
@@ -2079,8 +2116,8 @@ async def buy_shop_item(
         await state.set_state(ProfileEdit.video_avatar)
         await state.set_data({"shop_price": price, "purchase_intent": token})
         await callback.answer()
-        await callback.message.answer(
-            "Отправьте короткое видео для карточки профиля. После сохранения спишется стоимость товара.",
+        await callback_reply(
+            callback, "Отправьте короткое видео для карточки профиля. После сохранения спишется стоимость товара.",
             reply_markup=flow_reply_keyboard() if callback.message.chat.type == "private" else None,
         )
         return
@@ -2138,11 +2175,11 @@ async def buy_shop_item(
         await unlock(db, callback.from_user.id, "shop_first")
         await callback.answer(f"Иммунитет продлён на {hours} ч.")
         fresh = await db.get_user(callback.from_user.id) or user
-        await edit_block(
-            callback.message,
-            await _shop_home_text(db, fresh, settings),
+        await callback_reply(
+            callback, await _shop_home_text(db, fresh, settings),
             parse_mode="HTML",
             reply_markup=await _shop_home_markup(db),
+            edit=True,
         )
         return
     if item == "private_profile" and user.get("profile_private"):
@@ -2198,11 +2235,11 @@ async def buy_shop_item(
     await unlock(db, callback.from_user.id, "shop_first")
     await callback.answer(labels.get(item, "Покупка выполнена."))
     fresh = await db.get_user(callback.from_user.id) or user
-    await edit_block(
-        callback.message,
-        await _shop_home_text(db, fresh, settings),
+    await callback_reply(
+        callback, await _shop_home_text(db, fresh, settings),
         parse_mode="HTML",
         reply_markup=await _shop_home_markup(db),
+        edit=True,
     )
 
 
@@ -2215,16 +2252,16 @@ async def finish_flexible_purchase(
     bot: Bot,
 ) -> None:
     if not message.from_user or not message.text or not message.text.isdigit():
-        await message.answer("Введите сумму целым числом печенек.")
+        await personal_reply(message, "Введите сумму целым числом печенек.")
         return
     base_amount = int(message.text)
     if not 1 <= base_amount <= 1_000_000:
-        await message.answer("Сумма должна быть от 1 до 1 000 000 🍪.")
+        await personal_reply(message, "Сумма должна быть от 1 до 1 000 000 🍪.")
         return
     data = await state.get_data()
     item = str(data.get("flex_item") or "")
     if item not in {"event_pass", "support"}:
-        await message.answer("Откройте оплату заново — списания не было.")
+        await personal_reply(message, "Откройте оплату заново — списания не было.")
         return
     discount = int(data["flex_discount"])
     price = discounted_price(base_amount, discount)
@@ -2233,8 +2270,8 @@ async def finish_flexible_purchase(
     )
     label = "Оплата мероприятия" if item == "event_pass" else "Поддержка развития"
     await state.clear()
-    await message.answer(
-        f"<b>{label}</b>\nВыбрано: {base_amount} 🍪 · скидка {discount}%\n"
+    await personal_reply(
+        message, f"<b>{label}</b>\nВыбрано: {base_amount} 🍪 · скидка {discount}%\n"
         f"Спишется: <b>{price} 🍪</b>. Подтвердите оплату кнопкой.",
         parse_mode="HTML", reply_markup=shop_confirm_keyboard(token, price),
     )
@@ -2243,11 +2280,11 @@ async def finish_flexible_purchase(
 @router.message(ProfileEdit.video_avatar)
 async def save_video_avatar(message: Message, state: FSMContext, db: Database) -> None:
     if not message.from_user or not message.video:
-        await message.answer("Нужно отправить видеофайл как видео, не как документ.")
+        await personal_reply(message, "Нужно отправить видеофайл как видео, не как документ.", short=True)
         return
     data = await state.get_data()
     if not data.get("purchase_intent"):
-        await message.answer("Покупка устарела. Откройте товар заново.")
+        await personal_reply(message, "Покупка устарела. Откройте товар заново.", short=True)
         return
     price = int(data["shop_price"])
     ok, error = await db.buy_item(
@@ -2256,10 +2293,10 @@ async def save_video_avatar(message: Message, state: FSMContext, db: Database) -
     )
     if not ok:
         await state.clear()
-        await message.answer(error)
+        await personal_reply(message, error, short=True)
         return
     await state.clear()
-    await message.answer(f"✅ Видео-профиль установлен. Списано {price} 🍪.")
+    await personal_reply(message, f"✅ Видео-профиль установлен. Списано {price} 🍪.", short=True)
 
 
 @router.message(command_or_alias("givecookies"), F.chat.type.in_({"group", "supergroup"}))
@@ -2289,7 +2326,9 @@ async def admin_give_cookies(message: Message, db: Database, settings: Settings,
         target_name=person_label(target),
         reason=reason,
     )
-    await _respond(message, f"Начислено {amount} 🍪 пользователю {_target_display(target)}.", parse_mode="HTML")
+    await personal_reply(
+        message, f"Начислено {amount} 🍪 пользователю {_target_display(target)}.", parse_mode="HTML", short=True,
+    )
     from community_bot.widget_notifications import Sender, send_service_notification
 
     await send_service_notification(
@@ -2329,10 +2368,10 @@ async def admin_set_cookies(message: Message, db: Database, settings: Settings, 
         target_name=person_label(target),
         reason=reason,
     )
-    await _respond(
-        message,
-        f"Баланс {_target_display(target)} установлен: {amount} 🍪 ({sign}{difference}).",
+    await personal_reply(
+        message, f"Баланс {_target_display(target)} установлен: {amount} 🍪 ({sign}{difference}).",
         parse_mode="HTML",
+        short=True,
     )
     if difference:
         from community_bot.widget_notifications import Sender, send_service_notification
@@ -2349,9 +2388,8 @@ async def freebie_offer(message: Message, settings: Settings) -> None:
     if not settings.freebie_channel_id or not settings.freebie_channel_url:
         await message_error(message, "Бонус за подписку ещё не настроен владельцем.")
         return
-    await _respond(
-        message,
-        "🎁 <b>Бесплатные печеньки</b>\n\n"
+    await personal_reply(
+        message, "🎁 <b>Бесплатные печеньки</b>\n\n"
         "Подпишитесь на канал и нажмите «Проверить подписку». "
         "Золотой уровень получит 10 🍪, остальные — 8 🍪. Награда выдаётся один раз.",
         parse_mode="HTML",
@@ -2384,10 +2422,7 @@ async def freebie_check(callback: CallbackQuery, db: Database, settings: Setting
         return
     await callback.answer(f"Начислено {amount} 🍪!", show_alert=True)
     if callback.message:
-        await callback.message.answer(
-            f"🎁 {user_link(callback.from_user.id, callback.from_user.full_name)} получил {amount} 🍪 за подписку.",
-            parse_mode="HTML",
-        )
+        await callback_reply(callback, f"🎁 Получено {amount} 🍪 за подписку.", short=True)
 
 
 @router.message(command_or_alias("transfer"), F.chat.type.in_({"group", "supergroup"}))
@@ -2422,15 +2457,17 @@ async def _prepare_transfer(
     )
     received = amount * (100 - percent) // 100
     if received <= 0:
-        await _respond(message, "После комиссии получателю ничего не останется. Увеличьте сумму.")
+        await personal_reply(message, "После комиссии получателю ничего не останется. Увеличьте сумму.", short=True)
         return
     transfer_id = await db.create_transfer(message.from_user.id, int(target["user_id"]), amount)
     with keep_in_chat():
         from community_bot.message_widgets import transfer_card
 
-        if await transfer_card(message, target, amount, percent, received, transfer_keyboard(transfer_id)):
+        if message.chat.type == "private" and await transfer_card(
+            message, target, amount, percent, received, transfer_keyboard(transfer_id),
+        ):
             return
-        await _respond(
+        await personal_reply(
             message,
             f"<b>Перевод · {amount} 🍪</b>\nПолучатель: {_target_display(target)}\n"
             f"Комиссия {percent}% (по уровню репутации), пользователь получит {received} 🍪.",
@@ -2448,7 +2485,10 @@ async def confirm_transfer(callback: CallbackQuery, db: Database, settings: Sett
     if decision == "no":
         await db.cancel_transfer(transfer_id, callback.from_user.id)
         await callback.answer("Перевод отменён.")
-        await callback.message.edit_reply_markup(reply_markup=None)
+        if callback.message.chat.type in GROUP_TYPES:
+            await close_panel(callback.message, callback.from_user.id)
+        else:
+            await callback.message.edit_reply_markup(reply_markup=None)
         return
     transfer = await db.fetchone("SELECT * FROM pending_transfers WHERE id = ?", (transfer_id,))
     ok, error, received = await db.complete_transfer(
@@ -2460,8 +2500,11 @@ async def confirm_transfer(callback: CallbackQuery, db: Database, settings: Sett
         await callback.answer(error, show_alert=True)
         return
     await callback.answer("Перевод выполнен.")
-    await callback.message.edit_reply_markup(reply_markup=None)
-    await callback.message.answer(f"✅ Перевод выполнен. Получателю зачислено {received} 🍪.")
+    await callback_reply(callback, f"✅ Перевод выполнен. Получателю зачислено {received} 🍪.", short=True)
+    if callback.message.chat.type in GROUP_TYPES:
+        await close_panel(callback.message, callback.from_user.id)
+    else:
+        await callback.message.edit_reply_markup(reply_markup=None)
     if transfer:
         from community_bot.widget_notifications import Sender, send_service_notification
 

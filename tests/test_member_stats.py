@@ -196,11 +196,11 @@ async def test_chat_rankings_and_stats_use_main_chat_history(env, monkeypatch):
     assert not any(isinstance(call, SendRichMessage) for call in await dispatch("Нора миллионеры"))
     calls = await dispatch("Нора стата @alice", message_thread_id=42, is_topic_message=True)
     post = next(call for call in calls if isinstance(call, SendRichMessage))
-    assert post.message_thread_id == 42
+    assert post.message_thread_id == 42 and post.ephemeral_message_parameters.receiver_user_id == 7
     stats = post.rich_message
     assert stats.blocks[0].text == "📊 Анна <тест>"
     assert [row[1].text.text for row in stats.blocks[1].cells] == [
-        "1", "18 дн. с первого учтённого сообщения", "Тест <кот> · уровень 2",
+        "1", "18 дн. с первого учтённого сообщения",
     ]
     await db.remember_community_join(-100123, 8, "2026-10-01")
     await db.remember_community_join(-100123, 8, "2026-11-02")
@@ -210,14 +210,15 @@ async def test_chat_rankings_and_stats_use_main_chat_history(env, monkeypatch):
     session.fail = lambda method: isinstance(method, SendRichMessage)
     calls = await dispatch("Нора стата", reply_to_message=reply)
     fallback_stats = next(call.text for call in calls if isinstance(call, SendMessage))
-    assert "48 дн.</b>" in fallback_stats and "Тест &lt;кот&gt; · уровень 2" in fallback_stats
+    assert "48 дн.</b>" in fallback_stats and "Тест &lt;кот&gt;" not in fallback_stats
     session.fail = None
     calls = await dispatch("Нора стата @boris")
-    assert any("Статистика скрыта" in call.text for call in calls if isinstance(call, SendMessage))
+    assert any("Статистика скрыта" in repr(call.rich_message.blocks)
+               for call in calls if isinstance(call, SendRichMessage))
     await db.execute("UPDATE users SET profile_private = 0 WHERE user_id = 9")
     calls = await dispatch("Нора стата @boris")
     stats = next(call.rich_message for call in calls if isinstance(call, SendRichMessage))
-    assert stats.blocks[1].cells[-1][1].text.text == "нет"
+    assert len(stats.blocks[1].cells) == 2
 
 
 async def test_music_chart_command_keeps_its_route(env, monkeypatch):

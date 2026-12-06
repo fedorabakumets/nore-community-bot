@@ -15,6 +15,7 @@ from aiogram.methods import (
     SendMessage,
     SendPhoto,
     SendPoll,
+    SendRichMessage,
 )
 from aiogram.types import CallbackQuery, Chat, Message, Update, User
 
@@ -177,7 +178,9 @@ async def test_duplicate_attendance_does_not_cancel_and_explicit_cancellation_is
     await asyncio.gather(attend(app), attend(app))
     assert await app.db.event_participant_count("e-test") == 1
     await attend(app)
-    assert any(isinstance(c, SendMessage) and "Отменить участие?" in c.text for c in app.session.calls)
+    prompt = next(c for c in app.session.calls if isinstance(c, SendRichMessage)
+                  and "Отменить участие?" in repr(c.rich_message.blocks))
+    assert prompt.ephemeral_message_parameters.receiver_user_id == 2
     await click(app, "rsvpc:e-test:2", user_id=3, chat_id=app.settings.community_chat_id)
     assert await app.db.event_participant_count("e-test") == 1
     await click(app, "rsvpc:e-test:2", user_id=2, chat_id=app.settings.community_chat_id)
@@ -209,9 +212,11 @@ async def test_ticket_payment_credits_deposit_once_and_paid_ticket_cannot_be_can
     await app.db.add_cookies(2, 100, "test")
     assert (await app.db.add_rsvp("e-test", 2, 10, kind="rsvp"))[0]
     await click(app, "evpaygo:e-test", user_id=2, chat_id=app.settings.community_chat_id)
-    confirmation = [c for c in app.session.calls if isinstance(c, SendMessage)][-1]
-    assert "Спишется: 20" in confirmation.text
-    data = confirmation.reply_markup.inline_keyboard[0][0].callback_data
+    confirmation = [c for c in app.session.calls if isinstance(c, SendRichMessage)][-1]
+    assert confirmation.ephemeral_message_parameters.receiver_user_id == 2
+    assert "Спишется: 20" in repr(confirmation.rich_message.blocks)
+    data = next(button.callback_data for block in confirmation.rich_message.blocks if block.type == "buttons"
+                for button in block.buttons if (button.callback_data or "").startswith("evpayyes:"))
     await asyncio.gather(*(click(app, data, user_id=2, chat_id=app.settings.community_chat_id) for _ in range(2)))
     assert (await app.db.get_user(2))["cookies"] == 70
     assert await app.db.event_participant_count("e-test") == 1
@@ -272,7 +277,9 @@ async def test_counter_edit_never_schedules_deletion_of_the_original_event_post(
     assert counter(app) == "Я буду (1)"
     assert 50 not in scheduled
     await attend(app)
-    assert scheduled  # The separate, short-lived cancellation prompt still expires normally.
+    prompt = next(c for c in app.session.calls if isinstance(c, SendRichMessage)
+                  and "Отменить участие?" in repr(c.rich_message.blocks))
+    assert prompt.ephemeral_message_parameters.receiver_user_id == 2
     assert 50 not in scheduled
 
 

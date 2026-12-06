@@ -29,6 +29,7 @@ from community_bot.config import Settings
 from community_bot.database import Database
 from community_bot.helpers import display_name, resolve_command_target
 from community_bot.pet_progress import level
+from community_bot.recipient_panel import personal_reply
 from community_bot.reply_rich import bot_publication
 
 router = Router(name="member_stats")
@@ -57,10 +58,10 @@ async def member_stats(message: Message, db: Database, settings: Settings) -> No
         return
     target, args, _ = await resolve_command_target(message, db)
     if not target or args or await is_bot(db, target):
-        await message.answer("Ответьте «Нора стата» участнику или напишите «Нора стата @имя».")
+        await personal_reply(message, "Ответьте «Нора стата» участнику или напишите «Нора стата @имя».")
         return
     if target.get("profile_private"):
-        await message.answer("🔒 Статистика скрыта настройками профиля.")
+        await personal_reply(message, "🔒 Статистика скрыта настройками профиля.")
         return
     uid = int(target["user_id"])
     chat_id = message.chat.id
@@ -82,14 +83,15 @@ async def member_stats(message: Message, db: Database, settings: Settings) -> No
         tenure = f"{_number(days)} дн."
         if since != joined:
             tenure += " с первого учтённого сообщения"
-    pet = await db.get_pet(uid, settle=False)
-    pet_status = f"{pet['name']} · уровень {await level(db, uid) or 1}" if pet else "нет"
     name = display_name(target)
     stats = [
         ("💬 Сообщений в чате", _number(history["messages"] or 0)),
         ("👥 В сообществе", tenure),
-        ("🐾 Питомец", pet_status),
     ]
+    if uid == message.from_user.id:
+        pet = await db.get_pet(uid, settle=False)
+        if pet:
+            stats.append(("🐾 Питомец", f"{pet['name']} · уровень {await level(db, uid) or 1}"))
     rich = InputRichMessage(blocks=[
         InputRichBlockSectionHeading(text=f"📊 {name}", size=2),
         InputRichBlockTable(
@@ -102,15 +104,10 @@ async def member_stats(message: Message, db: Database, settings: Settings) -> No
             is_compact=True,
         ),
     ], skip_entity_detection=True)
-    try:
-        await message.bot.send_rich_message(
-            chat_id, rich_message=rich,
-            message_thread_id=message.message_thread_id if message.is_topic_message else None,
-        )
-    except (TelegramBadRequest, TelegramNotFound):
-        lines = [f"{label} · <b>{html.escape(value)}</b>" for label, value in stats]
-        with bot_publication():
-            await message.answer("\n".join([f"📊 <b>{html.escape(name)}</b>", *lines]), parse_mode="HTML")
+    lines = [f"{label} · <b>{html.escape(value)}</b>" for label, value in stats]
+    await personal_reply(
+        message, "\n".join([f"📊 <b>{html.escape(name)}</b>", *lines]), rich=rich, parse_mode="HTML",
+    )
 
 
 def _period(today: date, period: str) -> tuple[date, str]:

@@ -20,6 +20,14 @@ from community_bot.game_notify import send_game_finale
 from community_bot.group_message_close import group_message_actors
 from community_bot.helpers import register_telegram_user, resolve_command_target, user_link
 from community_bot.keyboards import close_btn, games_menu_keyboard, roulette_invite_keyboard
+from community_bot.recipient_panel import (
+    GROUP_TYPES,
+    callback_reply,
+    close_panel,
+    panel_recipient,
+    personal_reply,
+    send_panel,
+)
 from community_bot.texts import GAMES_HELP_TEXT
 from community_bot.ui_owner import bind_ui_owner
 
@@ -37,12 +45,10 @@ def _player_name(player: dict[str, object]) -> str:
 @router.message(command_or_alias("games"))
 async def games_hub(message: Message, db: Database) -> None:
     if not await db.feature_enabled("games"):
-        await message.answer("Мини-игры временно выключены администрацией.")
+        await personal_reply(message, "Мини-игры временно выключены администрацией.", short=True)
         return
-    sent = await answer_block(
-        message,
-        "games",
-        GAMES_HELP_TEXT,
+    sent = await personal_reply(
+        message, GAMES_HELP_TEXT,
         parse_mode="HTML",
         reply_markup=games_menu_keyboard(),
     )
@@ -54,9 +60,8 @@ async def games_hub(message: Message, db: Database) -> None:
 async def game_rules(callback: CallbackQuery) -> None:
     await callback.answer()
     if callback.message:
-        await answer_block(
-            callback.message,
-            "games",
+        await callback_reply(
+            callback,
             GAMES_HELP_TEXT,
             parse_mode="HTML",
             reply_markup=games_menu_keyboard(),
@@ -67,9 +72,8 @@ async def game_rules(callback: CallbackQuery) -> None:
 async def game_pick_roulette(callback: CallbackQuery) -> None:
     await callback.answer()
     if callback.message:
-        await answer_block(
-            callback.message,
-            "roulette",
+        await callback_reply(
+            callback,
             "🔫 <b>Рулетка</b>\nОтветьте «рулетка» на человека. Бесплатно, 50/50, проигравший в муте 30 минут.",
             parse_mode="HTML",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[[close_btn("ui:close")]]),
@@ -81,30 +85,31 @@ async def roulette_invite(message: Message, db: Database) -> None:
     if not message.from_user:
         return
     if not await db.feature_enabled("games"):
-        await message.answer("Мини-игры временно выключены администрацией.")
+        await personal_reply(message, "Мини-игры временно выключены администрацией.")
         return
     target, args, _ = await resolve_command_target(message, db)
     if not target or args:
-        await message.answer("Ответьте сопернику «Нора рулетка» или напишите «Нора рулетка @имя».")
+        await personal_reply(message, "Ответьте сопернику «Нора рулетка» или напишите «Нора рулетка @имя».")
         return
     if await is_bot(db, target):
-        await message.answer("С ботами играть нельзя.")
+        await personal_reply(message, "С ботами играть нельзя.")
         return
     if int(target["user_id"]) == message.from_user.id:
-        await message.answer("Нельзя сыграть с самим собой.")
+        await personal_reply(message, "Нельзя сыграть с самим собой.")
         return
     await register_telegram_user(db, message.from_user)
     game_id = await db.create_roulette(message.chat.id, message.from_user.id, int(target["user_id"]), 0)
+    text = (
+        f"🔫 {user_link(int(target['user_id']), person_label(target))} — вызов на рулетку от "
+        f"{user_link(message.from_user.id, message.from_user.full_name)}.\n"
+        f"Бесплатно. 50/50. Проигравший молчит {ROULETTE_MUTE_MINUTES} минут."
+    )
+    markup = roulette_invite_keyboard(game_id)
+    if message.chat.type in GROUP_TYPES:
+        await send_panel(message, int(target["user_id"]), text, parse_mode="HTML", reply_markup=markup)
+        return
     with keep_in_chat(), group_message_actors(message.from_user.id, int(target["user_id"])):
-        sent = await answer_block(
-            message,
-            "roulette",
-            f"🔫 {user_link(int(target['user_id']), person_label(target))} — вызов на рулетку от "
-            f"{user_link(message.from_user.id, message.from_user.full_name)}.\n"
-            f"Бесплатно. 50/50. Проигравший молчит {ROULETTE_MUTE_MINUTES} минут.",
-            parse_mode="HTML",
-            reply_markup=roulette_invite_keyboard(game_id),
-        )
+        sent = await answer_block(message, "roulette", text, parse_mode="HTML", reply_markup=markup)
     await remember(db, "roulette", game_id, message.chat.id, sent)
 
 
@@ -124,9 +129,12 @@ async def roulette_decision(callback: CallbackQuery, db: Database, bot: Bot) -> 
     if decision == "decline":
         await db.cancel_roulette(game_id, callback.from_user.id)
         await callback.answer("Отказ.")
-        await callback.message.edit_reply_markup(reply_markup=None)
-        await send_game_finale(callback.message, "🔫 Рулетка отменена: соперник отказался.")
-        expire_game_result(callback.message)
+        if panel_recipient(callback.message) == callback.from_user.id:
+            await close_panel(callback.message, callback.from_user.id)
+        else:
+            await callback.message.edit_reply_markup(reply_markup=None)
+            await send_game_finale(callback.message, "🔫 Рулетка отменена: соперник отказался.")
+            expire_game_result(callback.message)
         return
     winner_id = secrets.choice([int(game["challenger_id"]), int(game["opponent_id"])])
     ok, error, result = await db.settle_roulette(game_id, callback.from_user.id, winner_id)
@@ -147,6 +155,7 @@ async def roulette_decision(callback: CallbackQuery, db: Database, bot: Bot) -> 
             until_date=until,
         )
     await callback.answer("Выстрел.")
+    await close_panel(callback.message, callback.from_user.id)
     winner_name = html.escape(_player_name(winner))
     loser_name = html.escape(_player_name(loser))
     await send_game_finale(

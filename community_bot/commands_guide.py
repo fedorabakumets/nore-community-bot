@@ -57,7 +57,9 @@ async def send_commands_card(message: Message, bot: Bot, *, requester_id: int | 
     rich_message = InputRichMessage(blocks=[
         InputRichBlockPhoto(photo=InputMediaPhoto(media=FSInputFile(COMMANDS_ART))),
         InputRichBlockDetails(summary="📜 Правила сообщества", blocks=[
-            InputRichBlockParagraph(text="«Нора правила» — права участников, правила общения, санкции и порядок обжалования."),
+            InputRichBlockParagraph(
+                text="«Нора правила» — права участников, правила общения, санкции и порядок обжалования.",
+            ),
         ]),
         InputRichBlockDetails(summary="❤️ Лайки и репутация", blocks=[
             InputRichBlockParagraph(
@@ -77,7 +79,9 @@ async def send_commands_card(message: Message, bot: Bot, *, requester_id: int | 
                 text="«Нора топ» открывает рейтинг. Кнопки ❤️ 💬 🍪 переключают лайки, сообщения и печеньки. "
                      "«Нора топ неделя» и «Нора топ месяц» меняют период для сообщений.",
             ),
-            InputRichBlockParagraph(text="«Нора стата @имя» показывает сообщения, дни в чате и уровень питомца."),
+            InputRichBlockParagraph(
+                text="«Нора стата @имя» показывает сообщения и дни в чате. Данные своего питомца видишь только ты.",
+            ),
         ]),
         InputRichBlockDetails(summary="🐾 Нора ИИ и расшифровка", blocks=[
             InputRichBlockParagraph(
@@ -126,6 +130,15 @@ async def send_commands_card(message: Message, bot: Bot, *, requester_id: int | 
             RichMessageButton(text="Закрыть", style="danger", callback_data=CLOSE_COMMANDS_CARD),
         ], align="center"),
     ])
+    if message.chat.type in {"group", "supergroup"}:
+        from community_bot.recipient_panel import send_panel
+
+        await send_panel(
+            message, requester_id, "Открой Mini App Норы, чтобы посмотреть команды.",
+            rich=InputRichMessage(blocks=rich_message.blocks[:-1]),
+            photo=FSInputFile(COMMANDS_ART),
+        )
+        return
     with reply_ttl(None), standalone_rich_message():
         sent = await bot.send_rich_message(
             message.chat.id,

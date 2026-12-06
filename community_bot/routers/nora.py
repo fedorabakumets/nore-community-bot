@@ -40,7 +40,8 @@ from community_bot.pet_progress import level
 from community_bot.pet_video import PetVideoQueue, video_command
 from community_bot.private_rich import standalone_rich_message
 from community_bot.profile_track import save_from_message, track_command
-from community_bot.recipient_errors import message_error
+from community_bot.recipient_errors import expire_error, message_error
+from community_bot.recipient_panel import GROUP_TYPES, personal_reply, send_panel
 from community_bot.reply_rich import bot_publication
 from community_bot.rule_sanctions import BY_CODE, MAX_BAN_DAYS, WARNING_DAYS
 
@@ -95,6 +96,16 @@ async def _respond_to_speech(
                 InputRichBlockDetails(summary=summary, blocks=[InputRichBlockParagraph(text=transcript)]),
                 InputRichBlockButtons(buttons=[dismiss]),
             ], skip_entity_detection=True)
+            if message.chat.type in GROUP_TYPES:
+                prefix = escape(answer) + "\n\n" if answer else ""
+                remaining = max(0, 3900 * 2 - len(prefix.encode("utf-16-le")))
+                content = escape(transcript.encode("utf-16-le")[:remaining].decode("utf-16-le", "ignore"))
+                sent = await send_panel(
+                    message, user_id, f"{prefix}<blockquote expandable>{summary}\n{content}</blockquote>",
+                    parse_mode="HTML", rich=InputRichMessage(blocks=rich.blocks[:-1]),
+                )
+                expire_error(message.bot, sent, user_id, ttl=120)
+                return
             options = {
                 "message_thread_id": message.message_thread_id if message.is_topic_message else None,
                 "reply_parameters": ReplyParameters(message_id=source.message_id, allow_sending_without_reply=True),
@@ -236,12 +247,16 @@ async def nora_address(
     if answer and answer.startswith("Не до конца поняла."):
         await message_error(message, answer, parse_mode="HTML")
     elif answer:
-        with reply_ttl(reply_ttl_seconds(text)):
-            await message.answer(
-                answer,
-                parse_mode="HTML",
-                link_preview_options=LinkPreviewOptions(is_disabled=True),
-            )
+        if message.chat.type in GROUP_TYPES and rule_intent(body) is not None:
+            await personal_reply(message, answer, parse_mode="HTML",
+                                 link_preview_options=LinkPreviewOptions(is_disabled=True))
+        else:
+            with reply_ttl(reply_ttl_seconds(text)):
+                await message.answer(
+                    answer,
+                    parse_mode="HTML",
+                    link_preview_options=LinkPreviewOptions(is_disabled=True),
+                )
     if message.chat.type in {"group", "supergroup"}:
         await delete_user_command(message, message.bot)
 
@@ -634,6 +649,20 @@ async def nora_rules(message: Message, settings: Settings) -> None:
     if message.chat.type != "private" and message.chat.id != settings.community_chat_id:
         return
     contact = "https://t.me/nora_community_bot"
+    if message.chat.type in GROUP_TYPES:
+        rich = build_rules_rich(contact)
+        try:
+            from aiogram.types import EphemeralMessageParameters
+
+            await message.bot.send_rich_message(
+                message.chat.id, rich_message=rich,
+                message_thread_id=message.message_thread_id if message.is_topic_message else None,
+                ephemeral_message_parameters=EphemeralMessageParameters(receiver_user_id=message.from_user.id),
+            )
+        except (TelegramBadRequest, TelegramNotFound):
+            for chunk in _rules_html_chapters():
+                await personal_reply(message, chunk, parse_mode="HTML")
+        return
     options = {"message_thread_id": message.message_thread_id if message.is_topic_message else None}
     with standalone_rich_message(), reply_ttl(180 if message.chat.type != "private" else None), bot_publication():
         try:
@@ -670,4 +699,7 @@ async def custom_command(message: Message) -> None:
     view = get_command(parsed[0])
     if view is None or not view.reply_text:
         return
-    await message.answer(view.reply_text, parse_mode="HTML")
+    if view.scope == "group":
+        await message.answer(view.reply_text, parse_mode="HTML")
+    else:
+        await personal_reply(message, view.reply_text, parse_mode="HTML")

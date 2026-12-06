@@ -7,11 +7,10 @@ import re
 from html import escape
 
 from aiogram import Bot
-from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramNotFound
+from aiogram.exceptions import TelegramAPIError
 from aiogram.types import (
     CallbackQuery,
     InlineKeyboardMarkup,
-    InputRichBlockButtons,
     InputRichBlockParagraph,
     InputRichMessage,
     Message,
@@ -28,7 +27,7 @@ from community_bot.ephemeral import keep_in_chat
 from community_bot.group_profile import FRIEND_PREFIX, refresh_group_profile
 from community_bot.helpers import display_name, user_link
 from community_bot.keyboards import ibtn
-from community_bot.reply_rich import bot_publication
+from community_bot.recipient_panel import close_panel, panel_recipient, send_panel
 
 logger = logging.getLogger(__name__)
 DECISION_PREFIX = "gf:"
@@ -45,27 +44,26 @@ def _mention(user, *, handle=False):
     )
 
 
-async def _send_prompt(message, bot, parts, buttons):
-    params = {
-        "reply_parameters": ReplyParameters(message_id=message.message_id, allow_sending_without_reply=True),
-        "message_thread_id": message.message_thread_id if message.is_topic_message else None,
-    }
-    rich = InputRichMessage(
-        blocks=[InputRichBlockParagraph(text=parts), InputRichBlockButtons(buttons=buttons, align="center")],
-        skip_entity_detection=True,
+async def _send_prompt(message, recipient, parts, buttons):
+    rich = InputRichMessage(blocks=[InputRichBlockParagraph(text=parts)], skip_entity_detection=True)
+    text = "".join(escape(part) if isinstance(part, str) else user_link(part.user.id, part.text) for part in parts)
+    markup = InlineKeyboardMarkup(inline_keyboard=[[
+        ibtn(btn.text, btn.callback_data, btn.style if btn.style != "link" else None) for btn in buttons
+    ]])
+    reply = None
+    if message.message_id:
+        reply = ReplyParameters(message_id=message.message_id, allow_sending_without_reply=True)
+    return await send_panel(
+        message, recipient, text, reply_markup=markup, rich=rich, parse_mode="HTML", reply_parameters=reply,
     )
-    try:
-        await bot.send_rich_message(message.chat.id, rich_message=rich, **params)
-    except (TelegramBadRequest, TelegramNotFound):
-        text = "".join(escape(part) if isinstance(part, str) else user_link(part.user.id, part.text) for part in parts)
-        markup = InlineKeyboardMarkup(inline_keyboard=[[
-            ibtn(btn.text, btn.callback_data, btn.style if btn.style != "link" else None) for btn in buttons
-        ]])
-        with bot_publication():
-            await bot.send_message(message.chat.id, text, parse_mode="HTML", reply_markup=markup, **params)
 
 
 async def _close_prompt(message: Message, result: str):
+    if (recipient := panel_recipient(message)) is not None:
+        await close_panel(message, recipient)
+        return
+    from community_bot.reply_rich import bot_publication
+
     try:
         await message.delete()
     except TelegramAPIError:
@@ -98,7 +96,7 @@ async def group_profile_friend(callback: CallbackQuery, db: Database, settings: 
     if relation and relation["status"] == "accepted":
         token = relation["token"]
         await callback.answer()
-        await _send_prompt(message, bot, ["❗️Вы действительно хотите удалить из друзей ",
+        await _send_prompt(message, uid, ["❗️Вы действительно хотите удалить из друзей ",
                                          _mention(target, handle=True), "?"], [
             RichMessageButton(text="ДА", style="danger", callback_data=f"gf:r:{uid}:{other}:{token}"),
             RichMessageButton(text="Нет", style="link", callback_data=f"gf:n:{uid}:{other}:{token}"),
@@ -120,7 +118,7 @@ async def group_profile_friend(callback: CallbackQuery, db: Database, settings: 
             token = relation["token"]
             requester = await db.get_user(uid)
             with keep_in_chat():
-                await _send_prompt(message, bot, [_mention(target, handle=True), ", ", _mention(requester),
+                await _send_prompt(message, other, [_mention(target, handle=True), ", ", _mention(requester),
                                                   " хочет добавить тебя в друзья."], [
                     RichMessageButton(text="Принять", style="success", callback_data=f"gf:a:{other}:{uid}:{token}"),
                     RichMessageButton(text="Отказаться", style="danger", callback_data=f"gf:d:{other}:{uid}:{token}"),
