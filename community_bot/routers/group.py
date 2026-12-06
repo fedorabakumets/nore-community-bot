@@ -374,6 +374,11 @@ class CommunityModerationMiddleware(BaseMiddleware):
                 and event.chat.type in {"group", "supergroup"}
                 and (not settings.community_chat_id or event.chat.id == settings.community_chat_id)
             ):
+                if event.text and event.text.startswith("/") and not event.via_bot:
+                    from community_bot.routers.profile import PROFILE_LINK_COMMAND
+
+                    if await PROFILE_LINK_COMMAND(event, bot):
+                        return await handler(event, data)
                 flags = {str(row["key"]): bool(int(row["enabled"])) for row in await db.list_feature_flags()}
                 activity_count, rewarded = await db.record_activity(
                     event.from_user.id,

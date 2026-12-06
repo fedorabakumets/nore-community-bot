@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import re
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 from aiogram import F, Router
-from aiogram.exceptions import TelegramBadRequest, TelegramNotFound
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramNotFound
 from aiogram.filters import Command, CommandObject, Filter
 from aiogram.fsm.context import FSMContext
 from aiogram.types import (
@@ -24,9 +24,15 @@ from community_bot.aliases import command_or_alias
 from community_bot.blocks import cover_file, replace_block
 from community_bot.config import Settings
 from community_bot.database import Database
-from community_bot.ephemeral import keep_in_chat
+from community_bot.ephemeral import delete_user_command, keep_in_chat
 from community_bot.group_friendship import DECISION_PREFIX, group_friend_decision, group_profile_friend
-from community_bot.group_profile import FRIEND_PREFIX, _avatar, restore_group_profile_card, send_group_profile
+from community_bot.group_profile import (
+    FRIEND_PREFIX,
+    _avatar,
+    edit_group_profile_rich,
+    restore_group_profile_card,
+    send_group_profile,
+)
 from community_bot.helpers import (
     can_view_profile,
     format_warn_entry,
@@ -49,6 +55,8 @@ from community_bot.private_rich import text_blocks
 from community_bot.profile_fields import PROFILE_LINKS, parse_birth_date
 from community_bot.profile_track import audio_block, get_track
 from community_bot.profile_visibility import visible_fields
+from community_bot.recipient_errors import send_error
+from community_bot.recipient_panel import GROUP_TYPES, send_panel
 from community_bot.reply_rich import bot_publication
 from community_bot.routers.flows import restore_private_menu
 from community_bot.rule_sanctions import active_warnings, case_history
@@ -59,6 +67,7 @@ from community_bot.ui_owner import bind_ui_owner
 router = Router(name="profile")
 register_library_handlers(router)
 
+PROFILE_LINK_COMMAND = Command(*PROFILE_LINKS)
 PROFILE_LINK_CALLBACK = re.compile(r"^gprofile:(tgk|twitch):([0-9]+)$")
 
 
@@ -99,23 +108,42 @@ async def save_profile_music(callback: CallbackQuery, db: Database, settings: Se
 
 
 
-async def _send_profile_link_prompt(message: Message, db: Database, owner_id: int, platform: str) -> None:
+async def _send_profile_link_prompt(
+    message: Message, owner_id: int, platform: str, *, callback_id: str | None = None,
+) -> Message | None:
     link = PROFILE_LINKS[platform]
-    expiry = (datetime.now(UTC) + timedelta(hours=24)).isoformat()
-    with keep_in_chat(), bot_publication():
-        sent = await message.reply(
-            f"🔗 {link.label}: настройка канала для владельца профиля.\n"
-            f"Ответь на это сообщение одной ссылкой {link.example}.\n"
-            f"Чтобы удалить ссылку {link.label}, ответь словом «удалить». Запрос действует 24 часа."
-        )
-    await db.execute(
-        "DELETE FROM profile_tgk_prompts WHERE expires_at <= ?", (datetime.now(UTC).isoformat(),),
+    text = (
+        f"🔗 {link.label}\n"
+        f"Чтобы сохранить или заменить ссылку, отправь /{platform} и ссылку одним сообщением.\n"
+        f"Например: /{platform} {link.example.split(' или ')[0]}\n"
+        f"Чтобы удалить ссылку, отправь /{platform} удалить."
     )
-    await db.execute(
-        "INSERT OR REPLACE INTO profile_tgk_prompts(chat_id,message_id,user_id,expires_at,platform) "
-        "VALUES (?,?,?,?,?)",
-        (sent.chat.id, sent.message_id, owner_id, expiry, platform),
+    return await send_panel(message, owner_id, text, callback_id=callback_id)
+
+
+async def _profile_link_result(message: Message, text: str) -> None:
+    if message.chat.type not in GROUP_TYPES:
+        await message.answer(text)
+        return
+    options = {"message_thread_id": message.message_thread_id if message.is_topic_message else None}
+    if message.ephemeral_message_id is not None:
+        options["reply_parameters"] = message.as_reply_parameters()
+    await send_error(message.bot, message.chat.id, message.from_user.id, text, deduplicate=False, **options)
+
+
+async def _save_profile_link(message: Message, db: Database, platform: str, raw: str) -> bool:
+    link = PROFILE_LINKS[platform]
+    try:
+        url = link.normalize(raw)
+        await db.update_profile(message.from_user.id, link.field, raw)
+    except ValueError as error:
+        await _profile_link_result(message, f"{error}. Попробуй ещё раз: /{platform} ссылка.")
+        return False
+    await _profile_link_result(
+        message, f"✅ Ссылка {link.label} сохранена. Открой профиль, чтобы увидеть её у имени."
+        if url else f"✅ Ссылка {link.label} удалена из профиля.",
     )
+    return True
 
 
 @router.callback_query(F.data.regexp(PROFILE_LINK_CALLBACK))
@@ -132,16 +160,30 @@ async def request_profile_link(callback: CallbackQuery, db: Database) -> None:
     if not await db.get_user(callback.from_user.id):
         await callback.answer("Профиль не найден.", show_alert=True)
         return
-    await _send_profile_link_prompt(callback.message, db, callback.from_user.id, platform)
-    await callback.answer(f"Ответь на сообщение ссылкой на свой канал {label}.")
+    try:
+        prompt = await _send_profile_link_prompt(
+            callback.message, callback.from_user.id, platform, callback_id=callback.id,
+        )
+    except TelegramAPIError:
+        prompt = None
+    await callback.answer(
+        "" if prompt else f"Вызови /{platform}, чтобы настроить ссылку.", show_alert=prompt is None,
+    )
 
 
-@router.message(Command(*PROFILE_LINKS))
+@router.message(PROFILE_LINK_COMMAND)
 async def change_own_profile_link(message: Message, db: Database, command: CommandObject) -> None:
     if not message.from_user:
         return
     await register_telegram_user(db, message.from_user)
-    await _send_profile_link_prompt(message, db, message.from_user.id, command.command)
+    if message.chat.type in GROUP_TYPES and message.ephemeral_message_id is None:
+        if not await delete_user_command(message, message.bot):
+            await _profile_link_result(message, f"Открой личный чат с Норой и используй /{command.command} там.")
+            return
+    if command.args:
+        await _save_profile_link(message, db, command.command, command.args)
+    else:
+        await _send_profile_link_prompt(message, message.from_user.id, command.command)
 
 
 class PendingProfileLinkReply(Filter):
@@ -168,32 +210,19 @@ async def save_profile_link_reply(message: Message, db: Database) -> None:
     )
     if not prompt:
         return
-    link = PROFILE_LINKS[prompt["platform"]]
+    platform = prompt["platform"]
     if int(prompt["user_id"]) != message.from_user.id:
-        await message.reply(f"Изменить ссылку {link.label} может только владелец профиля.")
+        await _profile_link_result(message, "Изменить ссылку может только владелец профиля.")
         return
-    if str(prompt["expires_at"]) <= datetime.now(UTC).isoformat():
+    if message.chat.type in GROUP_TYPES and message.ephemeral_message_id is None:
+        await delete_user_command(message, message.bot)
+    expired = str(prompt["expires_at"]) <= datetime.now(UTC).isoformat()
+    if expired:
+        await _profile_link_result(message, f"Запрос устарел. Вызови /{platform} ещё раз.")
+    if expired or await _save_profile_link(message, db, platform, message.text or ""):
         await db.execute(
             "DELETE FROM profile_tgk_prompts WHERE chat_id=? AND message_id=?",
             (message.chat.id, message.reply_to_message.message_id),
-        )
-        await message.reply(f"Запрос устарел. Вызови /{prompt['platform']} ещё раз.")
-        return
-    try:
-        raw = message.text or ""
-        url = link.normalize(raw)
-        await db.update_profile(message.from_user.id, link.field, raw)
-    except ValueError as error:
-        await message.reply(str(error) + ". Ответь на то же сообщение правильной ссылкой.")
-        return
-    await db.execute(
-        "DELETE FROM profile_tgk_prompts WHERE chat_id=? AND message_id=?",
-        (message.chat.id, message.reply_to_message.message_id),
-    )
-    with keep_in_chat(), bot_publication():
-        await message.reply(
-            f"✅ Ссылка {link.label} сохранена: {url}\nОткрой профиль заново, чтобы увидеть её у имени."
-            if url else f"✅ Ссылка {link.label} удалена из профиля."
         )
 
 
@@ -429,9 +458,8 @@ async def group_profile_limits(callback: CallbackQuery, db: Database, settings: 
         )
         try:
             with keep_in_chat(), bot_publication():
-                await message.edit_text(
-                    parse_mode=None,
-                    rich_message=_limits_confirmation(payer, recipient, price, token, gift=gift),
+                await edit_group_profile_rich(
+                    message, _limits_confirmation(payer, recipient, price, token, gift=gift),
                 )
         except (TelegramBadRequest, TelegramNotFound):
             await db.cancel_wallet_intent(payer_id, token)

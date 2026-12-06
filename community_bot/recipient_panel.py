@@ -28,15 +28,22 @@ def _controls(markup, user_id):
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-async def send_panel(message, user_id, text, *, reply_markup=None, parse_mode=None, rich=None, photo=None):
+async def send_panel(
+    message, user_id, text, *, reply_markup=None, parse_mode=None, rich=None, photo=None, callback_id=None,
+):
     if message.chat.type not in GROUP_TYPES:
         return await message.answer(text, reply_markup=reply_markup, parse_mode=parse_mode)
     bot = message.bot
     chat_id = message.chat.id
     options = {
-        "ephemeral_message_parameters": EphemeralMessageParameters(receiver_user_id=user_id),
+        "ephemeral_message_parameters": EphemeralMessageParameters(
+            receiver_user_id=user_id, callback_query_id=callback_id,
+        ),
         "message_thread_id": message.message_thread_id if getattr(message, "is_topic_message", False) else None,
     }
+    if callback_id is None and getattr(message, "ephemeral_message_id", None) is not None and message.from_user:
+        if message.from_user.id == user_id:
+            options["reply_parameters"] = message.as_reply_parameters()
     markup = _controls(reply_markup, user_id)
     buttons, remaining, _ = split_buttons(markup)
     blocks = rich.blocks if rich else text_blocks(text, parse_mode, compact=False)

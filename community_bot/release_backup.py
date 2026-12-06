@@ -185,3 +185,19 @@ async def verify_city_profile_backup(db: Database) -> bool:
     if not await asyncio.to_thread(needs_upgrade):
         return False
     return await verify_requested_release_backup(db, request="city-profile-20261121")
+
+
+async def verify_profile_links_backup(db: Database) -> bool:
+    """Verify a recovery point before adding Twitch and extending existing link prompts."""
+    if not db.path.is_file():
+        return False
+
+    def needs_upgrade() -> bool:
+        with closing(_read_only(db.path)) as source:
+            users = {row[1] for row in source.execute("PRAGMA table_info(users)")}
+            prompts = {row[1] for row in source.execute("PRAGMA table_info(profile_tgk_prompts)")}
+        return bool(users) and ("twitch_url" not in users or (bool(prompts) and "platform" not in prompts))
+
+    if not await asyncio.to_thread(needs_upgrade):
+        return False
+    return await verify_requested_release_backup(db, request="profile-links-20261206")

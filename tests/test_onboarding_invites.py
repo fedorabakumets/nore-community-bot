@@ -34,7 +34,10 @@ def bot():
 
 
 async def test_command_menu_keeps_commands_only_in_community_chat():
-    client = SimpleNamespace(delete_my_commands=AsyncMock(), set_my_commands=AsyncMock())
+    client = SimpleNamespace(
+        get_me=AsyncMock(return_value=SimpleNamespace(username="test_bot")),
+        delete_my_commands=AsyncMock(), set_my_commands=AsyncMock(),
+    )
     await configure_commands(client, -100123456)
     private = [call for call in client.set_my_commands.call_args_list
                if call.kwargs['scope'].type == 'all_private_chats']
@@ -42,7 +45,7 @@ async def test_command_menu_keeps_commands_only_in_community_chat():
              if call.kwargs['scope'].type == 'chat']
     assert len(private) == len(group) == 2
     assert all([command.command for command in call.args[0]] == ['start'] for call in private)
-    assert all([command.command for command in call.args[0]] == ['commands'] for call in group)
+    assert all([command.command for command in call.args[0]] == ['commands', 'tgk', 'twitch'] for call in group)
 
 
 async def test_request_link_is_generated_with_manual_review_and_reused():

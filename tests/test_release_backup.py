@@ -8,6 +8,7 @@ from community_bot.database import Database
 from community_bot.release_backup import (
     REQUEST_VARIABLE,
     verify_city_profile_backup,
+    verify_profile_links_backup,
     verify_requested_release_backup,
     verify_widget_notification_backup,
 )
@@ -123,3 +124,23 @@ async def test_city_migration_verifies_recovery_before_schema_change(tmp_path):
     assert "city" in {row["name"] for row in await db.fetchall("PRAGMA table_info(users)")}
     assert not await verify_city_profile_backup(db)
     assert (await db.get_user(7))["cookies"] == 123
+
+
+async def test_profile_link_migration_preserves_recoverable_copy_of_old_schema(tmp_path):
+    db = await database(tmp_path)
+    await db.update_profile(7, "tg_channel_url", "@old_channel")
+    await db.execute("ALTER TABLE users DROP COLUMN twitch_url")
+    await db.execute("ALTER TABLE profile_tgk_prompts DROP COLUMN platform")
+    assert await verify_profile_links_backup(db)
+
+    backup = tmp_path / ".nora-backups" / "before-profile-links-20261206.sqlite3"
+    assert json.loads(backup.with_suffix(".verified.json").read_text())["integrity_ok"]
+    with sqlite3.connect(backup) as copy:
+        assert copy.execute("SELECT tg_channel_url FROM users WHERE user_id = 7").fetchone() == (
+            "https://t.me/old_channel",
+        )
+        assert "twitch_url" not in {row[1] for row in copy.execute("PRAGMA table_info(users)")}
+    assert "twitch_url" not in {row["name"] for row in await db.fetchall("PRAGMA table_info(users)")}
+    await db.initialize()
+    assert (await db.get_user(7))["tg_channel_url"] == "https://t.me/old_channel"
+    assert not await verify_profile_links_backup(db)

@@ -332,7 +332,7 @@ async def test_hidden_group_profile_only_delivers_data_to_owner(tmp_path, fallba
 
 
 @pytest.mark.parametrize("fallback", [False, True])
-async def test_partial_group_profile_shares_selected_fields_even_on_owners_request(tmp_path, fallback):
+async def test_partial_group_profile_shares_selected_fields_only_with_visitors(tmp_path, fallback):
     db = Database(tmp_path / "partial.db")
     await db.initialize()
     await db.ensure_user(2, telegram_name="Анна")
@@ -358,10 +358,16 @@ async def test_partial_group_profile_shares_selected_fields_even_on_owners_reque
             message.as_(bot), db, SimpleNamespace(restricted_reputation_threshold=15), target, requester,
         )
         request = bot.send_message.await_args if fallback else bot.send_rich_message.await_args
-        assert request.kwargs.get("ephemeral_message_parameters") is None
+        ephemeral = request.kwargs.get("ephemeral_message_parameters")
         payload = str(request)
         assert "PUBLIC BIO" in payload and "Репутация" in payload
-        assert not any(word in payload for word in ("SECRET", "secret_channel", "Печеньки", "Лимиты", "скрыт"))
+        if requester == 1:
+            assert ephemeral is None
+            assert not any(word in payload for word in ("SECRET", "secret_channel", "Печеньки", "Лимиты", "скрыт"))
+        else:
+            assert ephemeral.receiver_user_id == 2
+            assert "SECRET CITY" in payload and "secret_channel" in payload
+            assert "recipient-error:close:2" in payload
 
 
 async def test_group_profile_cooldown_shared_across_targets_and_expires_ephemeral_errors(tmp_path, monkeypatch):
@@ -404,7 +410,8 @@ async def test_group_profile_cooldown_shared_across_targets_and_expires_ephemera
     assert bot.send_rich_message.await_args.kwargs.get("ephemeral_message_parameters") is None
     now = 115
     await send_group_profile(event, db, settings, self_profile, 1)
-    assert bot.send_rich_message.await_args.kwargs.get("ephemeral_message_parameters") is None
+    assert bot.send_rich_message.await_args.kwargs["ephemeral_message_parameters"].receiver_user_id == 1
+    assert "через" not in str(bot.send_rich_message.await_args.kwargs["rich_message"])
     assert [call.args for call in schedule.await_args_list] == [(15.0,)] * 3
     deleted = [call.kwargs["ephemeral_message_id"] for call in bot.delete_ephemeral_message.await_args_list]
     assert deleted == [100, 102, 109]

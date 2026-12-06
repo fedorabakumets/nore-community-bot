@@ -37,10 +37,13 @@ def message(text, uid=7, chat_id=-100123, **extra):
 
 
 @pytest.mark.parametrize("chat_id", [-100123, 0])
-async def test_command_menu_contains_only_the_guide_in_allowed_chats(chat_id):
+async def test_command_menu_contains_guide_and_ephemeral_link_commands_in_allowed_chats(chat_id):
     from community_bot.main import configure_commands
 
-    bot = SimpleNamespace(set_my_commands=AsyncMock(), delete_my_commands=AsyncMock())
+    bot = SimpleNamespace(
+        get_me=AsyncMock(return_value=SimpleNamespace(username="test_bot")),
+        set_my_commands=AsyncMock(), delete_my_commands=AsyncMock(),
+    )
     await configure_commands(bot, chat_id)
     calls = bot.set_my_commands.await_args_list
     scopes = {"all_private_chats", "chat"} if chat_id else {"all_private_chats"}
@@ -55,11 +58,16 @@ async def test_command_menu_contains_only_the_guide_in_allowed_chats(chat_id):
         expected = (
             [("start", "Открыть НОРУ")]
             if call.kwargs["scope"].type == "all_private_chats"
-            else [("commands", "Нора команды")]
+            else [
+                ("commands", "Нора команды"),
+                ("tgk", "Указать ссылку на Telegram-канал"),
+                ("twitch", "Указать ссылку на Twitch"),
+            ]
         )
         assert [(command.command, command.description) for command in call.args[0]] == expected
         if call.kwargs["scope"].type == "chat":
             assert call.kwargs["scope"].chat_id == chat_id
+            assert [command.command for command in call.args[0] if command.is_ephemeral] == ["tgk", "twitch"]
 
 
 @pytest.mark.parametrize("chat_type,chat_id,allowed_id,passes,leaves", [
