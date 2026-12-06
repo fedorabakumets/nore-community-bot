@@ -15,7 +15,8 @@ export function makeTable(host, actions) {
   }
   function update(room, ui = {}) {
     if (!room || !alive) return;
-    snapshot = {channel, type:"snapshot", room, ui:{pending:!!ui.pending, wild:ui.wild??null, called:!!ui.called}};
+    const {turn_id, turn_ms, ...sceneRoom} = room;
+    snapshot = {channel, type:"snapshot", room:sceneRoom, ui:{pending:!!ui.pending, wild:ui.wild??null, called:!!ui.called}};
     const next = JSON.stringify(snapshot);
     if (next === previous) return;
     previous = next;
@@ -47,6 +48,7 @@ export function makeTable(host, actions) {
     else if (message.type === "play" && typeof message.id === "string" && /^\d+$/.test(message.id)) actions.onPlay(Number(message.id));
     else if (message.type === "draw") actions.onDraw();
     else if (message.type === "exit") actions.onExit();
+    else if (message.type === "interact") actions.onInteract();
   }
   window.addEventListener("message",receive);
   frame.addEventListener("error",fail,{once:true});
