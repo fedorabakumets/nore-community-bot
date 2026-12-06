@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
+const {chromium}=await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE).href);
 const styles=['style.css','dice.css','desktop.css','winter.css'].map(p=>readFileSync('community_bot/web/'+p,'utf8')).join('\n');
 const games=['Дурак','Баррикада','Покер','DOT','DICE','UNO','Ракетка'];
 const tiles=games.map((name,i)=>`<button class="game-shortcut game-shortcut-mono"><span class="game-shortcut-art"><svg viewBox="0 0 104 96"><rect x="4" y="4" width="96" height="88" fill="gray"/></svg>${i===4||i===5?'<span class="game-soon">SOON</span>':''}</span><span class="game-shortcut-name">${name}${i===4||i===5?'':'<small style="display:block;font-size:10px;white-space:nowrap">● 4 онлайн</small>'}</span></button>`).join('');
@@ -27,15 +28,16 @@ try {
 } catch(e){document.body.dataset.result='fail';document.body.append(e.message);}
 </script>`;
 const html=`<!doctype html><meta charset="utf-8"><style>${styles}</style><body><main id="app" data-screen="games"><section class="games-screen-fit"><div class="games-heading"><h1>Игры</h1></div><div class="games-catalog"><div class="game-shortcuts">${tiles}</div><button class="nora-game-card">NORA</button></div><section class="game-lobbies">Лобби</section></section></main>${check}</body>`;
-const {mkdtempSync,writeFileSync,rmSync}=await import('node:fs');
-const {tmpdir}=await import('node:os');const {join}=await import('node:path');
-const dir=mkdtempSync(join(tmpdir(),'nora-games-grid-'));const path=join(dir,'index.html');
-try{
- writeFileSync(path,html);
- const chrome=process.env.CHROME_BIN||'chromium';
+const browser=await chromium.launch({headless:true,args:['--disable-dev-shm-usage']});
+try {
  for(const [w,h] of [[320,568],[375,667],[390,844],[430,932],[844,390]]){
- const out=execFileSync(chrome,['--headless','--no-sandbox','--disable-dev-shm-usage','--hide-scrollbars','--force-device-scale-factor=1','--window-size='+w+','+h,'--dump-dom','file://'+path],{encoding:'utf8',timeout:30000,stdio:['ignore','pipe','ignore']});
- assert.ok(out.includes('data-result="pass"'),w+'x'+h+': '+out.slice(-500));
+ const page=await browser.newPage({viewport:{width:w,height:h},isMobile:true,hasTouch:true,deviceScaleFactor:1});
+ try {
+ await page.setContent(html.replace('<meta charset="utf-8">','<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'));
+ const result=await page.evaluate(()=>({status:document.body.dataset.result,message:document.body.innerText,width:innerWidth,height:innerHeight}));
+ assert.equal(result.width,w);assert.equal(result.height,h);
+ assert.equal(result.status,'pass',w+'x'+h+': '+result.message);
  console.log('PASS '+w+'x'+h);
+ } finally {await page.close();}
  }
-}finally{rmSync(dir,{recursive:true,force:true});}
+} finally {await browser.close();}
