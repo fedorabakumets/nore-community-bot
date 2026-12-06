@@ -40,6 +40,9 @@ async def test_uno_role_gate_rooms_and_reactions(db):  # noqa: F811
     room = payload["room"]
     _, guest = await call(8)
     assert len(room["hand"]) == len(guest["room"]["hand"]) == 7
+    assert room["discard"] == [room["top"]]
+    assert room["discard_count"] == 1 and room["deck_count"] == 93
+    assert room["direction"] == 1
     assert not ({card["id"] for card in room["hand"]} & {card["id"] for card in guest["room"]["hand"]})
     assert all("hand" not in seat and "uid" not in seat for seat in guest["room"]["seats"])
     _, reaction = await call(8, {"action": "reaction", "sticker": "fox"})

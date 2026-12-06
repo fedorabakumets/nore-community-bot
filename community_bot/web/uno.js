@@ -1,7 +1,7 @@
 (() => {
   const stickers = {fox: "🦊", spark: "✨", oof: "💥", heart: "💗"};
   const stickerNames = {fox: "Лис", spark: "Искры", oof: "Бум", heart: "Сердце"};
-  const colors = {rose: "Розовый", amber: "Янтарный", mint: "Мятный", iris: "Сиреневый"};
+  const colors = {rose: "Красный", amber: "Жёлтый", mint: "Зелёный", iris: "Синий"};
   const symbols = {skip: "⊘", reverse: "⇄", wild: "✦"};
   const values = {skip: "Пропуск хода", reverse: "Смена направления", wild: "Выбор цвета"};
   const esc = value => String(value).replace(/[&<>"']/g, char => ({
@@ -64,10 +64,13 @@
       arena = content.querySelector(".uno-arena");
       surface = content.querySelector(".uno-surface");
       const mountedArena = arena;
-      import("/uno-scene.js?v=1").then(({makeTable}) => {
+      import("/uno-scene.js?v=unoverse-1").then(({makeTable}) => {
         if (!live() || arena !== mountedArena) return;
-        scene = makeTable(arena);
-        scene.update(room);
+        scene = makeTable(arena, {
+          onPlay: id => { if (wild === null) play(id); },
+          onDraw: () => { if (room?.phase === "playing" && room.own === room.turn && wild === null && !pending) submit("draw", {revision: room.revision}); },
+        });
+        scene.update(room, {pending, wild, called});
       }).catch(() => {
         if (live() && arena === mountedArena) arena.classList.add("uno-flat");
       });
@@ -92,10 +95,8 @@
       const turn = room.phase === "playing" && room.own === room.turn;
       const practice = room.seats.every((seat, index) => seat.bot || index === room.own) && room.seats.length > 1;
       const key = JSON.stringify([room.code, room.phase, room.revision, room.seats, room.own]);
-      if (key !== stageKey) {
-        stageKey = key;
-        scene?.update(room);
-      }
+      stageKey = key;
+      scene?.update(room, {pending, wild, called});
       const reaction = room.reaction;
       const nextReactionKey = room.code + (reaction?.id || "");
       if (nextReactionKey !== reactionKey) {
@@ -182,6 +183,7 @@
     async function submit(action, payload = {}) {
       if (pending || blocked) return;
       pending = true;
+      if (room) paint();
       writeVersion++;
       notice.textContent = "";
       try {
@@ -196,6 +198,7 @@
         showError(error);
       } finally {
         pending = false;
+        if (live() && !blocked && room) paint();
       }
     }
 

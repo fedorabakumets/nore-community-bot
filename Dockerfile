@@ -15,6 +15,12 @@ RUN npm install --no-audit --no-fund --ignore-scripts
 COPY dice-renderer/renderer.mjs ./
 RUN ./node_modules/.bin/esbuild renderer.mjs --bundle --format=esm --minify --legal-comments=inline --outfile=dist/dice-pixi.bundle.js
 
+FROM node:24-bookworm-slim AS unoverse-renderer
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+COPY uno-renderer /bridge
+RUN sh /bridge/build.sh /upstream /out
+
 FROM python:3.12-slim AS whisper
 
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates cmake curl g++ make \
@@ -49,6 +55,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
 
 COPY pyproject.toml ./
 COPY community_bot ./community_bot
+COPY --from=unoverse-renderer /out /app/community_bot/web/uno-renderer
 COPY --from=dice-pixi /dice/dist/dice-pixi.bundle.js /app/community_bot/web/vendor/dice-pixi.bundle.js
 COPY assets ./assets
 COPY docker-entrypoint.sh ./docker-entrypoint.sh
