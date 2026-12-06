@@ -520,6 +520,7 @@ function renderAppPreview() {
 }
 
 let renderedProfile = null;
+let unoInviteCode;
 function render(swiped = false){if(!data)return;applyProfileTheme(data.profile);if(data.onboarding){showApplication(data.onboarding);return}if(data.preview){renderAppPreview();return}if (tab === 'dice' && data.beta_games_available !== true) tab='games';if(tab==='uno' && data.uno_available!==true)tab='games';if(profileTabLocked(tab))tab='lk';window.NoraCabinet?.syncHistory();window.NoraShop?.preloadSeasonal();window.NoraPeople?.start();const u=data.user,name=u.profile_name||u.telegram_name||NoraI18n.t("Друг");let content=Object.hasOwn(mainTabScreens,tab)?mainTabScreens[tab]()||'':'';
 if(tab==='commands')content=NoraCommands.screen();
 if(tab==='staffchat')content=window.NoraStaffChat?.screen()||("<section class=\"nora-staff-chat\"><h1>" + NoraI18n.html("Чат Норы") + "</h1><p class=\"sub\">" + NoraI18n.html("Экран чата не загрузился. Закрой и заново открой Нору.") + "</p><button type=\"button\" data-tab=\"community\" class=\"secondary\">" + NoraI18n.html("Назад") + "</button></section>");
@@ -557,8 +558,9 @@ if (winterFocus?.isConnected && document.activeElement !== winterFocus) winterFo
 mountPoker();
 if (tab === 'uno') {
   window.NoraUno?.mount(app.querySelector('#uno-root'), {
-    api, tg, user: u, onAccount: account => { data.user.cookies = account.cookies; },
+    api, tg, user: u, inviteCode: unoInviteCode, onAccount: account => { data.user.cookies = account.cookies; },
   });
+  unoInviteCode = undefined;
 } else window.NoraUno?.unmount();
 if(tab==='dice')window.NoraDice?.mount(app.querySelector('#dice-root'), {api,tg,exit:()=>goToTab('games')});else window.NoraDice?.unmount();
 mountDurak();
@@ -745,6 +747,8 @@ function botReplyRoute() {
   if (param === 'nora_to_music') return {view: 'community', showMusic: true};
   const incognito = /^nora_inc_([A-Za-z0-9_-]{24})$/.exec(param);
   if (incognito) return {view: 'community', incognitoToken: incognito[1]};
+  const uno = /^nora_uno_([A-HJ-NP-Z2-9]{6})$/.exec(param);
+  if (uno) return {view: 'uno', unoCode: uno[1]};
   const poker = /^nora_poker_([A-HJ-NP-Z2-9]{8})$/.exec(param);
   if (poker) return {view: 'poker', pokerCode: poker[1]};
   const quick = /^nora_q_(durak|barricade)_([a-f0-9]{16})$/.exec(param);
@@ -891,6 +895,10 @@ async function openApp(result, justRegistered = false) {
     tab = 'shop';
     window.NoraShop?.resume(linked ? (topupClosed ? null : linked.category ?? null) : undefined);
   }
+  if (tab === 'uno' && linked?.unoCode) {
+    unoInviteCode = linked.unoCode;
+    window.NoraIntro?.finish(true);
+  }
   if (tab === 'pet' && !profileTabLocked(tab) && history.state?.noraView !== 'pet') {
     window.NoraShop?.tabChanged(tab, 'lk');
   } else if (linked && !blockedLink) {
@@ -919,6 +927,7 @@ async function openApp(result, justRegistered = false) {
   }
   if (blockedLink) toast(NoraI18n.t("Заполни профиль на 100%, чтобы открыть этот раздел"));
   else if (inviteError) toast(inviteError);
+  else if (linked?.unoCode && tab !== 'uno') toast(NoraI18n.t("UNO пока доступна участникам закрытого теста"));
   else if (topupClosed) toast(NoraI18n.t("Пополнение временно недоступно"));
   else if (linked?.eventId && !data.events?.some(event => event.id === linked.eventId)) {
     toast(NoraI18n.t("Мероприятие больше недоступно"));
@@ -952,7 +961,7 @@ async function startApp() {
       // Inline-mode WebViews intentionally have no signed initData.
       // Reopen the main app by its Telegram deep link; never bypass authentication.
       const inlineRoute = new URLSearchParams(location.search).get('nora_inline_route') || '';
-      const safeRoute = /^nora_(?:lobby|to_(?:home|wallet|lk|shop|community|games|durak|poker|barricade|dot|dice|uno|anonymous|pet|events|notices|music|commands))$/.test(inlineRoute)
+      const safeRoute = /^nora_(?:lobby|uno_[A-HJ-NP-Z2-9]{6}|to_(?:home|wallet|lk|shop|community|games|durak|poker|barricade|dot|dice|uno|anonymous|pet|events|notices|music|commands))$/.test(inlineRoute)
         ? inlineRoute : 'nora_to_home';
       const link = 'https://t.me/nora_community_bot?startapp=' + safeRoute;
       function openNative(url) {

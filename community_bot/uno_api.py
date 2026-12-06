@@ -209,17 +209,22 @@ class Tables:
     def apply(self, uid, name, body, table, now):
         action = body.get("action")
         if action in ("create", "join", "practice"):
-            if table:
-                return table
             if action == "join":
-                code = body.get("code")
-                table = self.rooms.get(code.strip().upper()) if isinstance(code, str) else None
+                value = body.get("code")
+                code = value.strip().upper() if isinstance(value, str) else ""
+                if table:
+                    if table.code != code:
+                        raise TableError("Сначала выйди из текущего стола")
+                    return table
+                table = self.rooms.get(code)
                 if table is None:
                     raise TableError("Стол с таким кодом не найден")
                 if table.phase != "lobby" or len(table.seats) == 4:
                     raise TableError("За этим столом уже нет свободных мест")
                 table.seats.append(Seat(uid, name))
             else:
+                if table:
+                    return table
                 code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(6))
                 while code in self.rooms:
                     code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(6))
