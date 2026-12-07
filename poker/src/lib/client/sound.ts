@@ -1,5 +1,19 @@
 "use client";
 
+type PokerChannel = { play(kind: "chip"): Promise<void>; close(): void };
+const shared = () => (window as Window & { NoraCardGameAudio?: {
+  prime(game: "poker"): AudioContext | undefined;
+  channel(game: "poker"): PokerChannel;
+} }).NoraCardGameAudio;
+let chipChannel: PokerChannel | undefined;
+let audioSession = 0;
+
+export function stopSound(): void {
+  audioSession++;
+  chipChannel?.close();
+  chipChannel = undefined;
+}
+
 let context: AudioContext | null = null;
 
 function audio(): AudioContext | null {
@@ -7,6 +21,8 @@ function audio(): AudioContext | null {
   try {
     const Audio = window.AudioContext ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Audio) return null;
+    const warmed = shared()?.prime("poker");
+    if (warmed) return warmed;
     if (!context || context.state === "closed") context = new Audio();
     if (context.state !== "running") void context.resume().catch(() => {});
     return context;
@@ -44,9 +60,24 @@ function noise(ctx: AudioContext, start: number, duration: number, volume: numbe
   source.start(start);
 }
 
-export function playSound(kind: "card" | "chip" | "turn" | "win"): void {
-  const ctx = audio();
-  if (!ctx || ctx.state !== "running") return;
+export async function playSound(kind: "card" | "chip" | "turn" | "win"): Promise<void> {
+  if (typeof window === "undefined" || document.hidden || !soundEnabled()) return;
+  const engine = shared();
+  if (kind === "chip" && engine) {
+    chipChannel ??= engine.channel("poker");
+    await chipChannel.play("chip");
+    return;
+  }
+  const ctx = audio(), session = audioSession;
+  if (!ctx) return;
+  if (ctx.state !== "running") {
+    const at = performance.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([ctx.resume().catch(() => {}), new Promise(resolve => { timer = setTimeout(resolve, 600); })]);
+    clearTimeout(timer);
+    if (performance.now() - at >= 600) return;
+  }
+  if (ctx.state !== "running" || session !== audioSession || document.hidden || !soundEnabled()) return;
   const now = ctx.currentTime;
 
   if (kind === "card") {

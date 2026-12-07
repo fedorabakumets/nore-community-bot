@@ -5,7 +5,8 @@ import { copy } from "../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RoomSnapshot } from "../lib/poker/view";
 import type { RoomCommand } from "../lib/server/rooms";
-import { playSound, soundEnabled, saveSound } from "../lib/client/sound";
+import { playSound, soundEnabled, saveSound, stopSound } from "../lib/client/sound";
+import { soundState, tableCues, type SoundState } from "../lib/client/table-cues";
 import type { PokerApi } from "../client";
 import { Avatar } from "./Avatar";
 import { PokerTable } from "./PokerTable";
@@ -35,7 +36,7 @@ export function TableRoom({ code, api, share, remember, lobby }: {
   const [sharing, setSharing] = useState(false);
   const [invited, setInvited] = useState(false);
   const revision = useRef(0);
-  const previous = useRef<{ hand?: string; board: number; winner: string; actor?: string | null; pot: number } | null>(null);
+  const previous = useRef<SoundState | null>(null);
   const accept = useCallback((snapshot?: RoomSnapshot | null) => {
     setState(current => snapshot && (!current || snapshot.version > current.version) ? snapshot : current);
   }, []);
@@ -88,16 +89,9 @@ export function TableRoom({ code, api, share, remember, lobby }: {
 
   useEffect(() => {
     if (!state) return;
-    const winner = state.hand?.winners.map((item) => item.playerId).join(",") ?? "";
-    const current = { hand: state.hand?.id, board: state.hand?.board.length ?? 0, winner, actor: state.hand?.actorId, pot: state.pot };
-    const old = previous.current;
+    const current = soundState(state), old = previous.current;
     previous.current = current;
-    if (!sound) return;
-    if (old && current.winner && (current.winner !== old.winner || current.hand !== old.hand)) playSound("win");
-    else if (old && current.hand && current.hand !== old.hand) playSound("card");
-    else if (old && current.board > old.board) playSound("card");
-    else if (old && old.actor !== current.actor && current.actor === state.viewerId) playSound("turn");
-    else if (old && current.pot > old.pot) playSound("chip");
+    if (sound) for (const cue of tableCues(old, current, state.viewerId)) void playSound(cue);
   }, [sound, state]);
 
   async function join() {
@@ -118,7 +112,6 @@ export function TableRoom({ code, api, share, remember, lobby }: {
     if (pending || !state || !online) return;
     setPending(true);
     setError("");
-    if (sound && command.type !== "poker") playSound("chip");
     try {
       const result = await api(endpoint + "/command", {
         commandId: crypto.randomUUID(),
@@ -183,7 +176,8 @@ export function TableRoom({ code, api, share, remember, lobby }: {
     const next = !sound;
     saveSound(next);
     setSound(next);
-    if (next) playSound("turn");
+    if (next) void playSound("turn");
+    else stopSound();
   }
 
   useEffect(() => {

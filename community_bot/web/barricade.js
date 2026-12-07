@@ -1,4 +1,4 @@
-import {cue, soundEnabled, supported as soundSupported, toggleSound, unlock} from '/barricade-audio.js?v=2';
+import {cue, soundEnabled, supported as soundSupported, toggleSound, unlock, stop as stopSound} from '/barricade-audio.js?v=3';
 import {attachBoard, buttonPosition, previewPosition} from '/barricade-board.js?v=1';
 
 const endpoint = 'barricade';
@@ -593,13 +593,17 @@ function keydown(event) {
 }
 
 function visibility() {
-  if (document.hidden) watch?.abort();
-  else if (activeEntry && (!room || ['waiting', 'playing'].includes(room.status))) openRoom(activeEntry, true);
+  if (document.hidden) { watch?.abort(); stopSound(); }
+  else {
+    unlock();
+    if (activeEntry && (!room || ['waiting', 'playing'].includes(room.status))) openRoom(activeEntry, true);
+  }
 }
 
 function mount(element, entry) {
   if (!element || root === element) return;
   root = element;
+  unlock();
   root.classList.add('dk-root', 'bc-root');
   screen = entry?.create ? 'create' : 'menu';
   model = room = invited = friendList = selectedFriend = selectedWall = activeEntry = null;
@@ -620,6 +624,7 @@ function mount(element, entry) {
 function unmount() {
   if (!root) return;
   stop();
+  stopSound();
   scene?.close();
   scene = null;
   clearInterval(timer);

@@ -390,7 +390,7 @@ function mountPoker() {
   pokerHost = host;
   tg?.expand?.();
   const code = pokerCode;
-  pokerModule ??= import('/poker-assets/table.js?v=friend-lobby-1').catch(error => {
+  pokerModule ??= import('/poker-assets/table.js?v=card-audio-2').catch(error => {
     pokerModule = null;
     throw error;
   });
@@ -451,7 +451,7 @@ function mountBarricade() {
     css.id = id; css.rel = 'stylesheet'; css.href = href;
     document.head.append(css);
   }
-  barricadeModule ??= import('/barricade.js?v=miniapp-english').catch(() => {
+  barricadeModule ??= import('/barricade.js?v=card-audio-2').catch(() => {
     barricadeModule = null;
     if (!root.isConnected || tab !== 'barricade') return;
     const retry = document.createElement('button');
@@ -694,7 +694,7 @@ function goToTab(next, prepare, refreshAfter = false, {swiped = false, dock = fa
     toast(NoraI18n.t("Заполни профиль на 100%, чтобы открыть этот раздел"));
     return;
   }
-  if (next === 'durak' || next === 'uno') window.NoraCardGameAudio?.prime(next);
+  if (['durak', 'uno', 'barricade', 'poker'].includes(next)) window.NoraCardGameAudio?.prime(next);
   NoraShop.leaveGameTo(next, () => {
     cancelPageSwipe?.();
     prepare?.();

@@ -5,7 +5,7 @@ import { Lobby } from "./components/Lobby";
 import { TableRoom } from "./components/TableRoom";
 import type { RoomSnapshot } from "./lib/poker/view";
 import "./globals.css";
-import { unlockSound } from "./lib/client/sound";
+import { unlockSound, stopSound } from "./lib/client/sound";
 
 export type PokerFriendInvite = { code: string; name: string; buyIn: number };
 type PokerResponse = { snapshot?: RoomSnapshot | null; joinable?: boolean; url?: string; invited?: boolean; buyIn?: number; balance?: number; code?: string | null; left?: boolean; returned?: number; invites?: PokerFriendInvite[] };
@@ -39,6 +39,7 @@ function Poker({ api, code = "", playerId, exit, share }: PokerOptions) {
 }
 
 export function mount(host: HTMLElement, options: PokerOptions) {
+  unlockSound();
   const shadow = host.attachShadow({ mode: "open" });
   const stylesheet = document.createElement("link");
   stylesheet.rel = "stylesheet";
@@ -64,6 +65,7 @@ export function mount(host: HTMLElement, options: PokerOptions) {
     container.removeEventListener("pointerdown", unlockSound, true);
     container.removeEventListener("keydown", unlockSound, true);
     container.removeEventListener("click", unlockSound, true);
+    stopSound();
     root.unmount();
     shadow.replaceChildren();
   };

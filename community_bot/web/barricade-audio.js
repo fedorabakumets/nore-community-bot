@@ -3,7 +3,7 @@ const AudioEngine = window.AudioContext || window.webkitAudioContext;
 const mediaSupported = () => typeof window.Audio === 'function';
 const soundUrl = event => '/barricade-sfx/' + event + '.wav';
 let enabled = true;
-let context, master, wood, fallback, fallbackReady, engineFailed;
+let context, master, wood, fallback, fallbackReady, engineFailed, resumed, generation = 0;
 try {enabled = localStorage.getItem(StorageKey) !== 'off';} catch {}
 
 const melodies = {
@@ -14,7 +14,7 @@ const melodies = {
 };
 
 function setup() {
-  context = new AudioEngine();
+  context = window.NoraCardGameAudio?.prime('barricade') || new AudioEngine();
   master = context.createGain();
   master.gain.value = enabled ? .68 : 0;
   master.connect(context.destination);
@@ -37,11 +37,12 @@ function tryFallback(event) {
 }
 
 export function unlock() {
-  if (!enabled) return;
+  if (!enabled || document.hidden) return;
   if (AudioEngine && !engineFailed) {
     try {
       if (!context) setup();
-      if (context.state !== 'running') context.resume().catch(() => {});
+      master.gain.setValueAtTime(.68, context.currentTime);
+      if (context.state !== 'running') resumed = context.resume().catch(() => {});
       return;
     } catch {
       engineFailed = true;
@@ -64,7 +65,7 @@ export function toggleSound() {
   enabled = !enabled;
   try {localStorage.setItem(StorageKey, enabled ? 'on' : 'off');} catch {}
   if (enabled) unlock();
-  else fallback?.pause();
+  else stop();
   if (master) master.gain.setValueAtTime(enabled ? .68 : 0, context.currentTime);
   if (enabled) cue('option');
 }
@@ -99,13 +100,27 @@ function knock(time, frequency, volume) {
   tone(time, frequency, .075, volume * .34, frequency * .67);
 }
 
-export function cue(event) {
+export function stop() {
+  generation++;
+  fallback?.pause();
+  if (master) master.gain.setValueAtTime(0, context.currentTime);
+}
+
+export async function cue(event) {
   if (!enabled || document.hidden) return;
   if (!AudioEngine || engineFailed) {
     if (fallback) tryFallback(event);
     return;
   }
-  if (context?.state !== 'running') return;
+  const version = generation;
+  if (context?.state !== 'running' && resumed) {
+    const at = performance.now();
+    let timer;
+    await Promise.race([resumed, new Promise(resolve => {timer = setTimeout(resolve, 600);})]);
+    clearTimeout(timer);
+    if (performance.now() - at >= 600) return;
+  }
+  if (context?.state !== 'running' || generation !== version || !enabled || document.hidden) return;
   const time = context.currentTime + .015;
   if (event === 'move') knock(time, 266, .16);
   else if (event === 'wall') {

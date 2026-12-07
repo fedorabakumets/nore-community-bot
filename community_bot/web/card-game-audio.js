@@ -1,25 +1,26 @@
 (() => {
   const Audio = window.AudioContext || window.webkitAudioContext;
-  const levels = {deal: .25, draw: .32, play: .36, tick: .24, uno: .28, select: .20, win: .42};
+  const levels = {deal: .25, draw: .32, play: .36, tick: .24, uno: .28, select: .20, win: .42, chip: .40};
   const effects = {
     durak: ["deal", "draw", "play", "tick", "win"],
-    uno: Object.keys(levels),
+    uno: ["deal", "draw", "play", "tick", "uno", "select", "win"],
+    barricade: [],
+    poker: ["chip"],
   };
   const buffers = new Map();
   let context, resumed;
   const settings = new Map();
+  const keyFor = game => ["barricade", "poker"].includes(game) ? "nora-" + game + "-sound" : "nora." + game + ".sound";
   function enabled(game) {
-    if (!settings.has(game)) {
-      let on = true;
-      try { on = localStorage.getItem("nora." + game + ".sound") !== "off"; } catch {}
-      settings.set(game, on);
+    if (!settings.has(game) || game === "barricade" || game === "poker") {
+      try { return Boolean(Audio) && localStorage.getItem(keyFor(game)) !== "off"; } catch {}
     }
     return Boolean(Audio) && settings.get(game);
   }
 
   function load(name) {
     if (!buffers.has(name)) {
-      buffers.set(name, fetch("/game/sounds/uno/" + name + ".mp3")
+      buffers.set(name, fetch(name === "chip" ? "/game/sounds/poker/chip.mp3" : "/game/sounds/uno/" + name + ".mp3")
         .then(response => {
           if (!response.ok) throw Error("Card game audio unavailable");
           return response.arrayBuffer();
@@ -37,6 +38,7 @@
       // Call resume in the original navigation gesture, not after a dynamic import, network response, or iframe message.
       if (context.state !== "running") resumed = context.resume().catch(() => {});
       for (const name of effects[game]) void load(name);
+      return context;
     } catch {}
   }
 
@@ -79,7 +81,7 @@
       toggle() {
         if (!Audio) return;
         settings.set(game, !enabled(game));
-        try { localStorage.setItem("nora." + game + ".sound", enabled(game) ? "on" : "off"); } catch {}
+        try { localStorage.setItem(keyFor(game), settings.get(game) ? "on" : "off"); } catch {}
         if (enabled(game)) { unlock(); void play("select"); }
         else stop();
       },

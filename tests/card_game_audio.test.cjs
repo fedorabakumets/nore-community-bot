@@ -32,7 +32,7 @@ function harness(muted = false) {
     window, document, performance, setTimeout, clearTimeout,
     localStorage: {getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value)},
     fetch: async url => {
-      const match = /\/game\/sounds\/uno\/(\w+)\.mp3$/.exec(url);
+      const match = /\/game\/sounds\/(?:uno|poker)\/(\w+)\.mp3$/.exec(url);
       assert.ok(match);
       fetched.push(match[1]);
       return {ok: true, arrayBuffer: async () => match[1]};
@@ -83,4 +83,20 @@ test("direct launch unlocks on the first in-game gesture if autoplay is blocked"
   h.gesture(uno.unlock);
   await uno.play("deal");
   assert.deepEqual(h.started, ["deal"]);
+});
+
+test("Barricade reuses the unlocked context, and Poker preloads the chip recording", async () => {
+  const h = harness();
+  let context;
+  h.gesture(() => { context = h.audio.prime("barricade"); });
+  assert.equal(context.state, "running");
+  assert.deepEqual(h.fetched, []);
+  h.gesture(() => assert.equal(h.audio.prime("poker"), context));
+  await h.audio.channel("poker").play("chip");
+  assert.deepEqual(h.started, ["chip"]);
+  assert.equal(h.contexts(), 1);
+  h.storage.set("nora-poker-sound", "off");
+  assert.equal(h.audio.prime("poker"), undefined);
+  await h.audio.channel("poker").play("chip");
+  assert.deepEqual(h.started, ["chip"]);
 });
