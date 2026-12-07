@@ -78,12 +78,13 @@ window.NoraStories = (() => {
     }
   }
 
+  const storyNames = {nora:"Новости",dj:"Музыка",install:"Гайд"};
   function triggers() {
     return '<div class="home-stories">' + Object.entries(stories).map(([id, story]) =>
-      '<button type="button" class="home-story-trigger' + (isViewed(id) ? ' is-viewed' : '') +
+      '<div class="home-feed-story"><button type="button" class="home-story-trigger' + (isViewed(id) ? ' is-viewed' : '') +
       '" style="' + (isViewed(id) ? viewedStyle : '') + '" data-home-story="' + id +
       '" aria-label="' + NoraI18n.html(story.label) + '" aria-haspopup="dialog" aria-controls="home-story-viewer">' +
-      '<img src="' + story.cover + '" alt="" width="52" height="52"></button>'
+      '<img src="' + story.cover + '" alt="" width="52" height="52"></button><span class="home-feed-story-label">' + NoraI18n.html(storyNames[id]) + '</span></div>'
     ).join('') + NoraI18n.button() + '</div>';
   }
 

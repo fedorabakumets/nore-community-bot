@@ -15,19 +15,45 @@ window.NoraHome=(()=>{
       <small>${NoraI18n.html("Читать →")}</small>
     </button>`;
   }
+  let feedFilter = 'all';
+  const feedFilters = [['all','Все'],['news','Обновления'],['events','События']];
+  function feedPost(item, featured = false) {
+    return `<button type="button" class="home-feed-post" data-feed-kind="news" data-home-article="${esc(item.number)}" ${feedFilter==='events'?'hidden':''}>
+      <span class="home-feed-author"><span class="home-feed-avatar" aria-hidden="true">О</span><span class="home-feed-byline"><strong>${NoraI18n.html("Нора")}</strong><small>${NoraI18n.html("Обновление №")}${esc(item.number)}</small></span><span class="home-feed-arrow" aria-hidden="true">›</span></span>
+      ${featured ? '<span class="home-feed-cover"><img src="/art/update.webp" alt="" width="512" height="512"></span>' : ''}
+      <span class="home-feed-copy"><strong>${esc(NoraI18n.t(item.title))}</strong><span>${esc(NoraI18n.t(item.summary))}</span><small>${NoraI18n.html("Подробнее")} ›</small></span>
+    </button>`;
+  }
   function screen() {
     const [latest, ...earlier] = data.home?.news || [];
-    return `<section class="community-home">
-      <div class="home-intro">${NoraLogo.markup(true)}<div class="home-intro-copy"><h1>${NoraI18n.html("Новости")}</h1></div></div>
+    const hasEvents = !!data.events?.length;
+    return `<section class="community-home home-feed-v2">
+      <div class="home-intro">${NoraLogo.markup(true)}<div class="home-intro-copy"></div></div>
       ${NoraStories.triggers()}
+      <h1 class="home-feed-title">${NoraI18n.html("Лента")}</h1>
+      <div class="home-feed-filters" role="group" aria-label="${NoraI18n.html("Лента")}">${feedFilters.map(([id,label])=>`<button type="button" data-home-filter="${id}" aria-pressed="${feedFilter===id}">${NoraI18n.html(label)}</button>`).join('')}</div>
       <div class="home-news-feed">
-        ${latest ? articleButton(latest, true) : ''}
-        ${data.events.length ? `<div id="home-event-carousel">${window.NoraEvents?.hero() || ''}</div>` : ''}
-        ${earlier.map(item => articleButton(item)).join('')}
-        ${latest || data.seasonal ? `<button type="button" class="text-btn" data-home-news>${NoraI18n.html("Все новости →")}</button>` : ''}
+        ${latest ? feedPost(latest, true) : ''}
+        ${hasEvents ? `<section class="home-feed-events" data-feed-kind="events" ${feedFilter==='news'?'hidden':''}><div class="home-feed-author"><span class="home-feed-avatar home-feed-event-avatar">${icon('pin')}</span><span class="home-feed-byline"><strong>${NoraI18n.html("События Норы")}</strong><small>${NoraI18n.html("Ближайшие встречи")}</small></span></div><div id="home-event-carousel">${window.NoraEvents?.hero() || ''}</div></section>` : ''}
+        ${earlier.map(item => feedPost(item)).join('')}
+        ${latest || data.seasonal ? `<button type="button" class="text-btn home-feed-more" data-feed-kind="news" data-home-news ${feedFilter==='events'?'hidden':''}>${NoraI18n.html("Все новости →")}</button>` : ''}
+        <p class="home-feed-empty" data-feed-empty ${(feedFilter!=='events'&&(latest||data.seasonal)||feedFilter!=='news'&&hasEvents)?'hidden':''}>${NoraI18n.html("Здесь пока нет публикаций.")}</p>
       </div>
     </section>`;
   }
+  function applyFeedFilter(filter, root) {
+    if (!feedFilters.some(([id])=>id===filter) || !root) return;
+    feedFilter=filter;
+    root.querySelectorAll('[data-home-filter]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.homeFilter===filter)));
+    const items=[...root.querySelectorAll('[data-feed-kind]')];
+    items.forEach(item=>{item.hidden=filter!=='all'&&item.dataset.feedKind!==filter});
+    const empty=root.querySelector('[data-feed-empty]');
+    if(empty)empty.hidden=items.some(item=>!item.hidden);
+  }
+  document.addEventListener('click', event=>{
+    const button=event.target.closest('[data-home-filter]');
+    if(button)applyFeedFilter(button.dataset.homeFilter,button.closest('.home-feed-v2'));
+  });
   function news(){const list=data.home?.news||[];sheet(`<span class="eyebrow">${NoraI18n.html("Жизнь сообщества")}</span><h2>${NoraI18n.html("Новости Норы")}</h2>${data.seasonal?`<button class="home-news-article" data-home-season><span class="eyebrow">${NoraI18n.html("Сезон 1 · розыгрыш")}</span><b>${esc(data.seasonal.title)}</b><p>${NoraI18n.html("Приз от")} ${esc(data.seasonal.author)}. ${data.seasonal.status==='open'?NoraI18n.t("Участие бесплатное, одна заявка — один шанс."):NoraI18n.t("Итоги уже подведены.")}</p><small>${NoraI18n.html("Открыть в магазине →")}</small></button>`:''}${list.map(item => articleButton(item)).join('')||("<p class=\"sub\">" + NoraI18n.html("Новые статьи появятся здесь.") + "</p>")}`)}
   function article(id){const n=data.home?.news?.find(n=>n.number===id);if(!n)return;sheet(`<button class="text-btn" data-home-news>${NoraI18n.html("← Все новости")}</button><article class="home-article"><span class="eyebrow">${NoraI18n.html("Обновление №")}${n.number}</span><h2>${title(NoraI18n.t(n.title))}</h2><p>${esc(NoraI18n.t(n.intro))}</p>${n.sections.map(s=>`<section>${s.heading?`<h3>${esc(NoraI18n.t(s.heading))}</h3>`:''}<p>${esc(NoraI18n.t(s.body))}</p>${s.example?`<p class="sub">${NoraI18n.html("Пример:")} ${esc(NoraI18n.t(s.example))}</p>`:''}</section>`).join('')}${n.details.length?`<ul>${n.details.map(t=>`<li>${esc(NoraI18n.t(t))}</li>`).join('')}</ul>`:''}</article>`)}
   function idea(){sheet(`<span class="eyebrow">${NoraI18n.html("Делаем Нору вместе")}</span><h2>${NoraI18n.html("Есть идея?")}</h2><p class="sub">${NoraI18n.html("Расскажи, что стоит добавить в Нору или где собраться в следующий раз. Кнопка откроет диалог с ботом: нажми «Начать» и отправь идею. Она попадёт команде в существующий журнал обращений.")}</p><button class="primary" data-home-send-idea>${NoraI18n.html("Написать команде ↗")}</button>`)}
