@@ -1,6 +1,11 @@
 'use strict';
 // English UI and trusted server copy. Keys are the original Russian strings.
 window.NoraEnglish = Object.freeze({
+  "Лента": "Feed",
+  "Обновления": "Updates",
+  "События Норы": "Nora events",
+  "Здесь пока нет публикаций.": "No posts here yet.",
+  "Гайд": "Guide",
   "Показаны только подтверждённые приглашения. Проверка ещё не завершена.": "Only confirmed invitations are shown. Verification is not complete.",
   "Не удалось проверить участников в Telegram. Рейтинг временно недоступен.": "Telegram membership could not be verified. The leaderboard is temporarily unavailable.",
   "Заполни профиль, чтобы открыть разделы. В чат по-прежнему пускают по отдельной заявке.": "Complete your profile to unlock sections. The chat still requires a separate application.",
