@@ -427,7 +427,7 @@ function mountDurak() {
     css.id = 'durak-style'; css.rel = 'stylesheet'; css.href = '/durak.css?v=logo-accent';
     document.head.append(css);
   }
-  durakModule ??= import('/durak.js?v=friend-lobby-1').catch(() => {
+  durakModule ??= import('/durak.js?v=card-audio-1').catch(() => {
     durakModule = null;
     if (tab === 'durak' && root.isConnected) {
       const retry = document.createElement('button');
@@ -694,6 +694,7 @@ function goToTab(next, prepare, refreshAfter = false, {swiped = false, dock = fa
     toast(NoraI18n.t("Заполни профиль на 100%, чтобы открыть этот раздел"));
     return;
   }
+  if (next === 'durak' || next === 'uno') window.NoraCardGameAudio?.prime(next);
   NoraShop.leaveGameTo(next, () => {
     cancelPageSwipe?.();
     prepare?.();

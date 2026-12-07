@@ -7,78 +7,7 @@
   const esc = value => String(value).replace(/[&<>"']/g, char => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   })[char]);
-  const volumes = {deal: .25, draw: .32, play: .36, tick: .24, uno: .28, select: .20, win: .42};
-  const soundKey = "nora.uno.sound";
   let active;
-
-  function makeSound(signal) {
-    const AudioContext = window.AudioContext || window.webkitAudioContext;
-    const buffers = new Map(), playing = new Set();
-    let context, enabled = Boolean(AudioContext), generation = 0;
-    try { enabled &&= localStorage.getItem(soundKey) !== "off"; } catch {}
-
-    function load(name) {
-      if (!buffers.has(name)) {
-        buffers.set(name, fetch(`/game/sounds/uno/${name}.mp3`, {signal})
-          .then(response => {
-            if (!response.ok) throw Error("UNO audio unavailable");
-            return response.arrayBuffer();
-          })
-          .then(data => context.decodeAudioData(data))
-          .catch(() => { buffers.delete(name); return null; }));
-      }
-      return buffers.get(name);
-    }
-
-    function unlock() {
-      if (!enabled || document.hidden) return;
-      try {
-        context ||= new AudioContext();
-        if (context.state !== "running") context.resume().catch(() => {});
-        for (const name of Object.keys(volumes)) load(name);
-      } catch {}
-    }
-
-    function stop() {
-      generation++;
-      for (const source of playing) source.stop();
-      playing.clear();
-    }
-
-    async function play(name) {
-      if (!enabled || !context || document.hidden) return;
-      const at = performance.now(), version = generation;
-      const buffer = await load(name);
-      if (!buffer || version !== generation || signal.aborted || document.hidden ||
-          context.state !== "running" || performance.now() - at > (name === "tick" ? 350 : 900)) return;
-      const source = context.createBufferSource();
-      const gain = context.createGain();
-      source.buffer = buffer;
-      gain.gain.value = volumes[name];
-      source.connect(gain).connect(context.destination);
-      playing.add(source);
-      source.onended = () => {
-        source.disconnect();
-        gain.disconnect();
-        playing.delete(source);
-      };
-      source.start();
-    }
-
-    function toggle() {
-      if (!AudioContext) return;
-      enabled = !enabled;
-      try { localStorage.setItem(soundKey, enabled ? "on" : "off"); } catch {}
-      if (enabled) { unlock(); void play("select"); }
-      else stop();
-    }
-
-    return {
-      get enabled() { return enabled; },
-      available: Boolean(AudioContext), unlock, play, toggle, stop,
-      close() { stop(); context?.close().catch(() => {}); },
-    };
-  }
 
   function mount(host, {api, tg, user, inviteCode, onAccount}) {
     if (!host || active?.host === host) return;
@@ -86,7 +15,8 @@
     const session = {host};
     active = session;
     const abort = new AbortController();
-    const sound = makeSound(abort.signal);
+    const sound = window.NoraCardGameAudio.channel("uno");
+    sound.unlock();
     const live = () => active === session && host.isConnected;
     const requestSignal = () => AbortSignal.any && AbortSignal.timeout
       ? AbortSignal.any([abort.signal, AbortSignal.timeout(12000)]) : abort.signal;
@@ -606,6 +536,7 @@
     }, {capture: true, signal: abort.signal});
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) sound.stop();
+      else sound.unlock();
       paintClock();
     }, {signal: abort.signal});
     const clockTimer = setInterval(paintClock, 200);

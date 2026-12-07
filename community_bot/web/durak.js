@@ -16,6 +16,7 @@ const seconds = c => c.speed==='fast'?20:60;
 const key = 'nora-durak-'+(tg?.initDataUnsafe?.user?.id||'session');
 let host, mode='open', list, room, config={...initial}, target, friends, inviteCode='', selected=null;
 let challenge=false, batch=null, pending=false, message='', watch, refreshTimer, timer, generation=0, drag;
+let sound, lastSoundSecond=Infinity, lastSoundAt=-Infinity;
 let clockDeadline=0, undoDeadline=0, menuRequest=0, activeParam='', lastTap, handledPointer;
 let reactionCursor='', reactionReady=0, reactionPending=false, sortRank, hints, showReactions;
 let lobbyEntry=false, quickStake=100;
@@ -430,6 +431,13 @@ function clockTick(){
   host.style.setProperty('--dk-time-color',`hsl(${portion*130} 85% ${portion>0.45?57:62}%)`);
   if(el.textContent!==left+NoraI18n.t(" с"))el.textContent=left+NoraI18n.t(" с");
   el.classList.toggle('urgent',left<=5);
+  const now=performance.now();
+  if(room.status==='playing'&&room.game?.turn===room.own&&left>0&&left<=5&&left<lastSoundSecond){
+    lastSoundSecond=left;
+    if(now-lastSoundAt>=700&&!document.querySelector('dialog[open]')){
+      lastSoundAt=now;void sound?.play('tick');
+    }
+  }
   const undo=host.querySelector('[data-undo]');
   if(undo)undo.disabled=pending||performance.now()/1000>=undoDeadline;
   if(left<=0&&drag)cancelDrag();
@@ -450,6 +458,7 @@ function stopNetwork(){
 }
 function change(next){
   cancelDrag();landing.forEach(el=>el.remove());landing.clear();
+  if(!['room','friends'].includes(next)||mode!==next)sound?.stop();
   stopNetwork();mode=next;message='';selected=null;challenge=false;batch=null;lastTap=null;
   if(next!=='room'&&next!=='friends')store('room',null);
   paint();window.scrollTo(0,0);
@@ -636,7 +645,10 @@ function accept(view,old){
   if(room?.id===view.id&&view.rev<room.rev)return;
   const first=!room||room.id!==view.id,changed=first||room.rev!==view.rev;
   if(!changed){syncReactions(view);return}
-  const previous=room?.game,was=room?.status,before=positions();
+  const previous=room?.game,was=room?.status,before=positions(),previousDeadline=room?.deadline;
+  if(first||previous?.turn!==view.game?.turn||previous?.round!==view.game?.round||view.deadline>previousDeadline+1){
+    lastSoundSecond=Infinity;
+  }
   room=view;clockDeadline=performance.now()/1000+Math.max(0,view.deadline-view.now);
   undoDeadline=performance.now()/1000+Math.max(0,(view.game?.undo_until||0)-view.now);
   if(mode==='friends'&&room.status!=='waiting')mode='room';
@@ -651,6 +663,13 @@ function accept(view,old){
   if(!frames.length&&room.status==='playing'&&(was==='waiting'||(first&&room.game.events.some(e=>e.kind==='deal')))){
     frames.push({events:[{kind:'deal'}]});
   }
+  const events=frames.flatMap(frame=>frame.events);
+  const won=!first&&was==='playing'&&view.status==='finished'&&view.result&&view.result.reason!=='draw'&&
+    !view.result.forfeit.includes(view.own)&&view.members.some(member=>member.seat===view.own&&member.payout>0);
+  if(won)void sound?.play('win');
+  else if(events.some(event=>event.kind==='deal'))void sound?.play('deal');
+  else if(events.some(event=>['attack','defend','transfer','discard'].includes(event.kind)))void sound?.play('play');
+  else if(events.some(event=>['draw','collect'].includes(event.kind)))void sound?.play('draw');
   if(was==='playing'&&room.status!=='playing'&&host.querySelector('.dk-felt')&&!reducedMotion()){
     const gen=generation;host.dataset.revision=String(view.rev);
     showActions(frames);
@@ -1071,7 +1090,8 @@ function up(e){
 function visibility(){
   if(!host)return;
   cancelDrag();stopNetwork();
-  if(document.hidden)return;
+  if(document.hidden){sound?.stop();return}
+  sound?.unlock();
   if(room&&['room','friends'].includes(mode)){openRoom(room.id,mode==='friends')}
   else if(['open','quick','mine','create','preview','items','gift'].includes(mode))readMenu();
 }
@@ -1082,7 +1102,11 @@ function keydown(e){
 }
 function mount(root){
   if(!root||host===root)return;
+  if(host)unmount();
   host=root;mode='open';list=null;room=null;friends=null;message='';
+  sound=window.NoraCardGameAudio?.channel('durak');sound?.unlock();
+  for(const event of ['pointerup','click','keydown'])if(sound)host.addEventListener(event,sound.unlock,true);
+  lastSoundSecond=Infinity;lastSoundAt=-Infinity;
   receivedReactions.clear();reactionCursor='';reactionReady=0;
   sortRank=storedPreference('sort')==='rank';
   showReactions=storedPreference('reactions')!=='false';hints=storedPreference('hints')!=='false';
@@ -1136,6 +1160,8 @@ function mount(root){
 }
 function unmount(){
   if(!host)return;
+  for(const event of ['pointerup','click','keydown'])if(sound)host.removeEventListener(event,sound.unlock,true);
+  sound?.close();sound=null;
   stopNetwork();
   if(drag){const gesture=drag;release(gesture);gesture.el.remove()}
   landing.forEach(el=>el.remove());landing.clear();

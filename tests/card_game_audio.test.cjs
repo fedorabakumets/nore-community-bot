@@ -1,0 +1,86 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+const vm = require("node:vm");
+const script = fs.readFileSync(path.join(__dirname, "../community_bot/web/card-game-audio.js"), "utf8");
+
+function harness(muted = false) {
+  const started = [], fetched = [], stopped = [];
+  const storage = new Map(muted ? [["nora.uno.sound", "off"]] : []);
+  let trusted = false, contexts = 0;
+  class AudioContext {
+    state = "suspended";
+    constructor() { contexts++; }
+    resume() {
+      if (trusted) this.state = "running";
+      return Promise.resolve();
+    }
+    decodeAudioData(data) { return Promise.resolve(data); }
+    createGain() { return {gain: {}, connect() {}, disconnect() {}}; }
+    createBufferSource() {
+      return {
+        connect(gain) { return gain; }, disconnect() {},
+        start() { started.push(this.buffer); },
+        stop() { stopped.push(this.buffer); this.onended(); },
+      };
+    }
+  }
+  const window = {AudioContext};
+  const document = {hidden: false};
+  vm.runInNewContext(script, {
+    window, document, performance, setTimeout, clearTimeout,
+    localStorage: {getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value)},
+    fetch: async url => {
+      const match = /\/game\/sounds\/uno\/(\w+)\.mp3$/.exec(url);
+      assert.ok(match);
+      fetched.push(match[1]);
+      return {ok: true, arrayBuffer: async () => match[1]};
+    },
+  });
+  return {audio: window.NoraCardGameAudio, started, fetched, stopped, storage, document,
+    contexts: () => contexts, gesture(fn) { trusted = true; try { fn(); } finally { trusted = false; } }};
+}
+
+test("navigation unlocks Durak and UNO before game content handles a tap", async () => {
+  const h = harness();
+  h.gesture(() => h.audio.prime("durak"));
+  const durak = h.audio.channel("durak");
+  for (const effect of ["deal", "play", "tick", "win"]) await durak.play(effect);
+  durak.close();
+  assert.deepEqual(h.stopped, ["deal", "play", "tick", "win"]);
+  h.gesture(() => h.audio.prime("uno"));
+  const uno = h.audio.channel("uno");
+  await uno.play("deal");
+  assert.deepEqual(h.started, ["deal", "play", "tick", "win", "deal"]);
+  assert.equal(h.contexts(), 1);
+  assert.equal(h.fetched.filter(effect => effect === "deal").length, 1);
+});
+
+test("keeps UNO mute preference and discards hidden or stale sounds", async () => {
+  const h = harness(true), uno = h.audio.channel("uno");
+  h.gesture(() => h.audio.prime("uno"));
+  await uno.play("win");
+  assert.deepEqual(h.started, []);
+  assert.equal(h.contexts(), 0);
+  h.gesture(() => uno.toggle());
+  await uno.play("play");
+  assert.equal(h.storage.get("nora.uno.sound"), "on");
+  assert.deepEqual([...h.started].sort(), ["play", "select"]);
+  const pending = uno.play("win");
+  uno.stop();
+  await pending;
+  h.document.hidden = true;
+  await uno.play("deal");
+  assert.deepEqual([...h.started].sort(), ["play", "select"]);
+});
+
+test("direct launch unlocks on the first in-game gesture if autoplay is blocked", async () => {
+  const h = harness(), uno = h.audio.channel("uno");
+  uno.unlock();
+  await uno.play("deal");
+  assert.deepEqual(h.started, []);
+  h.gesture(uno.unlock);
+  await uno.play("deal");
+  assert.deepEqual(h.started, ["deal"]);
+});
