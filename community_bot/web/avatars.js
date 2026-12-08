@@ -122,7 +122,8 @@ window.NoraAvatars = (() => {
   let active = 0, timer;
   const nodesFor = id => document.querySelectorAll(`[data-person-avatar="${id}"]`);
   function paint(node, media) {
-    const surface = node.closest('.friend-row') ? 'friends' : node.closest('[id]')?.id || 'list';
+    const surface = node.closest('[data-avatar-surface]')?.dataset.avatarSurface
+      || (node.closest('.friend-row') ? 'friends' : node.closest('[id]')?.id || 'list');
     NoraAvatars.paint(node, media, surface, {mini: true});
   }
   function clear(id) {

@@ -19,8 +19,10 @@ window.NoraHome=(()=>{
   const feedFilters = [['all','Все'],['news','Обновления'],['events','События'],['burrow','Нора']];
   const reactionIcon = {
     like: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 5.8a5 5 0 0 0-7.1 0L12 7.5l-1.7-1.7a5 5 0 0 0-7.1 7.1l1.7 1.7L12 21l7.1-6.4 1.7-1.7a5 5 0 0 0 0-7.1Z"/></svg>',
-    dislike: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15m-6-6 6 6 6-6"/></svg>'
+    dislike: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 5.8a5 5 0 0 0-7.1 0L12 7.5l-1.7-1.7a5 5 0 0 0-7.1 7.1l1.7 1.7L12 21l7.1-6.4 1.7-1.7a5 5 0 0 0 0-7.1Z"/><path d="m12 7.5-2.2 4.3 4.4 1.4-2.4 4.1"/></svg>'
   };
+  const reactionLabels = {like: 'Лайк', dislike: 'Дизлайк'};
+  const reactionLabel = (kind, count) => `${NoraI18n.t(reactionLabels[kind])} · ${count}`;
   let feedWrite = false;
   let draft = '';
   let lastSubmission;
@@ -29,17 +31,17 @@ window.NoraHome=(()=>{
     const own = post.author_id === data.user.user_id;
     const date = new Intl.DateTimeFormat(NoraI18n.language, {dateStyle:'medium', timeStyle:'short'});
     const reactions = [
-      ['like', 'Лайк', post.likes, post.liked],
-      ['dislike', 'Дизлайк', post.dislikes, post.disliked]
+      ['like', post.likes, post.liked],
+      ['dislike', post.dislikes, post.disliked]
     ];
     return `<article class="burrow-post" data-burrow-id="${post.id}" ${fresh ? 'data-burrow-fresh' : ''}>
       <div class="home-feed-author">
-        <span class="home-feed-avatar" aria-hidden="true">${esc([...post.author][0]?.toLocaleUpperCase() || '•')}</span>
+        <span class="home-feed-avatar person-avatar" data-person-avatar="${esc(post.author_id)}" aria-hidden="true">${esc([...post.author][0]?.toLocaleUpperCase() || '•')}</span>
         <span class="home-feed-byline"><strong>${esc(post.author)}</strong><small><time datetime="${esc(post.created_at)}">${esc(date.format(new Date(post.created_at)))}</time></small></span>
       </div>
       <p class="burrow-post-text">${esc(post.body)}</p>
-      <div class="burrow-reactions">${reactions.map(([kind, label, count, selected]) =>
-        `<button type="button" class="burrow-reaction" data-burrow-reaction="${kind}" aria-pressed="${Boolean(selected)}" aria-label="${NoraI18n.html(label)} · ${count}" ${own || selected ? 'disabled' : ''}>${reactionIcon[kind]}<span>${count}</span></button>`
+      <div class="burrow-reactions">${reactions.map(([kind, count, selected]) =>
+        `<button type="button" class="burrow-reaction" data-burrow-reaction="${kind}" aria-pressed="${Boolean(selected)}" aria-label="${esc(reactionLabel(kind, count))}" ${own || selected ? 'disabled' : ''}>${reactionIcon[kind]}<span>${count}</span></button>`
       ).join('')}</div>
     </article>`;
   }
@@ -50,7 +52,7 @@ window.NoraHome=(()=>{
   }
 
   function burrowBlock(feed) {
-    return `<section class="burrow-feed" data-feed-kind="burrow" ${feedFilter === 'all' || feedFilter === 'burrow' ? '' : 'hidden'}>
+    return `<section class="burrow-feed" data-avatar-surface="burrow-feed" data-feed-kind="burrow" ${feedFilter === 'all' || feedFilter === 'burrow' ? '' : 'hidden'}>
       <header class="burrow-head">
         <div><h2>${NoraI18n.html("Нора")}</h2><p>${NoraI18n.html("Посты от участников")}</p></div>
         <button type="button" class="burrow-compose" data-burrow-compose>
@@ -107,19 +109,28 @@ window.NoraHome=(()=>{
   async function reactToBurrowPost(button) {
     const post = button.closest('[data-burrow-id]');
     const id = Number(post.dataset.burrowId);
+    const kind = button.dataset.burrowReaction;
     feedWrite = button.disabled = true;
     try {
-      const result = await api(`burrow/${id}/reaction`, {kind: button.dataset.burrowReaction});
+      const result = await api(`burrow/${id}/reaction`, {kind});
       const posts = data.home.burrow.posts;
       const index = posts.findIndex(item => item.id === id);
       if (index >= 0) posts[index] = result.post;
       const current = $(`#app [data-burrow-id="${id}"]`);
-      if (current) current.outerHTML = burrowPost(result.post);
-      const selected = $(`#app [data-burrow-id="${id}"] [data-burrow-reaction="${button.dataset.burrowReaction}"]`);
+      for (const reaction of current?.querySelectorAll('[data-burrow-reaction]') || []) {
+        const reactionKind = reaction.dataset.burrowReaction;
+        const isLike = reactionKind === 'like';
+        const count = isLike ? result.post.likes : result.post.dislikes;
+        const pressed = Boolean(isLike ? result.post.liked : result.post.disliked);
+        reaction.setAttribute('aria-pressed', String(pressed));
+        reaction.setAttribute('aria-label', reactionLabel(reactionKind, count));
+        reaction.querySelector('span').textContent = count;
+        reaction.disabled = pressed;
+      }
+      const selected = current?.querySelector(`[data-burrow-reaction="${kind}"]`);
       if (selected && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
         selected.animate([{transform:'scale(.88)'},{transform:'scale(1.09)'},{transform:'scale(1)'}], {duration:260});
       }
-      tg?.HapticFeedback?.impactOccurred('light');
     } catch (error) {
       button.disabled = false;
       toast(error.message);

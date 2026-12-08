@@ -1276,7 +1276,7 @@ document.addEventListener('click', event => {
   const button = event.target.closest?.('button');
   if (!button || button.matches(':disabled, [aria-disabled="true"]') || button.closest('#nav, .nora-game-screen')) return;
   if (button.matches('#profile-photo,[data-view-avatar]') && window.NoraPortrait?.isCompact(button)) return;
-  if (button.hasAttribute('data-wave-like')) {
+  if (button.matches('[data-wave-like], [data-burrow-reaction]')) {
     if (tg?.HapticFeedback?.impactOccurred && tg.isVersionAtLeast?.('6.1') !== false) {
       tg.HapticFeedback.impactOccurred('soft');
     } else {

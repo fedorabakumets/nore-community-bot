@@ -6148,13 +6148,13 @@ video[data-avatar-media] { pointer-events:none; }
 }
 .burrow-post[data-burrow-fresh] {animation:burrow-post-in .28s cubic-bezier(.2,.7,.3,1) both}
 .burrow-post .home-feed-byline {overflow-wrap:anywhere}
-.burrow-post .home-feed-avatar {font-size:17px}
+.burrow-post .home-feed-avatar {position:relative;overflow:hidden;font-size:17px}
 .burrow-post-text {margin:0;padding:0 13px 10px;overflow-wrap:anywhere;white-space:pre-wrap;font-size:14px;line-height:1.55}
 .burrow-reactions {display:flex;flex-wrap:wrap;gap:7px;padding:0 12px 10px}
 .burrow-feed .burrow-reaction {min-width:52px;color:var(--profile-muted,var(--muted))}
 .burrow-reaction svg {width:17px;height:17px;stroke:currentColor;stroke-width:1.7;fill:none;stroke-linecap:round;stroke-linejoin:round}
 .burrow-feed .burrow-reaction[aria-pressed="true"] {opacity:1;color:var(--profile-ink,var(--ink));border-color:currentColor}
-.burrow-feed .burrow-reaction[data-burrow-reaction="like"][aria-pressed="true"] {color:var(--red-text,var(--red))}
+.burrow-feed .burrow-reaction[data-burrow-reaction="like"][aria-pressed="true"] {color:var(--nora-logo-red,#ff0750)}
 .burrow-reaction[data-burrow-reaction="like"][aria-pressed="true"] svg {fill:currentColor}
 .burrow-empty {margin:0;padding:12px 2px 5px}
 .burrow-feed .burrow-more {display:block;width:auto;min-height:44px;margin:6px auto 0}
