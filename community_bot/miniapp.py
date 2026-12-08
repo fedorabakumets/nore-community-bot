@@ -236,6 +236,22 @@ async def app_tour(request):
     return web.json_response({'seen': await db.get_bot_state(key) == '1'})
 
 
+def _owner_welcome_key(settings, uid):
+    if uid == getattr(settings, 'owner_id', None) and settings.is_owner(uid):
+        return f'miniapp:owner-welcome:2026-12-09:{uid}'
+    return None
+
+
+async def owner_welcome_preview(request):
+    """Acknowledge the primary owner's one-time welcome preview; no profile writes."""
+    db, settings, uid = request.app['db'], request.app['settings'], request['actor']['id']
+    key = _owner_welcome_key(settings, uid)
+    if not key:
+        raise web.HTTPForbidden()
+    await db.set_bot_state(key, '1')
+    return web.json_response({'ok': True})
+
+
 def _public_updates():
     from community_bot.updates import UPDATES
 
@@ -356,7 +372,9 @@ async def overview(request):
     permissions = await user_permissions(db, settings, user['user_id'])
     from community_bot.economy import describe_transactions
 
+    welcome_key = _owner_welcome_key(settings, uid)
     return web.json_response({
+        'owner_welcome_preview': bool(welcome_key and await db.get_bot_state(welcome_key) != '1'),
         'user': {k: user.get(k) for k in ('user_id', 'telegram_name', 'profile_name', 'username',
                                         'cookies', 'cookie_debt', 'reputation', 'profile_bio',
                                         'birth_date', 'city', 'tg_channel_url', 'twitch_url',
@@ -807,6 +825,7 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
     app.router.add_post('/api/winter/interact', winter_gift.interact)
     app.router.add_get('/api/app-tour', app_tour)
     app.router.add_post('/api/app-tour', app_tour)
+    app.router.add_post('/api/owner-welcome-preview', owner_welcome_preview)
     from community_bot import uno_api
     from community_bot.beta_games import dice_access
 

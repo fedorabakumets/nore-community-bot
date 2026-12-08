@@ -14,6 +14,7 @@ from community_bot.database import Database
 from community_bot.miniapp import (
     confirm,
     overview,
+    owner_welcome_preview,
     prepare,
     protection,
     register_app,
@@ -452,6 +453,26 @@ async def test_miniapp_city_screen_and_api_gate(db):
     assert unlocked.status == 200
     assert json.loads(unlocked.body)['user']['city'] == 'Новосибирск'
     assert 'preview' not in json.loads(unlocked.body)
+
+
+async def test_primary_owner_welcome_preview_does_not_change_account(db):
+    req = Request(db)
+    req.app['settings'].owner_id = 7
+    req.app['settings'].is_owner = lambda uid: uid in {7, 8}
+    await db.set_role(7, 'owner')
+    assert json.loads((await overview(req)).body)['owner_welcome_preview']
+    original = await db.get_user(7)
+    assert (await owner_welcome_preview(req)).status == 200
+    assert (await db.get_user(7)) == original
+    result = json.loads((await overview(req)).body)
+    assert not result['owner_welcome_preview']
+    assert result['profile']['role']
+    assert result['user']['cookies'] == original['cookies']
+    other = Request(db, uid=8)
+    other.app['settings'] = req.app['settings']
+    assert not json.loads((await overview(other)).body)['owner_welcome_preview']
+    with pytest.raises(web.HTTPForbidden):
+        await owner_welcome_preview(other)
 
 
 async def test_new_registration_does_not_create_or_approve_chat_application(db):

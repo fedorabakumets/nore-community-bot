@@ -207,8 +207,10 @@ function showCitySetup(registration = {}) {
   $('#skip-profile').onclick = async () => {
     if (busy) return;
     busy = true;
-    try { await openApp(await api('me'), false, true); }
-    catch (err) { $('#city-setup-error').textContent = err.message; }
+    try {
+      if (registration.ownerPreview) await api('owner-welcome-preview', {});
+      await openApp(await api('me'), false, true);
+    } catch (err) { $('#city-setup-error').textContent = err.message; }
     finally { busy = false; }
   };
   const application = $('#open-application');
@@ -230,7 +232,8 @@ function showCitySetup(registration = {}) {
     try {
       const fields = Object.fromEntries(new FormData(form));
       if ('age' in fields) fields.age = Number(fields.age);
-      await api('register', fields);
+      if (registration.ownerPreview) await api('owner-welcome-preview', {});
+      else await api('register', fields);
       await openApp(await api('me'), true);
     } catch (err) {
       error.textContent = err.message;
@@ -853,6 +856,11 @@ async function openApp(result, justRegistered = false, previewOnly = false) {
     document.body.classList.remove('nora-desktop', 'nora-desktop-context');
     render();
     window.scrollTo(0, 0);
+    window.NoraIntro?.finish(true);
+    return;
+  }
+  if (result.owner_welcome_preview && !previewOnly) {
+    showCitySetup({ownerPreview: true, suggested_name: result.user.telegram_name || ''});
     window.NoraIntro?.finish(true);
     return;
   }
