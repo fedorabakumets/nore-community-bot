@@ -1542,6 +1542,7 @@ window.NoraEnglish = Object.freeze({
   "Название: от 2 до 80 символов": "Title: from 2 to 80 characters",
   "Назначить роль по её коду.": "Assign a role by its code.",
   "Найдено: ": "Found:",
+  "Зарегистрировано в Норе: ": "Registered in NORA: ",
   "Найди значок Норы на главном экране. Он будет открывать Mini App.": "Find NORA's icon on the main screen. It will open the Mini App.",
   "Найди свою компанию": "Find your company",
   "Найти": "Find",

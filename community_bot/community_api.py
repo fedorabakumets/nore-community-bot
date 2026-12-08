@@ -1,10 +1,12 @@
 """Read-only community directory and completed-day boards; existing balances stay authoritative."""
 
+import json
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from aiohttp import web
 
+from community_bot.profile_fields import app_profile_ready
 from community_bot.profile_visibility import visible_fields
 from community_bot.role_prefixes import prefix_for
 from community_bot.social_likes import COUNT_PREFIX
@@ -17,34 +19,50 @@ def day_window(now=None):
     return today, today - timedelta(days=1)
 
 
-async def people(db, settings, viewer):
+async def _people(db, settings, viewer, *, directory_mode=False):
     chat = int(getattr(settings, 'community_chat_id', 0) or 0)
     rows = await db.fetchall(
         "SELECT u.*,r.name role_name,COALESCE(r.rank,0) rank,"
         "CASE WHEN u.profile_private=0 THEN COALESCE(CAST(l.value AS INTEGER),0) END likes,"
         "EXISTS(SELECT 1 FROM applications a WHERE a.user_id=u.user_id AND a.status='approved') approved,"
         "(EXISTS(SELECT 1 FROM user_activity a WHERE a.user_id=u.user_id AND a.chat_id=?) OR "
-        "EXISTS(SELECT 1 FROM daily_scores a WHERE a.user_id=u.user_id AND a.chat_id=?)) active_member "
-        "FROM users u LEFT JOIN staff_roles r ON r.slug=u.role "
-        "LEFT JOIN bot_state l ON l.key=(? || u.user_id) WHERE u.user_id>0 AND NOT EXISTS("
-        "SELECT 1 FROM mini_friend_blocks b WHERE (b.blocker_id=? AND b.blocked_id=u.user_id) "
-        "OR (b.blocked_id=? AND b.blocker_id=u.user_id))",
-        (chat, chat, COUNT_PREFIX, viewer, viewer),
+        "EXISTS(SELECT 1 FROM daily_scores a WHERE a.user_id=u.user_id AND a.chat_id=?)) active_member, "
+        "EXISTS(SELECT 1 FROM mini_friend_blocks b WHERE (b.blocker_id=? AND b.blocked_id=u.user_id) "
+        "OR (b.blocked_id=? AND b.blocker_id=u.user_id)) blocked, "
+        "ban.value ban_state FROM users u LEFT JOIN staff_roles r ON r.slug=u.role "
+        "LEFT JOIN bot_state ban ON ban.key=('ban_reset:' || u.user_id) "
+        "LEFT JOIN bot_state l ON l.key=(? || u.user_id) WHERE u.user_id>0",
+        (chat, chat, viewer, viewer, COUNT_PREFIX),
     )
     from community_bot.bot_identity import likely_bot, marked_bots
 
     known_bots = await marked_bots(db)
     result = []
+    registered_total = 0
     for row in rows:
         if likely_bot(row) or str(row['user_id']) in known_bots:
+            continue
+        registered = False
+        if directory_mode:
+            ban = json.loads(row['ban_state']) if row['ban_state'] else {}
+            if db.ban_is_active(ban) or (ban and not row['approved'] and not settings.is_owner(row['user_id'])):
+                continue
+            registered = app_profile_ready(row)
+            registered_total += int(registered)
+        if row['blocked']:
             continue
         if settings.is_owner(row['user_id']):
             row.update(role='owner', role_name='Владелец', rank=1000)
         elif row['user_id'] in settings.moderator_ids and row['role'] == 'member':
             row.update(role='moderator', role_name='Модератор', rank=40)
-        if row['approved'] or row['active_member'] or row['rank'] > 0:
+        if registered or row['approved'] or row['active_member'] or row['rank'] > 0:
             result.append(row)
-    return result
+    return result, registered_total
+
+
+async def people(db, settings, viewer):
+    rows, _ = await _people(db, settings, viewer)
+    return rows
 
 
 async def card(db, settings, viewer, row):
@@ -70,7 +88,8 @@ async def directory(request):
         raise web.HTTPBadRequest()
     normalized = lambda s: str(s or '').casefold().replace('ё', 'е')  # noqa: E731
     needle = normalized(query.lstrip('@'))
-    rows = [r for r in await people(db, settings, viewer) if not needle or any(
+    population, registered_total = await _people(db, settings, viewer, directory_mode=True)
+    rows = [r for r in population if not needle or any(
         needle in normalized(r[k]) for k in ('profile_name', 'telegram_name', 'username', 'user_id'))]
     statuses = await presence_map(db, [r['user_id'] for r in rows])
     rows.sort(key=lambda r: (not statuses.get(r['user_id'], {}).get('online', False),
@@ -78,7 +97,7 @@ async def directory(request):
     items = [await card(db, settings, viewer, r) for r in rows[offset:offset + limit]]
     for item in items:
         item['presence'] = statuses.get(item['id'])
-    return web.json_response({'items': items, 'total': len(rows),
+    return web.json_response({'items': items, 'total': len(rows), 'registered_total': registered_total,
                               'next_offset': offset + limit if offset + limit < len(rows) else None})
 
 
