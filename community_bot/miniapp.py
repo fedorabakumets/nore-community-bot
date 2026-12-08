@@ -249,12 +249,14 @@ def _public_updates():
 
 
 def _app_preview(user, entry, *, needs_review=False):
+    from community_bot.profile_fields import profile_age
     from community_bot.profile_fill import profile_fill_percent
 
     registration = {
         'name': user.get('profile_name') or '',
         'suggested_name': user.get('telegram_name') or '',
         'birth_date': user.get('birth_date') or '',
+        'age': profile_age(user),
         'city': user.get('city') or '',
     }
     return web.json_response({
@@ -401,35 +403,47 @@ async def register_app(request):
     """Self-registration never creates, approves or changes a chat application."""
     from community_bot.city_lookup import city_label_matches, resolve_city_id
     from community_bot.database import utcnow
-    from community_bot.profile_fields import app_profile_ready, profile_revision, validate_birth_date
+    from community_bot.profile_fields import app_profile_ready, profile_age, profile_revision, validate_birth_date
 
     db = request.app['db']
     user = await actor(request)
-    if app_profile_ready(user):
-        return web.json_response({'ok': True, 'revision': profile_revision(user)})
     body = await request.json()
-    if not isinstance(body, dict) or set(body) - {'name', 'birth_date', 'city', 'city_id'}:
+    if not isinstance(body, dict) or set(body) - {'name', 'age', 'birth_date', 'city', 'city_id'}:
         raise ValueError('Проверь поля регистрации')
+    if app_profile_ready(user) and not ({'city', 'city_id'} & body.keys()):
+        return web.json_response({'ok': True, 'revision': profile_revision(user)})
     name = user.get('profile_name') or body.get('name')
     if not isinstance(name, str) or not 1 <= len(name.strip()) <= 50:
         return web.json_response({'error': 'Укажи имя (до 50 символов)'}, status=400)
     try:
-        birth_date = validate_birth_date(user.get('birth_date') or body.get('birth_date'))
+        birth_date = user.get('birth_date')
+        age = profile_age(user)
+        if age is None and body.get('birth_date'):
+            birth_date = validate_birth_date(body['birth_date'])
+            age = profile_age({'birth_date': birth_date})
+        if age is None:
+            age = body.get('age')
+            if type(age) is not int or not 14 <= age <= 120:
+                raise ValueError('Укажи возраст от 14 до 120 лет')
+            birth_date = None
+        city = user.get('city')
         if isinstance(body.get('city_id'), str):
             city = await resolve_city_id(body['city_id'])
             if not city_label_matches(body.get('city', ''), city):
                 raise ValueError('Выбери город заново')
         elif user.get('city') and body.get('city') == user['city']:
             city = user['city']
-        else:
+        elif 'city' in body or 'city_id' in body:
             raise ValueError('Выбери город из списка')
     except ValueError as error:
         return web.json_response({'error': str(error)}, status=400)
     # Preserve existing identity, balance, roles, moderation and application state.
     await db.execute(
         '''UPDATE users SET profile_name=COALESCE(NULLIF(TRIM(profile_name), ''), ?),
-                  birth_date=COALESCE(NULLIF(birth_date, ''), ?), age=NULL, city=?, updated_at=? WHERE user_id=?''',
-        (name.strip(), birth_date, city, utcnow(), user['user_id']),
+                  birth_date=COALESCE(NULLIF(birth_date, ''), ?),
+                  age=CASE WHEN COALESCE(NULLIF(birth_date, ''), ?) IS NULL THEN ? ELSE NULL END,
+                  city=COALESCE(?, city), updated_at=? WHERE user_id=?''',
+        (name.strip(), birth_date, birth_date, age, city, utcnow(), user['user_id']),
     )
     updated = await db.get_user(user['user_id'])
     return web.json_response({'ok': True, 'revision': profile_revision(updated)})
