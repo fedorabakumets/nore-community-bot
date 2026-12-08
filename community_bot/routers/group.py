@@ -1391,23 +1391,33 @@ async def punish_by_rule(message: Message, db: Database, settings: Settings, bot
         sanction += ". Действующий мут сохранён"
     reference = f"Дело №{case_id} · пункты {', '.join(codes)}"
     labels = ", ".join(dict.fromkeys(rule_sanctions.BY_CODE[code].title for code in codes))
+    actor_name = actor.full_name
+    actor_link = user_link(actor.id, actor_name)
+    appeal = "Обжалование: напишите «вопрос» боту в течение 24 часов."
     try:
         delivered = bool(await bot.send_message(
-            target_id, f"Нора · {reference}\n{labels}\n{sanction}.\n"
-            "Обжалование: напишите «вопрос» боту в течение 24 часов.",
+            target_id, f"Нора · {reference}\n{labels}\n"
+            f"Санкция: {sanction}.\nВыдал: {actor_name}.\n{appeal}",
             parse_mode=None,
         ))
     except TelegramAPIError:
         delivered = False
-    if message.chat.type == "private":
-        notice = "" if delivered else "\nУчастнику не удалось доставить сообщение в личку."
-    else:
-        notice = "\nОбжалование: напишите «вопрос» боту в течение 24 часов."
-    await personal_reply(
-        message, f"{_target_display(target)} · {reference}\n{sanction}.{notice}", parse_mode="HTML", short=True,
+    details = (
+        f"<b>{html.escape(reference)}</b>\n"
+        f"Участник: {_target_display(target)}\n"
+        f"Выдал: {actor_link}\n"
+        f"Санкция: <b>{html.escape(sanction)}</b>"
     )
     if message.chat.type in GROUP_TYPES and not private:
-        await _respond(message, f"{_target_display(target)} · применена санкция.", parse_mode="HTML")
+        # A successful public ruling is a moderation record, not a transient command reply.
+        with bot_publication(), without_group_close(), reply_ttl(None):
+            await _respond(message, f"{details}\n\n{appeal}", parse_mode="HTML")
+    elif message.chat.type == "private":
+        notice = "" if delivered else "\nУчастнику не удалось доставить сообщение в личку."
+        await personal_reply(message, details + notice, parse_mode="HTML")
+    else:
+        # Keep rulings based on private correspondence visible only to the issuing staff member.
+        await personal_reply(message, f"{details}\n\n{appeal}", parse_mode="HTML")
 
 
 async def _apply_rule_case(

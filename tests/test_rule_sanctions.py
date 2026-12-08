@@ -296,3 +296,52 @@ async def test_staff_can_still_warn_without_rule_code_when_reason_is_given(env):
     assert (await db.get_user(7))["warnings"] == initial_warnings + 1
     entry = await db.fetchone("SELECT reason FROM admin_audit_log WHERE action='warn' AND actor_id=20")
     assert entry["reason"] == "спам"
+
+
+@pytest.mark.parametrize(("code", "label"), [
+    ("2.1.1", "Предупреждение"),
+    ("2.1.4", "Мут на 1 сут. и предупреждение"),
+    ("2.4.5", "Бессрочный бан"),
+])
+async def test_public_rule_receipt_names_actor_and_sanction_without_expiry(env, monkeypatch, code, label):
+    from community_bot.ephemeral import current_reply_ttl, reply_ttl
+    from community_bot.group_message_close import _SKIP_GROUP_CLOSE
+
+    db, settings, bot = env
+    personal = AsyncMock()
+    monkeypatch.setattr(group, "personal_reply", personal)
+    message = command(f"Нора нарушение {code}")
+
+    async def public_answer(text, **kwargs):
+        assert current_reply_ttl() is None
+        assert _SKIP_GROUP_CLOSE.get()
+        assert "Дело №" in text and code in text
+        assert "Участник:" in text and "tg://user?id=7" in text
+        assert "Выдал:" in text and "tg://user?id=20" in text and "Модератор" in text
+        assert f"Санкция: <b>{label}</b>" in text
+        assert kwargs["parse_mode"] == "HTML"
+
+    message.answer.side_effect = public_answer
+    message.reply.side_effect = public_answer
+    with reply_ttl(15):
+        await punish_by_rule(message, db, settings, bot)
+        assert current_reply_ttl() == 15
+    assert message.answer.await_count + message.reply.await_count == 1
+    personal.assert_not_awaited()
+    bot.send_message.assert_awaited_once()
+    assert f"Санкция: {label}" in bot.send_message.await_args.args[1]
+    assert "Выдал: Модератор" in bot.send_message.await_args.args[1]
+
+
+async def test_private_evidence_receipt_stays_recipient_only(env, monkeypatch):
+    db, settings, bot = env
+    personal = AsyncMock()
+    monkeypatch.setattr(group, "personal_reply", personal)
+    message = command("Нора нарушение 2.3.1 лс")
+    await punish_by_rule(message, db, settings, bot)
+    message.answer.assert_not_awaited()
+    message.reply.assert_not_awaited()
+    personal.assert_awaited_once()
+    assert "Предупреждение" in personal.await_args.args[1]
+    assert "Выдал:" in personal.await_args.args[1]
+    assert not personal.await_args.kwargs.get("short", False)
