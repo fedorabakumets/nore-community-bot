@@ -55,7 +55,7 @@ async def test_directory_unicode_pagination_known_members_and_private_fields(env
     assert not json.loads((await directory(Request(env, query={'q': "%'; DROP TABLE users;--"}))).body)['items']
 
 
-async def test_directory_registered_total_independent_of_search_and_blocks(env):
+async def test_directory_user_total_matches_admin_independent_of_search_and_blocks(env):
     # A registered Mini App user need not have joined the Telegram group.
     await env.db.execute("UPDATE users SET profile_name='Новый',city='Петербург',birth_date='2000-01-01' "
                          "WHERE user_id=64")
@@ -68,15 +68,20 @@ async def test_directory_registered_total_independent_of_search_and_blocks(env):
     await env.db.execute("UPDATE users SET profile_name='Bot',city='Петербург',birth_date='2000-01-01' "
                          "WHERE user_id=65")
     found = json.loads((await directory(Request(env, query={'q': 'Новый'}))).body)
-    assert found['registered_total'] == 2 and found['total'] == 1
+    admin_total = (await env.db.dashboard_stats())['users']
+    assert admin_total == 65
+    assert found['user_total'] == admin_total and found['total'] == 1
     assert [p['id'] for p in found['items']] == [64]
     await env.db.execute("INSERT INTO mini_friend_blocks VALUES(64,5,'token','now')")
     blocked = json.loads((await directory(Request(env, query={'q': 'Новый'}))).body)
-    assert blocked['registered_total'] == 2 and blocked['total'] == 0
+    assert blocked['user_total'] == admin_total and blocked['total'] == 0
     banned = json.loads((await directory(Request(env, query={'q': 'Бан'}))).body)
-    assert banned['registered_total'] == 2 and banned['total'] == 0
+    assert banned['user_total'] == admin_total and banned['total'] == 0
     all_people = json.loads((await directory(Request(env, query={'limit': '1'}))).body)
-    assert all_people['registered_total'] == 2 and len(all_people['items']) == 1
+    assert all_people['user_total'] == admin_total and len(all_people['items']) == 1
+    await env.db.ensure_user(66, 'newperson', 'New person')
+    updated = json.loads((await directory(Request(env, query={'limit': '1'}))).body)
+    assert updated['user_total'] == (await env.db.dashboard_stats())['users'] == 66
 
 
 async def test_board_today_top_five_actual_yesterday_reward_no_new_credit(env):

@@ -38,7 +38,6 @@ async def _people(db, settings, viewer, *, directory_mode=False):
 
     known_bots = await marked_bots(db)
     result = []
-    registered_total = 0
     for row in rows:
         if likely_bot(row) or str(row['user_id']) in known_bots:
             continue
@@ -48,7 +47,6 @@ async def _people(db, settings, viewer, *, directory_mode=False):
             if db.ban_is_active(ban) or (ban and not row['approved'] and not settings.is_owner(row['user_id'])):
                 continue
             registered = app_profile_ready(row)
-            registered_total += int(registered)
         if row['blocked']:
             continue
         if settings.is_owner(row['user_id']):
@@ -57,12 +55,11 @@ async def _people(db, settings, viewer, *, directory_mode=False):
             row.update(role='moderator', role_name='Модератор', rank=40)
         if registered or row['approved'] or row['active_member'] or row['rank'] > 0:
             result.append(row)
-    return result, registered_total
+    return result
 
 
 async def people(db, settings, viewer):
-    rows, _ = await _people(db, settings, viewer)
-    return rows
+    return await _people(db, settings, viewer)
 
 
 async def card(db, settings, viewer, row):
@@ -88,7 +85,8 @@ async def directory(request):
         raise web.HTTPBadRequest()
     normalized = lambda s: str(s or '').casefold().replace('ё', 'е')  # noqa: E731
     needle = normalized(query.lstrip('@'))
-    population, registered_total = await _people(db, settings, viewer, directory_mode=True)
+    population = await _people(db, settings, viewer, directory_mode=True)
+    user_total = await db.user_count()
     rows = [r for r in population if not needle or any(
         needle in normalized(r[k]) for k in ('profile_name', 'telegram_name', 'username', 'user_id'))]
     statuses = await presence_map(db, [r['user_id'] for r in rows])
@@ -97,7 +95,7 @@ async def directory(request):
     items = [await card(db, settings, viewer, r) for r in rows[offset:offset + limit]]
     for item in items:
         item['presence'] = statuses.get(item['id'])
-    return web.json_response({'items': items, 'total': len(rows), 'registered_total': registered_total,
+    return web.json_response({'items': items, 'total': len(rows), 'user_total': user_total,
                               'next_offset': offset + limit if offset + limit < len(rows) else None})
 
 
