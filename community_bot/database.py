@@ -155,6 +155,22 @@ CREATE TABLE IF NOT EXISTS bot_state (
     value TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS burrow_posts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    author_id INTEGER NOT NULL REFERENCES users(user_id),
+    body TEXT NOT NULL,
+    request_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (author_id, request_id)
+);
+
+CREATE TABLE IF NOT EXISTS burrow_reactions (
+    post_id INTEGER NOT NULL REFERENCES burrow_posts(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK(kind IN ('like', 'dislike')),
+    user_id INTEGER NOT NULL REFERENCES users(user_id),
+    PRIMARY KEY (post_id, kind, user_id)
+);
+
 CREATE TABLE IF NOT EXISTS notify_prefs (
     user_id INTEGER NOT NULL REFERENCES users(user_id),
     channel TEXT NOT NULL,
@@ -814,7 +830,7 @@ class Database:
             row = await cursor.fetchone()
             return dict(row) if row else None
 
-    async def fetchall(self, query: str, parameters: tuple[Any, ...] = ()) -> list[dict[str, Any]]:
+    async def fetchall(self, query: str, parameters: tuple[Any, ...] | dict[str, Any] = ()) -> list[dict[str, Any]]:
         async with self.connect() as db:
             cursor = await db.execute(query, parameters)
             return [dict(row) for row in await cursor.fetchall()]

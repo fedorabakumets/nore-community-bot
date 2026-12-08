@@ -476,3 +476,58 @@ async def test_moderation_guide_visibility_from_authenticated_role(db, role, vis
     await db.set_role(7, role)
     response = json.loads((await overview(Request(db))).body)
     assert response["moderation_guide_available"] is visible
+
+
+async def test_burrow_publish_once_and_reactions_are_independent(db):
+    from uuid import uuid4
+
+    from community_bot import burrow_feed, social_likes
+
+    async def publish(body, request_id):
+        return await burrow_feed.publish(Request(db, body={'body': body, 'request_id': str(request_id)}))
+
+    request_id = uuid4()
+    assert (await publish('Привет, Нора', request_id)).status == 409
+    assert (await db.get_user(7))['cookies'] == 100
+    assert (await burrow_feed.page(db, 7))['posts'] == []
+
+    await db.add_cookies(7, 400, 'test')
+    first, retry = await asyncio.gather(publish('Привет, Нора', request_id), publish('Привет, Нора', request_id))
+    post = json.loads(first.body)['post']
+    assert json.loads(first.body) == json.loads(retry.body)
+    assert (await db.get_user(7))['cookies'] == 0
+    history = await db.list_transactions(7, 5)
+    assert [row['amount'] for row in history if row['kind'] == 'burrow_post'] == [-500]
+    assert (await publish('Другой пост', request_id)).status == 409
+
+    async def react(uid, kind):
+        request = Request(db, uid=uid, body={'kind': kind})
+        request.match_info = {'id': str(post['id'])}
+        return await burrow_feed.react(request)
+
+    assert (await react(7, 'like')).status == 403
+    await asyncio.gather(react(8, 'like'), react(8, 'like'), react(8, 'dislike'))
+    result = (await burrow_feed.page(db, 8))['posts'][0]
+    assert (result['likes'], result['dislikes'], result['liked'], result['disliked']) == (1, 1, 1, 1)
+    assert not (await burrow_feed.page(db, 7))['posts'][0]['liked']
+    assert await social_likes.count(db, 7) == 1
+
+    await db.initialize()
+    assert (await burrow_feed.page(db, 8))['posts'] == [result]
+    assert await social_likes.count(db, 7) == 1
+
+
+async def test_burrow_page_orders_posts_and_returns_next_cursor(db, monkeypatch):
+    from uuid import uuid4
+
+    from community_bot import burrow_feed
+
+    monkeypatch.setattr(burrow_feed, 'PAGE_SIZE', 2)
+    await db.add_cookies(7, 1500, 'test')
+    for body in ('Первый', 'Второй', 'Третий'):
+        await burrow_feed.publish(Request(db, body={'body': body, 'request_id': str(uuid4())}))
+    first = await burrow_feed.page(db, 8)
+    second = await burrow_feed.page(db, 8, first['next'])
+    assert [post['body'] for post in first['posts']] == ['Третий', 'Второй']
+    assert [post['body'] for post in second['posts']] == ['Первый']
+    assert second['next'] is None

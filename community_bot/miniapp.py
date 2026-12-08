@@ -131,7 +131,7 @@ async def protection(request, handler):
                                     '/api/nora-game', '/api/friends', '/api/mafia', '/api/rocket',
                                     '/api/sea', '/api/durak', '/api/barricade', '/api/dot/', '/api/poker/',
                                     '/api/games/', '/api/seasonal',
-                                    '/api/people', '/api/presence', '/api/community', '/api/story/')):
+                                    '/api/people', '/api/presence', '/api/community', '/api/story/', '/api/burrow')):
             return web.json_response({'error': str(error) or 'Проверь данные покупки'}, status=400,
                                      headers={'Cache-Control': 'no-store'})
         else:
@@ -279,6 +279,7 @@ async def overview(request):
             return web.json_response({'onboarding': onboarding})
         return _app_preview(await db.get_user(uid) or {}, {'onboarding': onboarding}, needs_review=True)
 
+    from community_bot.burrow_feed import MAX_LENGTH, PRICE, page
     from community_bot.cabinet_api import pet_data, wallet_data
     from community_bot.shop_api import shop_data
 
@@ -374,7 +375,8 @@ async def overview(request):
         **shop, 'pet': pet, 'wallet': await wallet_data(db, settings, user),
         'unread_notices': await db.notify_unread_count(user['user_id']), 'events': events,
         'events_admin': await allowed(db, settings, user['user_id']),
-        'home': {'news': _public_updates(), **community_entry},
+        'home': {'news': _public_updates(), **community_entry,
+                 'burrow': {'price': PRICE, 'max_length': MAX_LENGTH, **await page(db, uid)}},
         'history': await describe_transactions(db, history),
     })
 
@@ -819,8 +821,11 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
     app.router.add_post('/api/seasonal/draw/confirm', seasonal.draw_confirm)
     app.router.add_get('/seasonal/pink-guardian-season1.jpg', lambda _: web.FileResponse(
         ASSETS / 'seasonal' / 'pink-guardian-season1.jpg'))
-    from community_bot import community_api, social_profiles
+    from community_bot import burrow_feed, community_api, social_profiles
 
+    app.router.add_get('/api/burrow', burrow_feed.list_posts)
+    app.router.add_post('/api/burrow', burrow_feed.publish)
+    app.router.add_post('/api/burrow/{id}/reaction', burrow_feed.react)
     app.router.add_get('/api/community', community_api.status)
     from community_bot import incognito_api, staff_chat_live
 

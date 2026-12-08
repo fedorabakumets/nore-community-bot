@@ -16,9 +16,149 @@ window.NoraHome=(()=>{
     </button>`;
   }
   let feedFilter = 'all';
-  const feedFilters = [['all','Все'],['news','Обновления'],['events','События']];
+  const feedFilters = [['all','Все'],['news','Обновления'],['events','События'],['burrow','Нора']];
+  const reactionIcon = {
+    like: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 5.8a5 5 0 0 0-7.1 0L12 7.5l-1.7-1.7a5 5 0 0 0-7.1 7.1l1.7 1.7L12 21l7.1-6.4 1.7-1.7a5 5 0 0 0 0-7.1Z"/></svg>',
+    dislike: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15m-6-6 6 6 6-6"/></svg>'
+  };
+  let feedWrite = false;
+  let draft = '';
+  let lastSubmission;
+
+  function burrowPost(post, fresh = false) {
+    const own = post.author_id === data.user.user_id;
+    const date = new Intl.DateTimeFormat(NoraI18n.language, {dateStyle:'medium', timeStyle:'short'});
+    const reactions = [
+      ['like', 'Лайк', post.likes, post.liked],
+      ['dislike', 'Дизлайк', post.dislikes, post.disliked]
+    ];
+    return `<article class="burrow-post" data-burrow-id="${post.id}" ${fresh ? 'data-burrow-fresh' : ''}>
+      <div class="home-feed-author">
+        <span class="home-feed-avatar" aria-hidden="true">${esc([...post.author][0]?.toLocaleUpperCase() || '•')}</span>
+        <span class="home-feed-byline"><strong>${esc(post.author)}</strong><small><time datetime="${esc(post.created_at)}">${esc(date.format(new Date(post.created_at)))}</time></small></span>
+      </div>
+      <p class="burrow-post-text">${esc(post.body)}</p>
+      <div class="burrow-reactions">${reactions.map(([kind, label, count, selected]) =>
+        `<button type="button" class="burrow-reaction" data-burrow-reaction="${kind}" aria-pressed="${Boolean(selected)}" aria-label="${NoraI18n.html(label)} · ${count}" ${own || selected ? 'disabled' : ''}>${reactionIcon[kind]}<span>${count}</span></button>`
+      ).join('')}</div>
+    </article>`;
+  }
+
+  function burrowContent(feed) {
+    return `<div class="burrow-posts">${feed.posts.map(post => burrowPost(post)).join('') || `<p class="sub burrow-empty">${NoraI18n.html("Здесь ещё тихо. Напиши первый пост.")}</p>`}</div>
+      <button type="button" class="text-btn burrow-more" data-burrow-more ${feed.next ? '' : 'hidden'}>${NoraI18n.html("Показать ещё")}</button>`;
+  }
+
+  function burrowBlock(feed) {
+    return `<section class="burrow-feed" data-feed-kind="burrow" ${feedFilter === 'all' || feedFilter === 'burrow' ? '' : 'hidden'}>
+      <header class="burrow-head">
+        <div><h2>${NoraI18n.html("Нора")}</h2><p>${NoraI18n.html("Посты от участников")}</p></div>
+        <button type="button" class="burrow-compose" data-burrow-compose>
+          <span>${NoraI18n.html("Написать")}</span><small>${feed.price} 🍪</small>
+        </button>
+      </header>
+      ${burrowContent(feed)}
+    </section>`;
+  }
+
+  function composeBurrow() {
+    const feed = data.home.burrow;
+    const label = NoraI18n.html("Опубликовать за");
+    sheet(`<h2>${NoraI18n.html("Пост в Норе")}</h2>
+      <form class="burrow-form">
+        <label>${NoraI18n.html("Сообщение")}<textarea name="body" maxlength="${feed.max_length}" required rows="5">${esc(draft)}</textarea></label>
+        <p class="sub">${NoraI18n.html("Пост увидят участники Норы.")} ${NoraI18n.html("На балансе")} ${data.user.cookies} 🍪</p>
+        <p class="burrow-error" role="status"></p>
+        <button class="primary" type="submit">${label} ${feed.price} 🍪</button>
+      </form>`);
+    const form = $('.burrow-form');
+    const input = form.elements.body;
+    const button = form.querySelector('button');
+    const status = form.querySelector('[role="status"]');
+    input.addEventListener('input', () => { draft = input.value; status.textContent = ''; });
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const body = input.value.trim();
+      if (feedWrite || !body) return;
+      if (lastSubmission?.body !== body) lastSubmission = {body, request_id: crypto.randomUUID()};
+      feedWrite = button.disabled = input.readOnly = true;
+      status.textContent = '';
+      try {
+        const result = await api('burrow', lastSubmission);
+        draft = '';
+        lastSubmission = null;
+        data.user.cookies = result.cookies;
+        const current = data.home.burrow;
+        current.posts = [result.post, ...current.posts.filter(post => post.id !== result.post.id)]
+          .sort((a, b) => b.id - a.id);
+        const posts = $('#app .burrow-posts');
+        if (posts) posts.innerHTML = current.posts.map(post => burrowPost(post, post.id === result.post.id)).join('');
+        if (form.isConnected) $('#sheet').close();
+        toast(NoraI18n.t("Пост опубликован"));
+        tg?.HapticFeedback?.notificationOccurred('success');
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        feedWrite = button.disabled = input.readOnly = false;
+      }
+    };
+  }
+
+  async function reactToBurrowPost(button) {
+    const post = button.closest('[data-burrow-id]');
+    const id = Number(post.dataset.burrowId);
+    feedWrite = button.disabled = true;
+    try {
+      const result = await api(`burrow/${id}/reaction`, {kind: button.dataset.burrowReaction});
+      const posts = data.home.burrow.posts;
+      const index = posts.findIndex(item => item.id === id);
+      if (index >= 0) posts[index] = result.post;
+      const current = $(`#app [data-burrow-id="${id}"]`);
+      if (current) current.outerHTML = burrowPost(result.post);
+      const selected = $(`#app [data-burrow-id="${id}"] [data-burrow-reaction="${button.dataset.burrowReaction}"]`);
+      if (selected && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        selected.animate([{transform:'scale(.88)'},{transform:'scale(1.09)'},{transform:'scale(1)'}], {duration:260});
+      }
+      tg?.HapticFeedback?.impactOccurred('light');
+    } catch (error) {
+      button.disabled = false;
+      toast(error.message);
+    } finally {
+      feedWrite = false;
+    }
+  }
+
+  async function loadMoreBurrow(button) {
+    const cursor = data.home.burrow.next;
+    if (!cursor) return;
+    feedWrite = button.disabled = true;
+    try {
+      const result = await api(`burrow?before=${cursor}`);
+      const feed = data.home.burrow;
+      if (feed.next !== cursor) return;
+      const known = new Set(feed.posts.map(post => post.id));
+      const added = result.posts.filter(post => !known.has(post.id));
+      feed.posts.push(...added);
+      feed.next = result.next;
+      $('#app .burrow-posts')?.insertAdjacentHTML('beforeend', added.map(post => burrowPost(post, true)).join(''));
+      const more = $('#app [data-burrow-more]');
+      if (more) more.hidden = !feed.next;
+    } catch (error) {
+      toast(error.message);
+    } finally {
+      feedWrite = button.disabled = false;
+    }
+  }
+
+  document.addEventListener('click', event => {
+    const button = event.target.closest('#app .burrow-feed button');
+    if (!button || feedWrite) return;
+    if (button.hasAttribute('data-burrow-compose')) composeBurrow();
+    if (button.hasAttribute('data-burrow-reaction')) reactToBurrowPost(button);
+    if (button.hasAttribute('data-burrow-more')) loadMoreBurrow(button);
+  });
   function feedPost(item, featured = false) {
-    return `<button type="button" class="home-feed-post" data-feed-kind="news" data-home-article="${esc(item.number)}" ${feedFilter==='events'?'hidden':''}>
+    return `<button type="button" class="home-feed-post" data-feed-kind="news" data-home-article="${esc(item.number)}" ${!['all','news'].includes(feedFilter)?'hidden':''}>
       <span class="home-feed-author"><span class="home-feed-avatar" aria-hidden="true">О</span><span class="home-feed-byline"><strong>${NoraI18n.html("Нора")}</strong><small>${NoraI18n.html("Обновление №")}${esc(item.number)}</small></span><span class="home-feed-arrow" aria-hidden="true">›</span></span>
       ${featured ? '<span class="home-feed-cover"><img src="/art/update.webp" alt="" width="512" height="512"></span>' : ''}
       <span class="home-feed-copy"><strong>${esc(NoraI18n.t(item.title))}</strong><span>${esc(NoraI18n.t(item.summary))}</span><small>${NoraI18n.html("Подробнее")} ›</small></span>
@@ -27,17 +167,22 @@ window.NoraHome=(()=>{
   function screen() {
     const [latest, ...earlier] = data.home?.news || [];
     const hasEvents = !!data.events?.length;
+    const burrow = data.home?.burrow;
+    const hasVisibleItems = (['all','news'].includes(feedFilter) && (latest || data.seasonal))
+      || (['all','events'].includes(feedFilter) && hasEvents)
+      || (['all','burrow'].includes(feedFilter) && burrow);
     return `<section class="community-home home-feed-v2">
       <div class="home-intro">${NoraLogo.markup(true)}<div class="home-intro-copy"></div></div>
       ${NoraStories.triggers()}
       <h1 class="home-feed-title">${NoraI18n.html("Лента")}</h1>
-      <div class="home-feed-filters" role="group" aria-label="${NoraI18n.html("Лента")}">${feedFilters.map(([id,label])=>`<button type="button" data-home-filter="${id}" aria-pressed="${feedFilter===id}">${NoraI18n.html(label)}</button>`).join('')}</div>
+      <div class="home-feed-filters" role="group" aria-label="${NoraI18n.html("Лента")}">${feedFilters.filter(([id]) => id !== 'burrow' || burrow).map(([id,label])=>`<button type="button" data-home-filter="${id}" aria-pressed="${feedFilter===id}">${NoraI18n.html(label)}</button>`).join('')}</div>
       <div class="home-news-feed">
         ${latest ? feedPost(latest, true) : ''}
-        ${hasEvents ? `<section class="home-feed-events" data-feed-kind="events" ${feedFilter==='news'?'hidden':''}><div class="home-feed-author"><span class="home-feed-avatar home-feed-event-avatar">${icon('pin')}</span><span class="home-feed-byline"><strong>${NoraI18n.html("События Норы")}</strong><small>${NoraI18n.html("Ближайшие встречи")}</small></span></div><div id="home-event-carousel">${window.NoraEvents?.hero() || ''}</div></section>` : ''}
+        ${hasEvents ? `<section class="home-feed-events" data-feed-kind="events" ${!['all','events'].includes(feedFilter)?'hidden':''}><div class="home-feed-author"><span class="home-feed-avatar home-feed-event-avatar">${icon('pin')}</span><span class="home-feed-byline"><strong>${NoraI18n.html("События Норы")}</strong><small>${NoraI18n.html("Ближайшие встречи")}</small></span></div><div id="home-event-carousel">${window.NoraEvents?.hero() || ''}</div></section>` : ''}
+        ${burrow ? burrowBlock(burrow) : ''}
         ${earlier.map(item => feedPost(item)).join('')}
-        ${latest || data.seasonal ? `<button type="button" class="text-btn home-feed-more" data-feed-kind="news" data-home-news ${feedFilter==='events'?'hidden':''}>${NoraI18n.html("Все новости →")}</button>` : ''}
-        <p class="home-feed-empty" data-feed-empty ${(feedFilter!=='events'&&(latest||data.seasonal)||feedFilter!=='news'&&hasEvents)?'hidden':''}>${NoraI18n.html("Здесь пока нет публикаций.")}</p>
+        ${latest || data.seasonal ? `<button type="button" class="text-btn home-feed-more" data-feed-kind="news" data-home-news ${!['all','news'].includes(feedFilter)?'hidden':''}>${NoraI18n.html("Все новости →")}</button>` : ''}
+        <p class="home-feed-empty" data-feed-empty ${hasVisibleItems?'hidden':''}>${NoraI18n.html("Здесь пока нет публикаций.")}</p>
       </div>
     </section>`;
   }

@@ -40,6 +40,14 @@ async def reset_game_likes(conn, user_id: int) -> None:
                        (f"{DAY_PREFIX}{user_id}", f"story_like:dedzytwo:{user_id}"))
 
 
+async def increment_received(conn, target_id: int) -> None:
+    await conn.execute(
+        "INSERT INTO bot_state(key,value) VALUES (?,'1') "
+        "ON CONFLICT(key) DO UPDATE SET value=CAST(bot_state.value AS INTEGER)+1",
+        (f"{COUNT_PREFIX}{target_id}",),
+    )
+
+
 async def give(
     db, actor_id: int, target_id: int, *,
     reaction_message: tuple[int, int] | None = None,
@@ -76,11 +84,7 @@ async def give(
             "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
             (key, json.dumps({"day": day, "recipients": recipients}, separators=(",", ":"))),
         )
-        await conn.execute(
-            "INSERT INTO bot_state(key,value) VALUES (?,'1') "
-            "ON CONFLICT(key) DO UPDATE SET value=CAST(bot_state.value AS INTEGER)+1",
-            (f"{COUNT_PREFIX}{target_id}",),
-        )
+        await increment_received(conn, target_id)
         if notice is not None:
             # The message outbox is committed with the like, so Telegram failures
             # never lose the announcement or credit a second like on retry.
