@@ -1499,7 +1499,7 @@ async def _apply_rule_case(
         details += " · действующий мут сохранён"
     await rule_sanctions.record_case(
         db, prefix + str(audit_id),
-        rule_sanctions.Case(audit_id, now.timestamp(), codes, sanction.days, decision.warned, decision.banned),
+        rule_sanctions.Case(audit_id, now.timestamp(), codes, sanction.days, decision.warned, decision.banned, stacked=True),
         f"rule_{sanction.kind}", details + evidence,
     )
     return audit_id, decision, kept_mute

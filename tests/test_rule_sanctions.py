@@ -52,7 +52,7 @@ def test_strongest_sanction_dm_exception_and_general_recidivism():
     decision = rules.decide(("2.1.1", "2.4.5", "2.1.5"), False, [], NOW)
     assert decision == rules.Decision(rules.FOREVER, banned=("2.4.5", "2.1.5"))
     assert rules.decide(("2.3.2",), True, [], NOW).sanction == rules.WARN
-    assert rules.decide(("2.1.1", "2.2.1", "2.3.2"), False, [], NOW).sanction == rules.MUTE
+    assert rules.decide(("2.1.1", "2.2.1", "2.3.2"), False, [], NOW).sanction == rules.Sanction("ban", 3)
 
     older_ban = case(1, banned=("2.1.5",), days=30, age=45)
     first = case(2, warned=("2.1.1",), age=7)
@@ -61,7 +61,7 @@ def test_strongest_sanction_dm_exception_and_general_recidivism():
     repeat = rules.decide(("2.2.1",), False, [older_ban, first, second], NOW)
     assert repeat == rules.Decision(rules.Sanction("ban", 32), banned=("2.6",))
     special_repeat = rules.decide(("2.1.2", "2.2.1"), False, [first, second], NOW)
-    assert special_repeat.sanction == rules.MUTE
+    assert special_repeat.sanction == rules.Sanction("mute", 1, 2)
     later_ban = case(4, banned=("2.6",), days=32)
     assert rules.decide(("2.2.1",), False, [first, second, later_ban], NOW).sanction == rules.WARN
 
@@ -345,3 +345,37 @@ async def test_private_evidence_receipt_stays_recipient_only(env, monkeypatch):
     assert "Предупреждение" in personal.await_args.args[1]
     assert "Выдал:" in personal.await_args.args[1]
     assert not personal.await_args.kwargs.get("short", False)
+
+
+def test_stacked_rule_sanctions_and_shared_families():
+    codes, private = rules.parse_codes(["2.1.4,", "2.4.1,2.4.1"])
+    assert codes == ("2.1.4", "2.4.1")
+    assert rules.decide(codes, private, [], NOW).sanction == rules.Sanction("mute", 2, 2)
+    assert rules.decide(("2.1.1", "2.2.1"), False, [], NOW).sanction == rules.Sanction("warn", 0, 2)
+    assert rules.decide(("2.3.1", "2.3.2"), False, [], NOW).sanction == rules.MUTE
+    assert rules.decide(("2.1.5", "2.5.1"), False, [], NOW).sanction == rules.Sanction("ban", 36)
+    assert rules.decide(("2.1.5", "2.1.4"), False, [], NOW).sanction == rules.Sanction("ban", 31)
+    assert rules.decide(("2.1.5", "2.4.5"), False, [], NOW).sanction == rules.FOREVER
+    assert rules.decide(("2.3.1", "2.4.1"), True, [], NOW).sanction == rules.Sanction("mute", 1, 2)
+
+
+def test_stacked_warnings_count_toward_recidivism_without_retroactive_change():
+    legacy = rules.Case(1, NOW - 1, (), 0, ("2.1.1", "2.2.1"), ())
+    modern = rules.Case(1, NOW - 1, (), 0, ("2.1.1", "2.2.1"), (), stacked=True)
+    assert rules.decide(("2.7.1",), False, [legacy], NOW).sanction == rules.WARN
+    assert rules.decide(("2.7.1",), False, [modern], NOW).sanction == rules.BAN_2
+
+
+async def test_comma_separated_stacked_rule_applies_single_combined_mute(env, monkeypatch):
+    db, settings, bot = env
+    personal = AsyncMock()
+    monkeypatch.setattr(group, "personal_reply", personal)
+    message = command("Нора нарушение 2.1.4, 2.4.1")
+    before = datetime.now(UTC)
+    await punish_by_rule(message, db, settings, bot)
+    bot.restrict_chat_member.assert_awaited_once()
+    assert bot.restrict_chat_member.await_args.kwargs["until_date"] >= before + timedelta(days=2)
+    recorded = next(iter((await rules.case_history(db, 7)).values()))
+    assert recorded.stacked and recorded.days == 2
+    assert set(recorded.warned) == {"2.1.4", "2.4.1"}
+    assert "Мут на 2 сут. и 2 предупреждения" in bot.send_message.await_args.args[1]

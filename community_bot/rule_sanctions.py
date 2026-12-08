@@ -17,14 +17,19 @@ MAX_BAN_DAYS = 366
 class Sanction:
     kind: str
     days: int = 0
+    warning_count: int = 1
 
     @property
     def label(self) -> str:
         if self.kind == "ban":
             return f"Бан на {self.days} сут." if self.days else "Бессрочный бан"
+        warning = "предупреждение" if self.warning_count == 1 else (
+            f"{self.warning_count} предупреждения" if 2 <= self.warning_count <= 4
+            else f"{self.warning_count} предупреждений"
+        )
         if self.kind == "mute":
-            return f"Мут на {self.days} сут. и предупреждение"
-        return "Предупреждение"
+            return f"Мут на {self.days} сут. и {warning}"
+        return warning.capitalize()
 
     @property
     def severity(self) -> tuple[int, int]:
@@ -112,6 +117,7 @@ class Case:
     warned: tuple[str, ...]
     banned: tuple[str, ...]
     voided: bool = False
+    stacked: bool = False
 
 
 def active_warnings(history: list[Case], now: float) -> list[Case]:
@@ -134,18 +140,29 @@ def decide(codes: tuple[str, ...], private: bool, history: list[Case], now: floa
         candidates[rule.family] = sanction
 
     primary = max(sorted(candidates), key=lambda family: candidates[family].severity)
-    strongest = candidates[primary]
-    if strongest.kind == "ban":
-        return Decision(strongest, banned=tuple(family for family, step in candidates.items() if step.kind == "ban"))
+    families = (primary, *(family for family in candidates if family != primary))
+    # Each rule family contributes once, regardless of repeated or related codes.
+    total_days = sum(step.days for step in candidates.values())
+    ban_families = tuple(family for family, step in candidates.items() if step.kind == "ban")
+    if ban_families:
+        permanent = any(step.kind == "ban" and not step.days for step in candidates.values())
+        sanction = FOREVER if permanent or total_days > MAX_BAN_DAYS else Sanction("ban", total_days)
+        return Decision(sanction, banned=ban_families)
 
-    # One ruling counts as one warning for general recidivism, even when it covers several rules.
     last_ban = max((case.audit_id for case in bans), default=0)
-    active_families = {case.warned[0] for case in warnings if case.audit_id > last_ban}
-    if not special_repeat and len(active_families | {primary}) >= 3:
+    # Legacy rulings counted once for general recidivism; don't retroactively increase them.
+    active_families = {
+        family for case in warnings if case.audit_id > last_ban
+        for family in (case.warned if case.stacked else case.warned[:1])
+    }
+    if not special_repeat and len(active_families | set(families)) >= 3:
         longest = max((case.days for case in bans), default=0)
-        days = longest + 2
+        days = longest + 2 + total_days
         return Decision(Sanction("ban", days) if days <= MAX_BAN_DAYS else FOREVER, banned=("2.6",))
-    return Decision(strongest, warned=(primary, *(family for family in candidates if family != primary)))
+    return Decision(
+        Sanction("mute" if total_days else "warn", total_days, len(families)),
+        warned=families,
+    )
 
 
 def case_prefix(target_id: int) -> str:
