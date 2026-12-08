@@ -978,9 +978,13 @@ class Database:
             (limit,),
         )
 
+    async def user_count(self) -> int:
+        """All stored user accounts, as shown in the admin dashboard."""
+        row = await self.fetchone("SELECT COUNT(*) AS count FROM users")
+        return int(row["count"]) if row else 0
+
     async def dashboard_stats(self) -> dict[str, int]:
         queries = {
-            "users": "SELECT COUNT(*) AS count FROM users",
             "pets": "SELECT COUNT(*) AS count FROM pets",
             "active_games": "SELECT COUNT(*) AS count FROM party_games WHERE status IN ('lobby', 'active')",
             "pending_orders": "SELECT COUNT(*) AS count FROM cookie_orders WHERE status = 'pending'",
@@ -989,7 +993,7 @@ class Database:
             "pending_reports": "SELECT COUNT(*) AS count FROM reports WHERE status = 'pending'",
             "pending_mail": "SELECT COUNT(*) AS count FROM mailbox WHERE status = 'pending'",
         }
-        result: dict[str, int] = {}
+        result: dict[str, int] = {"users": await self.user_count()}
         for key, query in queries.items():
             row = await self.fetchone(query)
             result[key] = int(row["count"]) if row else 0
