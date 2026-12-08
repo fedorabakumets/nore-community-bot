@@ -1,6 +1,14 @@
 'use strict';
 // English UI and trusted server copy. Keys are the original Russian strings.
 window.NoraEnglish = Object.freeze({
+  "Подарки обновлены": "Gifts refreshed",
+  "Не удалось обновить подарки. Попробуй ещё раз.": "Couldn’t refresh gifts. Try again.",
+  "В Норе выключена видимость «Подарки». Включи её в настройках приватности профиля.": "Gifts are hidden in Nora. Enable Gifts in your profile privacy settings.",
+  "В Норе выключена видимость «Фото профиля». Включи её, чтобы другие видели NFT-оформление.": "Your profile photo is hidden in Nora. Enable Profile photo so others can see your NFT theme.",
+  "Не удалось проверить подарки в Telegram. Попробуй обновить ещё раз.": "Couldn’t check your Telegram gifts. Try refreshing again.",
+  "Telegram не показал подарки. Проверь видимость подарков и включи показ нужного NFT в профиле Telegram.": "Telegram didn’t show any gifts. Check gift visibility and show the NFT on your Telegram profile.",
+  "В списке Telegram нет NFT. Проверь, что нужный подарок отображается в профиле Telegram.": "No NFT gifts in the Telegram list. Check that the gift is displayed on your Telegram profile.",
+  "NFT из Telegram найден. Открой «Подарки» и закрепи его в профиле Норы.": "Telegram NFT found. Open Gifts and pin it to your Nora profile.",
   "Посты от участников": "Member posts",
   "Лайк": "Like",
   "Дизлайк": "Dislike",

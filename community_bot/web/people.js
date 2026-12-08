@@ -413,7 +413,8 @@ window.NoraPeople = (() => {
     syncTelegramPalette();
   }
   const giftRequests=new Map();
-  function fetchGifts(id){
+  function fetchGifts(id,refresh=false){
+    if(refresh)return api(endpoint(id)+'?refresh=1');
     if(giftRequests.has(id))return giftRequests.get(id);
     const task=api(endpoint(id)).finally(()=>giftRequests.delete(id));
     giftRequests.set(id,task);
@@ -495,12 +496,31 @@ window.NoraPeople = (() => {
     if(!result.items.length)body.append(node('p','nora-gift-empty',t('Пока нет подарков')));
     if(result.count>result.items.length)body.append(node('p','nora-gift-date',t('Показаны доступные подарки')));
   }
-  async function load(section,reopen=false) {
+  function giftVisibilityHints(result) {
+    const hints=[];
+    if(result.public_gifts===false)hints.push('В Норе выключена видимость «Подарки». Включи её в настройках приватности профиля.');
+    if(result.public_avatar===false&&data?.profile?.theme==='nft')hints.push('В Норе выключена видимость «Фото профиля». Включи её, чтобы другие видели NFT-оформление.');
+    const telegram=result.items.filter(gift=>gift.source==='telegram');
+    const collectibles=telegram.filter(gift=>gift.item?.slug);
+    if(!result.telegram_available)hints.push('Не удалось проверить подарки в Telegram. Попробуй обновить ещё раз.');
+    else if(!telegram.length)hints.push('Telegram не показал подарки. Проверь видимость подарков и включи показ нужного NFT в профиле Telegram.');
+    else if(!collectibles.length)hints.push('В списке Telegram нет NFT. Проверь, что нужный подарок отображается в профиле Telegram.');
+    else if(!collectibles.some(gift=>gift.pinned))hints.push('NFT из Telegram найден. Открой «Подарки» и закрепи его в профиле Норы.');
+    return hints;
+  }
+  async function load(section,reopen=false,refresh=false) {
     if (!section.isConnected || section.dataset.loading) return;
     section.dataset.loading='1';
     const id=Number(section.dataset.giftTarget);
+    const button=section.querySelector('.nora-gift-refresh');
+    const status=section.querySelector('.nora-gift-status');
+    if(button)button.disabled=true;
+    if(refresh){
+      button.textContent=t('Проверяем…');
+      status.replaceChildren();
+    }
     try {
-      const result=await fetchGifts(id);
+      const result=await fetchGifts(id,refresh);
       if(!section.isConnected)return;
       if(result.own)ownGiftTheme(result,id);
       else if(section.closest('#sheet[open] #person-profile[data-profile-theme="nft"]'))paintGiftTheme($('#sheet'),giftTheme(result));
@@ -518,6 +538,9 @@ window.NoraPeople = (() => {
       if(!pinned.length)grid.append(node('div','nora-gift-empty',t(result.count?'Нет закреплённых подарков':'Пока нет подарков')));
       if(reopen)collection(section);
       if(result.own) {
+        const hints=giftVisibilityHints(result);
+        if(refresh&&!hints.length)hints.push('Подарки обновлены');
+        status.replaceChildren(...hints.map(hint=>node('p','nora-gift-date',t(hint))));
         const send=section.querySelector('.nora-gift-send');
         send.hidden=false;
         send.textContent='+';
@@ -545,10 +568,20 @@ window.NoraPeople = (() => {
       if(e.status===404||e.status===403){section.hidden=true;if(section.closest('#sheet[open] #person-profile'))paintGiftTheme($('#sheet'),null);return}
       if(section.closest('#person-profile[data-gifts-visible="false"]')){section.hidden=true;return;}
       section.hidden=false;
+      if(refresh&&giftResults.has(section)){
+        status.replaceChildren(node('p','nora-gift-date',t('Не удалось обновить подарки. Попробуй ещё раз.')));
+        return;
+      }
       const grid=section.querySelector('.nora-gift-grid');
       const retry=node('button','nora-gift-retry',t('Не удалось загрузить. Повторить'));
       retry.onclick=()=>load(section);grid.replaceChildren(retry);
-    } finally {delete section.dataset.loading}
+    } finally {
+      delete section.dataset.loading;
+      if(button){
+        button.disabled=false;
+        if(refresh)button.textContent=t('Обновить');
+      }
+    }
   }
   function details(section,gift,item,own,fromCollection=false) {
     const {d,body,close}=dialog(t(item.title));
@@ -659,6 +692,15 @@ window.NoraPeople = (() => {
     const send=node('button','nora-gift-send',t('Подарить подарок'));send.hidden=true;
     header.append(pill,send);
     section.append(header,grid);
+    if(own){
+      const refresh=node('button','nora-gift-refresh',t('Обновить'));
+      refresh.type='button';
+      refresh.onclick=()=>load(section,false,true);
+      header.append(refresh);
+      const status=node('div','nora-gift-status');
+      status.setAttribute('role','status');
+      section.append(status);
+    }
     pill.onclick=()=>collection(section);
     details.after(section);
     load(section);

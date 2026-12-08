@@ -35,3 +35,17 @@ async def test_cached_reads_and_failure_do_not_break_local_collection():
     bot.get_user_gifts.assert_awaited_once()
     bot.get_user_gifts.side_effect = RuntimeError("unavailable")
     assert await gifts.public_gifts(bot, 8) == ([], 0, False)
+
+
+@pytest.mark.asyncio
+async def test_refresh_rechecks_cached_empty_telegram_profile():
+    gifts._cache.clear()
+    bot = NS(id=123, get_user_gifts=AsyncMock(side_effect=[
+        NS(gifts=[], next_offset=None, total_count=0),
+        NS(gifts=[regular()], next_offset=None, total_count=1),
+    ]))
+    assert await gifts.public_gifts(bot, 7) == ([], 0, True)
+    assert (await gifts.public_gifts(bot, 7, refresh=True))[1:] == (1, True)
+    assert (await gifts.public_gifts(bot, 7))[1:] == (1, True)
+    assert (await gifts.public_gifts(bot, 7, refresh=True))[1:] == (1, True)
+    assert bot.get_user_gifts.await_count == 2

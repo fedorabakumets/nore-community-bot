@@ -667,7 +667,9 @@ async def profile_gifts(request):
         )).fetchone()
     from community_bot.telegram_profile_gifts import public_gifts
 
-    telegram, telegram_count, available = await public_gifts(request.app.get("bot"), target_id)
+    telegram, telegram_count, available = await public_gifts(
+        request.app.get("bot"), target_id, refresh=own and request.query.get("refresh") == "1",
+    )
     items = [dict(row, source="nora", pin_id=str(row["id"])) for row in rows] + [dict(gift) for gift in telegram]
     items.sort(key=lambda item: item["created_at"], reverse=True)
     for source in ("nora", "telegram"):
@@ -692,9 +694,13 @@ async def profile_gifts(request):
                 backdrop = {key: item[key] for key in ("center", "edge", "pattern") if key in item}
                 break
         return web.json_response({"theme_only": True, "theme_backdrop": backdrop})
-    return web.json_response({"items": items, "count": count[0] + telegram_count,
-                              "catalog": PROFILE_GIFTS, "own": own,
-                              "telegram_available": available})
+    result = {"items": items, "count": count[0] + telegram_count,
+              "catalog": PROFILE_GIFTS, "own": own, "telegram_available": available}
+    if own:
+        public = await public_fields(db, fresh)
+        result["public_gifts"] = "gifts" in public
+        result["public_avatar"] = "avatar" in public
+    return web.json_response(result, headers={"Cache-Control": "no-store"})
 
 
 async def pin_profile_gift(request):
