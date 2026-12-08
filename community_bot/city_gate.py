@@ -107,7 +107,8 @@ class CityGateMiddleware(BaseMiddleware):
             return await handler(event, data)
         command = (source.text or "").strip().casefold().partition(" ")[0].partition("@")[0]
         if action == "community:request-join" or (
-            isinstance(event, Message) and source.chat.type == "private" and command in {"/start", "старт", "/story1000"}
+            isinstance(event, Message) and source.chat.type == "private"
+            and command in {"/start", "старт", "/story1000"}
         ):
             return await handler(event, data)
         city_present = bool(str(user.get("city") or "").strip())
