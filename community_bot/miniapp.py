@@ -1017,7 +1017,8 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
                  'uno.js', 'uno-scene.js', 'uno.css',
                  'music-artist.css', 'music-wave.js', 'music-wave.css',
                  'barricade.js', 'barricade-board.js', 'barricade-audio.js', 'barricade.css',
-                 'desktop.js', 'desktop.css', 'nav-glass.js', 'style.css', 'winter.js', 'winter.css', 'story-reward.css',
+                 'desktop.js', 'desktop.css', 'nav-glass.js', 'style.css', 'winter.js', 'winter.css',
+                 'story-reward.css',
                  'winter-scene.js', 'winter-courtyard.webp', 'winter-theme.mp3'):
         app.router.add_get('/'+name, lambda r, n=name: web.FileResponse(ROOT / n))
     app.router.add_get('/gift-art/{sku}.json', gift_animation)
