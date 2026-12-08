@@ -607,3 +607,30 @@ async def test_closed_profile_can_receive_likes_without_exposing_count(env):
     assert await social_likes.give(env.db, 8, 9) == social_likes.ALREADY_PROFILE_LIKED
     assert await social_likes.give(env.db, 9, 9) is not None
     assert "likes" not in json.loads((await profile(Request(env))).body)
+
+
+async def test_gift_refresh_and_visibility_hints_are_owner_only(env, monkeypatch):
+    from community_bot import telegram_profile_gifts
+    from community_bot.profile_visibility import set_fields
+    from community_bot.social_profiles import profile_gifts
+
+    get_gifts = AsyncMock(return_value=([], 0, True))
+    monkeypatch.setattr(telegram_profile_gifts, "public_gifts", get_gifts)
+    await env.db.update_profile(9, "profile_private", 1)
+    own = Request(env, uid=9)
+    own.query["refresh"] = "1"
+    result = json.loads((await profile_gifts(own)).body)
+    get_gifts.assert_awaited_once_with(None, 9, refresh=True)
+    assert result["public_gifts"] is False
+    assert result["public_avatar"] is False
+
+    assert await set_fields(env.db, 9, {"gifts": True})
+    result = json.loads((await profile_gifts(own)).body)
+    assert result["public_gifts"] is True
+
+    other = Request(env)
+    other.query["refresh"] = "1"
+    result = json.loads((await profile_gifts(other)).body)
+    get_gifts.assert_awaited_with(None, 9, refresh=False)
+    assert "public_gifts" not in result
+    assert "public_avatar" not in result

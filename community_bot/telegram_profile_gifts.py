@@ -16,6 +16,7 @@ CACHE_TTL = 900
 CACHE_LIMIT = 64
 MEDIA_LIMIT = 12000
 _cache = OrderedDict()
+_pending = {}
 _media = OrderedDict()
 _queries = asyncio.Semaphore(4)
 _downloads = asyncio.Semaphore(4)
@@ -83,37 +84,47 @@ def normalize(owned):
             "sender": "", "item": item}
 
 
-async def public_gifts(bot, user_id):
-    """Return (items, count, available); never fail the local gift collection."""
-    if not bot or not callable(getattr(bot, "get_user_gifts", None)):
-        return [], 0, False
-    key = (getattr(bot, "id", None), user_id)
-    now = time.monotonic()
-    cached = _cache.get(key)
-    if cached and cached[0] > now:
-        _cache.move_to_end(key)
-        return cached[1]
-
+async def _query_gifts(bot, user_id, key, refresh):
     async def query():
         async with _queries:
-            current = _cache.get(key)
-            if current and current[0] > time.monotonic():
-                return current[1]
             response = await bot.get_user_gifts(user_id=user_id, limit=100, request_timeout=4)
             items = [item for owned in response.gifts if (item := normalize(owned)) is not None]
             total = len(items) if not response.next_offset else max(len(items), response.total_count)
             return items, total, True
 
     try:
-        result = await asyncio.wait_for(query(), timeout=5)
-    except Exception as error:
-        log.info("Telegram profile gifts unavailable (%s)", type(error).__name__)
-        result = [], 0, False
-    _cache[key] = (time.monotonic() + (CACHE_TTL if result[2] else 30), result)
-    _cache.move_to_end(key)
-    while len(_cache) > CACHE_LIMIT:
-        _cache.popitem(last=False)
-    return result
+        try:
+            result = await asyncio.wait_for(query(), timeout=5)
+        except Exception as error:
+            log.info("Telegram profile gifts unavailable (%s)", type(error).__name__)
+            result = [], 0, False
+        now = time.monotonic()
+        ttl = CACHE_TTL if result[2] and result[0] else 30
+        _cache[key] = (now + ttl, result, now + 3 if refresh else 0)
+        _cache.move_to_end(key)
+        while len(_cache) > CACHE_LIMIT:
+            _cache.popitem(last=False)
+        return result
+    finally:
+        _pending.pop(key, None)
+
+
+async def public_gifts(bot, user_id, *, refresh=False):
+    """Return (items, count, available); never fail the local gift collection."""
+    if not bot or not callable(getattr(bot, "get_user_gifts", None)):
+        return [], 0, False
+    key = (getattr(bot, "id", None), user_id)
+    if task := _pending.get(key):
+        return await asyncio.shield(task)
+    now = time.monotonic()
+    cached = _cache.get(key)
+    if cached and cached[0] > now and (not refresh or cached[2] > now):
+        _cache.move_to_end(key)
+        return cached[1]
+
+    task = asyncio.create_task(_query_gifts(bot, user_id, key, refresh))
+    _pending[key] = task
+    return await asyncio.shield(task)
 
 
 async def gift_media(request):
