@@ -113,7 +113,7 @@ window.NoraPeople = (() => {
     if(!media)return;
     if(window.NoraPortrait?.handleTap(photo))return;
     const viewer=document.createElement('dialog');viewer.className='avatar-viewer';
-    const full=NoraAvatars.element({url:media.src,video:media.tagName==='VIDEO'},null,NoraI18n.t("Фото профиля"));
+    const full=NoraAvatars.element({url:media.src,video:media.tagName==='VIDEO'},'profile-viewer',NoraI18n.t("Фото профиля"));
     const close=document.createElement('button');close.type='button';close.textContent=NoraI18n.t("Закрыть");close.className='secondary';
     close.addEventListener('click',()=>viewer.close());
     viewer.addEventListener('click',event=>{if(event.target===viewer)viewer.close()});

@@ -1143,6 +1143,7 @@ class Database:
             REMOVED_COSMETIC_SKUS,
             SEED_CATEGORIES,
             SEED_ITEMS,
+            VIDEO_AVATAR_DESCRIPTION,
         )
 
         now = utcnow()
@@ -1198,6 +1199,20 @@ class Database:
                     ("Плюс к репутации, одноразовый щит и прощение варнов.",),
                 )
                 await db.execute("INSERT INTO bot_state(key,value) VALUES ('one_use_shield_catalog_v2','1')")
+            avatar_rollout = await (await db.execute(
+                "SELECT 1 FROM bot_state WHERE key='permanent_video_avatar_v1'"
+            )).fetchone()
+            if not avatar_rollout:
+                await db.execute(
+                    "UPDATE shop_items SET price=50,description=?,updated_at=? WHERE sku='video_avatar'",
+                    (VIDEO_AVATAR_DESCRIPTION, now),
+                )
+                await db.execute(
+                    "INSERT OR IGNORE INTO bot_state(key,value) "
+                    "SELECT 'video_avatar_owned:' || user_id,'1' FROM users "
+                    "WHERE avatar_media_type='video' AND avatar_file_id IS NOT NULL"
+                )
+                await db.execute("INSERT INTO bot_state(key,value) VALUES ('permanent_video_avatar_v1','1')")
             header = await db.execute("SELECT value FROM bot_state WHERE key = 'shop_header'")
             if not await header.fetchone():
                 await db.execute(
@@ -2551,8 +2566,8 @@ class Database:
             return False, "Для этого товара ещё не настроена выдача."
         if item == "tamagotchi":
             return False, "Сначала выберите питомца и его имя."
-        if item == "video_avatar" and not profile_value:
-            return False, "Сначала отправьте видео."
+        if item == "video_avatar" and target_id not in {None, user_id}:
+            return False, "Видео-аватар можно подключить только себе."
         now = utcnow()
         beneficiary = target_id if target_id is not None else user_id
         async with self.connect() as db:
@@ -2561,6 +2576,13 @@ class Database:
             if error:
                 await db.rollback()
                 return False, error
+            if item == "video_avatar":
+                if await self._owns_video_avatar(db, beneficiary):
+                    await db.rollback()
+                    return False, "Видео-аватар уже куплен. Меняй его в профиле без доплаты."
+                if not await self._video_avatar_enabled(db):
+                    await db.rollback()
+                    return False, "Видео-профили временно выключены."
             cursor = await db.execute("SELECT 1 FROM users WHERE user_id = ?", (beneficiary,))
             if not await cursor.fetchone():
                 await db.rollback()
@@ -2577,17 +2599,64 @@ class Database:
                 await db.rollback()
                 return False, error
             if item == "video_avatar":
-                await self.remove_stored_profile_photo(db, beneficiary)
-                await db.execute(
-                    "UPDATE users SET avatar_file_id = ?, avatar_media_type = 'video' WHERE user_id = ?",
-                    (profile_value, beneficiary),
-                )
+                await db.execute("INSERT OR REPLACE INTO bot_state(key,value) VALUES (?,'1')",
+                                 (f"video_avatar_owned:{beneficiary}",))
+                if profile_value:  # Older Mini App clients can still submit a server-uploaded video at checkout.
+                    await self.remove_stored_profile_photo(db, beneficiary)
+                    await db.execute(
+                        "UPDATE users SET avatar_file_id = ?, avatar_media_type = 'video' WHERE user_id = ?",
+                        (profile_value, beneficiary),
+                    )
             await db.execute(
                 "INSERT INTO transactions(user_id, amount, kind, details, created_at) VALUES (?, ?, ?, ?, ?)",
                 (user_id, -price, "shop", item if beneficiary == user_id else f"{item}->{beneficiary}", now),
             )
             await db.commit()
             return True, "ok"
+
+    @staticmethod
+    async def _owns_video_avatar(connection: aiosqlite.Connection, user_id: int) -> bool:
+        row = await (await connection.execute(
+            "SELECT EXISTS(SELECT 1 FROM bot_state WHERE key=? AND value='1') OR "
+            "EXISTS(SELECT 1 FROM transactions WHERE user_id=? AND kind='shop' AND details='video_avatar')",
+            (f"video_avatar_owned:{user_id}", user_id),
+        )).fetchone()
+        return bool(row[0])
+
+    async def owns_video_avatar(self, user_id: int) -> bool:
+        async with self.connect() as connection:
+            return await self._owns_video_avatar(connection, user_id)
+
+    @staticmethod
+    async def _video_avatar_enabled(connection: aiosqlite.Connection) -> bool:
+        row = await (await connection.execute(
+            "SELECT enabled FROM feature_flags WHERE key='profile_video'"
+        )).fetchone()
+        return bool(row and row[0])
+
+    async def replace_profile_avatar_file(
+        self, user_id: int, file_id: str, *, video: bool, revision: str | None = None,
+    ) -> bool:
+        from community_bot.profile_fields import profile_revision
+
+        if not file_id:
+            return False
+        async with self.connect() as connection:
+            await connection.execute("BEGIN IMMEDIATE")
+            row = await (await connection.execute("SELECT * FROM users WHERE user_id=?", (user_id,))).fetchone()
+            if not row or (revision is not None and profile_revision(dict(row)) != revision):
+                return False
+            if video and (not await self._video_avatar_enabled(connection)
+                          or not await self._owns_video_avatar(connection, user_id)):
+                return False
+            await self.remove_stored_profile_photo(connection, user_id)
+            await connection.execute(
+                "UPDATE users SET avatar_file_id=?,avatar_media_type=?,updated_at=? WHERE user_id=?",
+                (file_id, "video" if video else "photo", utcnow(), user_id),
+            )
+            await connection.commit()
+        await self.reward_complete_profile(user_id)
+        return True
 
     async def owns_profile_privacy(self, user_id: int) -> bool:
         row = await self.fetchone(

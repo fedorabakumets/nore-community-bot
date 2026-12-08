@@ -2088,6 +2088,13 @@ async def buy_shop_item(
             ]),
         )
         return
+    if item == "video_avatar":
+        if not await db.feature_enabled("profile_video"):
+            await callback.answer("Видео-профили временно выключены.", show_alert=True)
+            return
+        if await db.owns_video_avatar(callback.from_user.id):
+            await callback.answer("Уже куплено. Меняйте фото и видео в профиле без доплаты.", show_alert=True)
+            return
     if not confirmed:
         token = await db.create_wallet_intent(callback.from_user.id, item, price)
         label = item_label(item, str((catalog_item or {}).get("title") or ""))
@@ -2104,21 +2111,6 @@ async def buy_shop_item(
             "Нажмите «Подтвердить», чтобы списать печеньки.",
             parse_mode="HTML",
             reply_markup=shop_confirm_keyboard(token, price),
-        )
-        return
-    if item == "video_avatar":
-        if not await db.feature_enabled("profile_video"):
-            await callback.answer("Видео-профили временно выключены.", show_alert=True)
-            return
-        if int(user["cookies"]) < price:
-            await callback.answer("Недостаточно печенек.", show_alert=True)
-            return
-        await state.set_state(ProfileEdit.video_avatar)
-        await state.set_data({"shop_price": price, "purchase_intent": token})
-        await callback.answer()
-        await callback_reply(
-            callback, "Отправьте короткое видео для карточки профиля. После сохранения спишется стоимость товара.",
-            reply_markup=flow_reply_keyboard() if callback.message.chat.type == "private" else None,
         )
         return
     if item == "tamagotchi":
@@ -2225,6 +2217,7 @@ async def buy_shop_item(
         "support": "Спасибо за поддержку проекта!",
         "private_profile": "Профиль скрыт от чужих. Открыть снова можно кнопкой на своей карточке.",
         "ornate_profile": "Кастомное оформление профиля включено.",
+        "video_avatar": "Видео-аватар открыт. Меняйте фото и видео в профиле без доплаты.",
         "season_pack": "Сезонный набор: одноразовый щит без срока и обед питомцу.",
     }
     from community_bot.notify import vitrine_consumed

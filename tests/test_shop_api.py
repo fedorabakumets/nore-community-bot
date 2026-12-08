@@ -9,7 +9,8 @@ from PIL import Image
 
 from community_bot.config import COOKIE_PAYMENT_URL
 from community_bot.database import Database
-from community_bot.miniapp import confirm, overview, prepare
+from community_bot.miniapp import confirm, overview, prepare, upload_profile_video
+from community_bot.profile_fields import profile_revision
 from community_bot.shop_api import product_image, topup_prepare, topup_receipt, upload_video
 from community_bot.shop_catalog import SAMPLE_SHOP_PRICES
 from community_bot.shop_text import clean_shop_text, plain_shop_text
@@ -88,7 +89,7 @@ async def test_gift_uses_surcharge_and_changes_only_exact_recipient(env):
         await prepared(env, 'rep_shield', recipient='nobody_else')
 
 
-@pytest.mark.parametrize('change', ['price', 'discount', 'item', 'category', 'feature'])
+@pytest.mark.parametrize('change', ['price', 'item', 'category', 'feature'])
 async def test_changed_conditions_reject_confirmation_without_debit(env, change):
     q = await prepared(env, 'video_avatar')
     # Install a server-side fixture upload so the test reaches the transactional quote validation.
@@ -97,8 +98,6 @@ async def test_changed_conditions_reject_confirmation_without_debit(env, change)
     await env.db.execute('UPDATE wallet_intents SET payload_json=? WHERE token=?', (json.dumps(payload), q['token']))
     if change == 'price':
         await env.db.upsert_shop_item('video_avatar', price=100)
-    elif change == 'discount':
-        await env.db.execute('UPDATE users SET reputation=90 WHERE user_id=7')
     elif change == 'item':
         await env.db.upsert_shop_item('video_avatar', enabled=0)
     elif change == 'category':
@@ -313,8 +312,8 @@ async def test_reset_limits_restores_song_daily_count_but_never_60s_cooldown(env
     day = songs.moscow_now().date().isoformat()
     await env.db.set_bot_state(songs._daily_key(7, day), "5")
     await env.db.set_bot_state("nora_ai_daily:7", json.dumps({"day": day, "used": 4}))
-    await env.db.set_bot_state(f"song:last_user:7", "1000")
-    await env.db.set_bot_state(f"song:last_chat:-100123", "1000")
+    await env.db.set_bot_state("song:last_user:7", "1000")
+    await env.db.set_bot_state("song:last_chat:-100123", "1000")
     assert await songs._daily_used(env.db, 7) == 5
     assert await songs._quota_error(env.db, 7)
 
@@ -343,3 +342,66 @@ async def test_gift_reset_limits_only_resets_recipient_song_quota(env):
     assert await env.db.get_bot_state("nora_ai_daily:8") is None
     assert await env.db.get_bot_state("song:last_user:7") == "1000"
     assert await env.db.get_bot_state("song:last_user:8") == "1000"
+
+
+async def test_video_avatar_is_one_purchase_at_fixed_price_and_switches_without_debit(env):
+    await env.db.execute('UPDATE users SET reputation=90 WHERE user_id=7')
+    q1, q2 = await asyncio.gather(prepared(env, 'video_avatar'), prepared(env, 'video_avatar'))
+    assert q1['price'] == q2['price'] == 50 and q1['fixed_price'] and not q1['needs_video']
+    responses = await asyncio.gather(paid(env, q1['token']), paid(env, q2['token']))
+    assert sorted(r.status for r in responses) == [200, 409]
+    user = await env.db.get_user(7)
+    assert (user['cookies'], user['avatar_file_id']) == (950, 'test-photo')
+
+    env.bot = SimpleNamespace(send_video=AsyncMock(side_effect=[
+        SimpleNamespace(video=SimpleNamespace(file_id='new-video-1')),
+        SimpleNamespace(video=SimpleNamespace(file_id='new-video-2')),
+    ]))
+
+    async def upload(uid, *, stale=False, raw=b'\x00\x00\x00\x18ftypisom0000'):
+        req = Request(env, uid=uid)
+        req.app['avatar_uploads'] = asyncio.Semaphore(2)
+        req.headers = {'X-Profile-Revision': '' if stale else profile_revision(await env.db.get_user(uid))}
+        req.content_type = 'video/mp4'
+        req.read = AsyncMock(return_value=raw)
+        return await upload_profile_video(req)
+
+    assert (await upload(8)).status == 403
+    assert (await upload(7, stale=True)).status == 409
+    assert (await upload(7, raw=b'invalid')).status == 400
+    env.bot.send_video.assert_not_awaited()
+    assert (await upload(7)).status == 200
+    user = await env.db.get_user(7)
+    assert (user['avatar_file_id'], user['avatar_media_type']) == ('new-video-1', 'video')
+    assert await env.db.save_self_profile(7, {}, profile_revision(user), photo=b'new-photo')
+    user = await env.db.get_user(7)
+    assert user['avatar_media_type'] == 'photo'
+    assert await env.db.stored_profile_photo(user['avatar_file_id']) == b'new-photo'
+    assert (await upload(7)).status == 200
+    user = await env.db.get_user(7)
+    assert (user['cookies'], user['avatar_file_id'], user['avatar_media_type']) == (950, 'new-video-2', 'video')
+    rows = await env.db.fetchall("SELECT amount FROM transactions WHERE user_id=7 AND details='video_avatar'")
+    assert [row['amount'] for row in rows] == [-50]
+    with pytest.raises(ValueError, match='уже куплен'):
+        await prepared(env, 'video_avatar')
+    await env.db.execute("UPDATE feature_flags SET enabled=0 WHERE key='profile_video'")
+    assert (await upload(7)).status == 403
+    assert env.bot.send_video.await_count == 2
+
+
+async def test_avatar_rollout_keeps_legacy_buyers_and_sets_existing_database_price(env):
+    await env.db.execute("DELETE FROM bot_state WHERE key='permanent_video_avatar_v1'")
+    await env.db.upsert_shop_item('video_avatar', price=10)
+    await env.db.execute("INSERT INTO transactions(user_id,amount,kind,details,created_at) "
+                         "VALUES (7,-10,'shop','video_avatar','2026-12-01')")
+    await env.db.execute("UPDATE users SET avatar_media_type='video' WHERE user_id=8")
+    restarted = Database(env.db.path)
+    await restarted.initialize()
+    assert (await restarted.get_shop_item('video_avatar'))['price'] == 50
+    assert await restarted.owns_video_avatar(7)  # Already switched back to a photo before rollout.
+    assert await restarted.owns_video_avatar(8)  # Previously assigned a video without a purchase row.
+    user = await restarted.get_user(8)
+    assert await restarted.save_self_profile(8, {}, profile_revision(user), photo=b'replacement-photo')
+    assert await restarted.owns_video_avatar(8)
+    assert (await restarted.get_user(7))['cookies'] == 1000
+    assert (await restarted.get_user(8))['cookies'] == 1000

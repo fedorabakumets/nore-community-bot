@@ -23,11 +23,14 @@ ITEM_LABELS = {
     "season_pack": "Сезонный набор: щит + обед",
 }
 
-RETIRED_PROFILE_SKUS = frozenset({"custom_status", "title_owl", "title_regular", "title_star", "immunity_24h", "immunity"})
+RETIRED_PROFILE_SKUS = frozenset({
+    "custom_status", "title_owl", "title_regular", "title_star", "immunity_24h", "immunity",
+})
 
 REMOVED_COSMETIC_SKUS = ("pet_hat", "pet_scarf", "pet_glasses")
 
-NO_REPUTATION_DISCOUNT = {"event_pass"}
+VIDEO_AVATAR_DESCRIPTION = "Одна покупка: меняй фото и видео в профиле без доплаты. Видео MP4 до 20 МБ."
+NO_REPUTATION_DISCOUNT = {"event_pass", "video_avatar"}
 
 IMMUNITY_HOURS: dict[str, int] = {}
 
@@ -239,7 +242,7 @@ SAMPLE_SHOP_PRICES = {
     "reset_limits": 15,
     "forgive": 50,
     "rep_shield": 20,
-    "video_avatar": 10,
+    "video_avatar": 50,
     "private_profile": 15,
     "ornate_profile": 25,
     "tamagotchi": 50,

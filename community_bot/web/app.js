@@ -1032,6 +1032,21 @@ async function uploadPhoto(file, endpoint, headers) {
   if (!response.ok) throw Error(NoraI18n.server(result.error) || NoraI18n.t("Не удалось загрузить фото"));
   return result;
 }
+async function uploadProfileVideo(file, headers) {
+  if (!data.can_edit_video_avatar) throw Error(NoraI18n.t("Сначала подключи видео-аватар в магазине"));
+  if (!file.size || file.size > 20 * 1024 * 1024 ||
+      (file.type !== 'video/mp4' && !/\.mp4$/i.test(file.name))) {
+    throw Error(NoraI18n.t("Выбери видео MP4 до 20 МБ"));
+  }
+  const response = await fetch('/api/profile/avatar/video', {
+    method: 'POST',
+    headers: {Authorization: 'tma ' + auth, 'Content-Type': 'video/mp4', ...headers},
+    body: file,
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw Error(NoraI18n.server(result.error) || NoraI18n.t("Не удалось загрузить файл"));
+  return result;
+}
 let ownAvatar=null,avatarKey='',avatarLoading=false;
 function paintOwnAvatar(root = document) {
   if (!ownAvatar || avatarKey !== data.revision) return;
@@ -1072,8 +1087,11 @@ document.addEventListener('change', async e => {
   busy = true;
   if (button) button.disabled = true;
   try {
-    toast(NoraI18n.t("Загружаем фото…"));
-    const result = await uploadPhoto(file, 'profile/avatar', {'X-Profile-Revision': data.revision});
+    const isVideo = file.type.startsWith('video/') || /\.mp4$/i.test(file.name);
+    const headers = {'X-Profile-Revision': data.revision};
+    toast(NoraI18n.t(isVideo ? "Загружаем видео…" : "Загружаем фото…"));
+    const result = isVideo ? await uploadProfileVideo(file, headers) :
+      await uploadPhoto(file, 'profile/avatar', headers);
     toast(result.message);
     data = await api('me');
     render();

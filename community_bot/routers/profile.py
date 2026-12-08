@@ -561,6 +561,8 @@ async def edit_profile(callback: CallbackQuery, state: FSMContext, db: Database)
         await callback.answer()
         return
     next_state, prompt = prompts[field]
+    if field == "avatar" and await db.feature_enabled("profile_video") and await db.owns_video_avatar(user_id):
+        prompt = "Отправьте новое фото или видео для аватара. Повторной оплаты нет."
     await state.set_state(next_state)
     await callback.answer()
     markup = flow_reply_keyboard() if callback.message.chat.type == "private" else None
@@ -610,11 +612,24 @@ async def edit_profile_bio(message: Message, state: FSMContext, db: Database, se
 
 @router.message(ProfileEdit.avatar)
 async def edit_profile_avatar(message: Message, state: FSMContext, db: Database, settings: Settings) -> None:
-    if not message.from_user or not message.photo:
-        await message.answer("Нужно отправить фотографию.")
+    if not message.from_user:
         return
-    await db.update_profile(message.from_user.id, "avatar_file_id", message.photo[-1].file_id)
-    await db.update_profile(message.from_user.id, "avatar_media_type", "photo")
+    uid = message.from_user.id
+    if message.video:
+        if not await db.owns_video_avatar(uid):
+            await message.answer("Чтобы поставить видео, один раз подключите видео-аватар в магазине.")
+            return
+        if message.video.file_size and message.video.file_size > 20 * 1024 * 1024:
+            await message.answer("Нужно видео до 20 МБ.")
+            return
+        if not await db.replace_profile_avatar_file(uid, message.video.file_id, video=True):
+            await message.answer("Видео-профили временно выключены.")
+            return
+    elif message.photo:
+        await db.replace_profile_avatar_file(uid, message.photo[-1].file_id, video=False)
+    else:
+        await message.answer("Отправьте фото или видео, если видео-аватар уже подключён.")
+        return
     await state.clear()
     await message.answer("Аватар обновлён.")
     if message.chat.type == "private":

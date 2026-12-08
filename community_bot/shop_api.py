@@ -18,7 +18,9 @@ from community_bot.config import COOKIE_PAYMENT_URL
 from community_bot.domain import discounted_price, reputation_tier
 from community_bot.pets_talk import SPECIES
 from community_bot.rsvp import event_lock
-from community_bot.shop_catalog import GIFTABLE_ITEMS, ITEM_LABELS, PET_SUPPLIES, gift_price, item_discount
+from community_bot.shop_catalog import (
+    GIFTABLE_ITEMS, ITEM_LABELS, PET_SUPPLIES, VIDEO_AVATAR_DESCRIPTION, gift_price, item_discount,
+)
 from community_bot.shop_text import plain_shop_text
 
 logger = logging.getLogger(__name__)
@@ -29,7 +31,7 @@ DESCRIPTIONS = {
     'rep_shield': 'Один щит поглощает один −реп и исчезает. Срок действия не ограничен.',
     'private_profile': 'Скрывай и открывай профиль в настройках приватности после покупки.',
     'ornate_profile': 'Включить особое оформление карточки профиля в боте.',
-    'video_avatar': 'Установить видео вместо фотографии в карточке профиля. Файл до 20 МБ.',
+    'video_avatar': VIDEO_AVATAR_DESCRIPTION,
     'tamagotchi': 'Выбрать питомца и придумать ему имя. Один питомец на человека.',
     'pet_meal': '+40 сытости питомцу, максимум 100.',
     'pet_drink': '+50 жаждоутоления питомцу, максимум 100.',
@@ -64,6 +66,8 @@ async def shop_data(db, user, settings):
             reason = 'Сначала заведи питомца'
         elif sku == 'video_avatar' and not flags['profile_video']:
             reason = 'Видео-профили временно выключены'
+        elif sku == 'video_avatar' and await db.owns_video_avatar(user['user_id']):
+            reason = 'Уже куплено. Меняй аватар в профиле без доплаты.'
         elif sku == 'private_profile' and await db.owns_profile_privacy(user['user_id']):
             reason = 'Уже куплено — управляй в настройках приватности'
         elif sku == 'ornate_profile' and user['profile_ornate']:
@@ -74,7 +78,7 @@ async def shop_data(db, user, settings):
                             plain_shop_text(item['description']) or DESCRIPTIONS.get(sku, '')),
             'price': prices.get(sku), 'base_price': item['price'], 'buyable': not reason,
             'reason': reason, 'giftable': sku in GIFTABLE_ITEMS,
-            'mode': 'pet' if sku == 'tamagotchi' else 'video' if sku == 'video_avatar' else (
+            'mode': 'pet' if sku == 'tamagotchi' else (
                 'amount' if sku == 'support' else 'event' if sku == 'event_pass' else 'instant'),
             'image': bool(item['image'] and not urlparse(str(item['image'])).scheme),
         })
@@ -138,6 +142,8 @@ async def quote(db, settings, user, data):
     target, label = await recipient(db, user['user_id'], data.get('recipient'))
     if target != user['user_id'] and sku not in GIFTABLE_ITEMS:
         raise ValueError('Этот товар нельзя подарить')
+    if sku == 'video_avatar' and await db.owns_video_avatar(user['user_id']):
+        raise ValueError('Видео-аватар уже куплен. Меняй его в профиле без доплаты.')
     prices = await _shop_prices(db, user, settings)
     payload = {'shop_quote': True, 'restricted_threshold': settings.restricted_reputation_threshold}
     if sku == 'support':
@@ -174,7 +180,7 @@ async def quote(db, settings, user, data):
             'description': (DESCRIPTIONS[sku] if sku in {'rep_shield', 'season_pack'} else
                             plain_shop_text(item['description']) or DESCRIPTIONS.get(sku, '')),
             'gift': target != user['user_id'], 'base_price': item['price'],
-            'needs_video': sku == 'video_avatar'}
+            'needs_video': False, 'fixed_price': sku == 'video_avatar'}
 
 
 async def purchase(db, settings, bot, user, token):
@@ -208,6 +214,8 @@ async def purchase(db, settings, bot, user, token):
     except Exception as error:
         logger.warning('Shop achievement deferred: %s', type(error).__name__)
     result = 'Подарок доставлен!' if target != user['user_id'] else 'Покупка готова — изменения уже видны в боте!'
+    if sku == 'video_avatar':
+        result = 'Видео-аватар открыт. Фото и видео теперь можно менять в профиле без доплаты.'
     if bot:
         if sku == 'support':
             from community_bot.helpers import safe_send, user_link
@@ -252,6 +260,15 @@ async def purchase(db, settings, bot, user, token):
     return True, result
 
 
+async def read_avatar_video(request):
+    if request.content_type != 'video/mp4':
+        raise ValueError('Нужно видео MP4 до 20 МБ')
+    raw = await request.read()
+    if len(raw) > 20 * 1024 * 1024 or len(raw) < 12 or raw[4:8] != b'ftyp':
+        raise ValueError('Нужно корректное видео MP4 до 20 МБ')
+    return raw
+
+
 async def upload_video(request):
     from community_bot.miniapp import actor
 
@@ -263,11 +280,9 @@ async def upload_video(request):
             return web.json_response({'error': 'Открой покупку видео заново'}, status=409)
         if not await db.feature_enabled('profile_video'):
             return web.json_response({'error': 'Видео-профили временно выключены'}, status=409)
-        if request.content_type != 'video/mp4':
-            raise ValueError('Нужно видео MP4 до 20 МБ')
-        raw = await request.read()
-        if len(raw) > 20 * 1024 * 1024 or len(raw) < 12 or raw[4:8] != b'ftyp':
-            raise ValueError('Нужно корректное видео MP4 до 20 МБ')
+        if await db.owns_video_avatar(user['user_id']):
+            return web.json_response({'error': 'Видео-аватар уже куплен. Меняй его в профиле.'}, status=409)
+        raw = await read_avatar_video(request)
         try:
             sent = await request.app['bot'].send_video(
                 user['user_id'], BufferedInputFile(raw, filename='nora-profile.mp4'),

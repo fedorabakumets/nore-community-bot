@@ -31,7 +31,7 @@ window.NoraCabinet=(()=>{
       </button>`;
     const desktopHeading = text => `<h2 class="lk-desktop-label">${NoraI18n.html(text)}</h2>`;
     return `<section class="lk-screen"><div class="lk-title nora-page-heading"><h1>${NoraI18n.html("Профиль")}</h1></div>
-      <section class="lk-identity"><div class="lk-photo-wrap"><button type="button" class="profile-photo" id="profile-photo" aria-label="${NoraI18n.html("Открыть фото профиля")}">${esc((name.match(/[\p{L}\p{N}]/u)?.[0]||'?').toUpperCase())}</button><button id="change-avatar" aria-label="${data.has_avatar?NoraI18n.t("Заменить"):NoraI18n.t("Установить")} ${NoraI18n.html("фото")}" title="${NoraI18n.html("Фото до")} ${AVATAR_MAX_MB} ${NoraI18n.html("МБ")}">${profileIcon('camera')}</button></div>
+      <section class="lk-identity"><div class="lk-photo-wrap"><button type="button" class="profile-photo" id="profile-photo" aria-label="${NoraI18n.html("Открыть фото профиля")}">${esc((name.match(/[\p{L}\p{N}]/u)?.[0]||'?').toUpperCase())}</button><button id="change-avatar" aria-label="${NoraI18n.html("Сменить аватар")}" title="${data.can_edit_video_avatar?NoraI18n.html("Фото или видео MP4 до 20 МБ"):NoraI18n.html("Сменить аватар")}">${profileIcon('camera')}</button></div>
       <div class="lk-identity-copy">
         <div class="lk-identity-heading">
           <h2>${esc(name)}</h2>${profileSocialLinks(u)}
@@ -53,7 +53,7 @@ window.NoraCabinet=(()=>{
         ${action('data-lk-reputation', profileIcon('shield'), NoraI18n.t("Репутация"), undefined, number(u.reputation))}
         ${action('data-presence-settings', profileIcon('lock'), NoraI18n.t("Приватность"), u.profile_private ? NoraI18n.t("Приватность: скрыт") : NoraI18n.t("Приватность: открыт"))}
       </div>
-      <input hidden type="file" id="avatar-file" accept="${AVATAR_ACCEPT}">
+      <input hidden type="file" id="avatar-file" accept="${AVATAR_ACCEPT}${data.can_edit_video_avatar ? ',video/mp4,.mp4' : ''}">
       </section>
       <section class="tg-profile-fields lk-profile-details">
         ${desktopHeading("Данные профиля")}

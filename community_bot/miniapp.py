@@ -108,7 +108,7 @@ async def protection(request, handler):
     except web.HTTPRequestEntityTooLarge:
         if request.path == '/api/profile/avatar':
             limit = f'Фотография должна быть не больше {AVATAR_MAX_MB} МБ'
-        elif request.path.startswith(('/api/admin', '/api/events/upload')):
+        elif request.path.startswith(('/api/admin', '/api/events/upload', '/api/profile/avatar/video')):
             limit = 'Файл должен быть не больше 20 МБ'
         else:
             limit = 'Слишком большой запрос'
@@ -367,6 +367,8 @@ async def overview(request):
         'profile': stats, 'revision': profile_revision(user),
         'profile_track': await saved_track_summary(db, user['user_id'], await get_track(db, user['user_id'])),
         'privacy_owned': await db.owns_profile_privacy(user['user_id']),
+        'can_edit_video_avatar': (await db.feature_enabled('profile_video')
+                                  and await db.owns_video_avatar(user['user_id'])),
         'has_avatar': bool(user.get('avatar_file_id')), 'avatar_video': user.get('avatar_media_type') == 'video',
         **shop, 'pet': pet, 'wallet': await wallet_data(db, settings, user),
         'unread_notices': await db.notify_unread_count(user['user_id']), 'events': events,
@@ -461,6 +463,8 @@ async def confirm(request):
     data = await request.json()
     if not isinstance(data, dict) or not isinstance(data.get('token'), str):
         raise ValueError('Открой подтверждение покупки заново')
+    if 'video_file_id' in data:
+        return web.json_response({'ok': False, 'message': 'Открой подтверждение покупки заново'}, status=409)
     db = request.app['db']
     from community_bot.rsvp import event_lock
 
@@ -653,6 +657,41 @@ async def upload_avatar(request):
     return web.json_response({'ok': True, 'message': 'Фото профиля обновлено в миниапке и боте'})
 
 
+async def upload_profile_video(request):
+    from aiogram.exceptions import TelegramAPIError
+    from aiogram.types import BufferedInputFile
+
+    from community_bot.profile_fields import profile_revision
+    from community_bot.rsvp import event_lock
+    from community_bot.shop_api import read_avatar_video
+
+    user, db = await actor(request), request.app['db']
+    uid = user['user_id']
+    if not await db.feature_enabled('profile_video') or not await db.owns_video_avatar(uid):
+        return web.json_response({'error': 'Видео-аватар недоступен. Проверь покупку в магазине.'}, status=403)
+    revision = request.headers.get('X-Profile-Revision', '')
+    stale = {'error': 'Профиль изменился. Обнови ЛК и повтори загрузку'}
+    if revision != profile_revision(user):
+        return web.json_response(stale, status=409)
+    async with event_lock(db, f'profile-video:{uid}'), request.app['avatar_uploads']:
+        if revision != profile_revision(await db.get_user(uid) or {}):
+            return web.json_response(stale, status=409)
+        try:
+            raw = await read_avatar_video(request)
+        except ValueError as error:
+            return web.json_response({'error': str(error)}, status=400)
+        try:
+            sent = await request.app['bot'].send_video(
+                uid, BufferedInputFile(raw, filename='nora-profile.mp4'),
+                caption='Видео для профиля Норы.', disable_notification=True,
+            )
+        except TelegramAPIError:
+            return web.json_response({'error': 'Telegram не принял видео. Открой диалог с ботом и повтори'}, status=502)
+        if not await db.replace_profile_avatar_file(uid, sent.video.file_id, video=True, revision=revision):
+            return web.json_response(stale, status=409)
+    return web.json_response({'ok': True, 'message': 'Видео профиля обновлено. Печеньки не списаны.'})
+
+
 async def avatar(request):
     from community_bot.media_cache import AVATAR_TYPES, avatar_video_key, images
 
@@ -761,6 +800,7 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
     app.router.add_post('/api/profile/privacy', profile_privacy)
     app.router.add_post('/api/profile/theme', save_profile_theme)
     app.router.add_post('/api/profile/avatar', upload_avatar)
+    app.router.add_post('/api/profile/avatar/video', upload_profile_video)
     app.router.add_get('/api/profile/avatar', avatar)
     from community_bot import cabinet_api, events_api, friends_api, mafia_api, rocket_api, sea_api, seasonal, shop_api
 
@@ -963,7 +1003,8 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
                  'nora-observatory.js', 'nora-observatory.json', 'nora-chat.js', 'nora-cinema.js', 'nora-cinema.json',
                  'community.js', 'staff-chat-delivery.js', 'staff-chat.js', 'avatars.js', 'commands.js',
                  'events.js', 'sea.js', 'durak.js', 'durak.css', 'dot-core.js', 'dot.js',
-                 'dice-core.js', 'dice-render.js', 'dice.js', 'dice.css', 'card-game-audio.js', 'uno.js', 'uno-scene.js', 'uno.css',
+                 'dice-core.js', 'dice-render.js', 'dice.js', 'dice.css', 'card-game-audio.js',
+                 'uno.js', 'uno-scene.js', 'uno.css',
                  'music-artist.css', 'music-wave.js', 'music-wave.css',
                  'barricade.js', 'barricade-board.js', 'barricade-audio.js', 'barricade.css',
                  'desktop.js', 'desktop.css', 'nav-glass.js', 'style.css', 'winter.js', 'winter.css',

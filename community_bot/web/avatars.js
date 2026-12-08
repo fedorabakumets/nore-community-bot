@@ -3,13 +3,19 @@
 window.NoraAvatars = (() => {
   const selector = 'img[data-avatar-media],video[data-avatar-media]';
   const watched = new Set();
+  const visible = new WeakSet();
   const playback = new WeakMap();
   const failed = new WeakMap();
   const observer = new IntersectionObserver(entries => {
     for (const {target, isIntersecting} of entries) {
       if (!target.isConnected) continue;
-      if (isIntersecting) target.play().catch(() => {});
-      else if (!target.paused) target.pause();
+      if (isIntersecting) {
+        visible.add(target);
+        target.play().catch(() => {});
+      } else {
+        visible.delete(target);
+        if (!target.paused) target.pause();
+      }
     }
   });
 
@@ -34,6 +40,8 @@ window.NoraAvatars = (() => {
     const positions = playback.get(media) || new Map();
     playback.set(media, positions);
     const previous = scope && positions.get(scope);
+    const plays = scope === 'profile' || scope === 'profile-viewer' ? 3 : 1;
+    let completed = previous?.completed || 0;
     if (previous?.ended) {
       video.addEventListener('loadedmetadata', () => {
         video.currentTime = Math.max(0, video.duration - 1 / 48);
@@ -47,14 +55,24 @@ window.NoraAvatars = (() => {
       }, {once: true});
       if (scope) {
         video.addEventListener('timeupdate', () => {
-          if (!positions.get(scope)?.ended) positions.set(scope, {time: video.currentTime});
+          if (video.isConnected && !positions.get(scope)?.ended) {
+            positions.set(scope, {time: video.currentTime, completed});
+          }
         });
       }
       video.addEventListener('ended', () => {
+        if (!video.isConnected || ++completed > plays) return;
+        if (completed < plays) {
+          video.currentTime = 0;
+          if (scope) positions.set(scope, {time: 0, completed});
+          if (visible.has(video)) video.play().catch(() => {});
+          return;
+        }
         if (scope) positions.set(scope, {ended: true});
         observer.unobserve(video);
+        visible.delete(video);
         watched.delete(video);
-      }, {once: true});
+      });
     }
     video.src = media.url;
     return video;
