@@ -742,7 +742,7 @@ async def question_in_group(message: Message) -> None:
 
 @router.message(command_or_alias("commands", "help"), F.chat.type.in_({"group", "supergroup"}))
 @router.message(F.chat.type.in_({"group", "supergroup"}), F.text, Command("commands", magic=~F.args))
-async def group_commands(message: Message, bot: Bot) -> None:
+async def group_commands(message: Message, bot: Bot, db: Database, settings: Settings) -> None:
     from community_bot.commands_guide import send_commands_card
 
     if strip_command_address(message.text or message.caption or "") is None:
@@ -752,7 +752,7 @@ async def group_commands(message: Message, bot: Bot) -> None:
         if view and (not view.enabled or not view.allows(message.chat.type)):
             return
         await delete_user_command(message, bot)
-    await send_commands_card(message, bot)
+    await send_commands_card(message, bot, db=db, settings=settings)
 
 
 @router.message(command_or_alias("cinema"), F.chat.type.in_({"group", "supergroup"}))

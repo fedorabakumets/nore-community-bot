@@ -308,10 +308,10 @@ async def private_weather(message: Message, settings: Settings) -> None:
 
 
 @router.message(command_or_alias("help", "commands"), F.chat.type == "private")
-async def help_command(message: Message, bot: Bot) -> None:
+async def help_command(message: Message, bot: Bot, db: Database, settings: Settings) -> None:
     from community_bot.commands_guide import send_commands_card
 
-    await send_commands_card(message, bot)
+    await send_commands_card(message, bot, db=db, settings=settings)
 
 
 @router.message(command_or_alias("store"))

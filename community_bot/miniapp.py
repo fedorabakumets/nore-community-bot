@@ -363,6 +363,7 @@ async def overview(request):
         'uno_available': role in UNO_ROLES,
         'beta_games_available': role_has_permission(permissions, PERM_DICE_ACCESS),
         'admin_available': role_has_permission(permissions, PERM_ADMIN_PANEL),
+        'moderation_guide_available': role in {'moderator', 'admin', 'owner'},
         'levels': levels,
         'profile': stats, 'revision': profile_revision(user),
         'profile_track': await saved_track_summary(db, user['user_id'], await get_track(db, user['user_id'])),

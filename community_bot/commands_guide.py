@@ -24,7 +24,7 @@ from community_bot.config import Settings
 from community_bot.database import Database
 from community_bot.domain import ROLE_LEVELS
 from community_bot.ephemeral import reply_ttl
-from community_bot.helpers import delete_later, rank_of_user
+from community_bot.helpers import delete_later, effective_role, rank_of_user
 from community_bot.nora_links import nora_link_block
 
 router = Router(name="commands_guide")
@@ -43,7 +43,10 @@ async def _expire_card(message: Message, key: tuple[int, int]) -> None:
         _pending_cards.pop(key, None)
 
 
-async def send_commands_card(message: Message, bot: Bot, *, requester_id: int | None = None) -> None:
+async def send_commands_card(
+    message: Message, bot: Bot, *, requester_id: int | None = None,
+    db: Database | None = None, settings: Settings | None = None,
+) -> None:
     reply = None
     if requester_id is None:
         if message.from_user is None:
@@ -53,6 +56,28 @@ async def send_commands_card(message: Message, bot: Bot, *, requester_id: int | 
         reply = ReplyParameters(message_id=message.message_id, allow_sending_without_reply=True)
     from community_bot.private_rich import standalone_rich_message
 
+    staff = db is not None and settings is not None and (
+        await effective_role(db, settings, requester_id) in {"moderator", "admin", "owner"}
+    )
+    moderation = InputRichBlockDetails(
+        summary={"type": "marked", "text": "🛡 Модерация · нарушения по правилам"},
+        blocks=[
+            InputRichBlockParagraph(text="Нора правила — найти точные номера пунктов."),
+            InputRichBlockParagraph(text="Нора нарушение 2.1.1 — ответом на сообщение нарушителя. "
+                                   "Можно указать @имя перед пунктом."),
+            InputRichBlockParagraph(text="Нора нарушение 2.1.4, 2.4.1 — несколько пунктов. "
+                                   "Санкции разных групп складываются, дубликаты не учитываются."),
+            InputRichBlockParagraph(text="/punish @имя 2.3.1 лс — в личке бота, для связанных личных сообщений."),
+            InputRichBlockParagraph(text="Нора нарушения — закрытый журнал дел (право «Журнал»). "
+                                   "Нора нарушения 123 — более ранние дела."),
+            InputRichBlockParagraph(text="Нора отменить нарушение 123 ошибка в решении — отменить дело. "
+                                   "В личке можно использовать /rulevoid 123 ошибка в решении."),
+            InputRichBlockParagraph(text="Нора размут @имя / Нора разбан @имя причина — отдельно снять "
+                                   "действующее ограничение. Отмена дела не снимает мут или бан."),
+            InputRichBlockParagraph(text="Предупреждения действуют 12 суток. Третья группа может привести "
+                                   "к бану по 2.6. Публичное решение сохраняется в чате."),
+        ],
+    ) if staff else None
     app = await nora_link_block(bot, "commands_guide", set(), "")
     rich_message = InputRichMessage(blocks=[
         InputRichBlockPhoto(photo=InputMediaPhoto(media=FSInputFile(COMMANDS_ART))),
@@ -125,6 +150,7 @@ async def send_commands_card(message: Message, bot: Bot, *, requester_id: int | 
                      "В 3D-игре можно обустроить свою нору и пригласить друзей посмотреть видео по телевизору.",
             ),
         ]),
+        *([moderation] if moderation else []),
         *([app] if app else []),
         InputRichBlockButtons(buttons=[
             RichMessageButton(text="Закрыть", style="danger", callback_data=CLOSE_COMMANDS_CARD),
@@ -151,10 +177,10 @@ async def send_commands_card(message: Message, bot: Bot, *, requester_id: int | 
 
 
 @router.callback_query(F.data == OPEN_COMMANDS_CARD)
-async def open_commands_card(callback: CallbackQuery, bot: Bot) -> None:
+async def open_commands_card(callback: CallbackQuery, bot: Bot, db: Database, settings: Settings) -> None:
     await callback.answer()
     if isinstance(callback.message, Message):
-        await send_commands_card(callback.message, bot, requester_id=callback.from_user.id)
+        await send_commands_card(callback.message, bot, requester_id=callback.from_user.id, db=db, settings=settings)
 
 
 async def _can_close(

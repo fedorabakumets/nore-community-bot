@@ -467,3 +467,12 @@ async def test_new_registration_does_not_create_or_approve_chat_application(db):
     assert (await protection(req, handler)).status == 200
     req.path = '/api/me'
     assert json.loads((await protection(req, overview)).body)['user']['age'] == 26
+
+
+@pytest.mark.parametrize(("role", "visible"), [
+    ("member", False), ("tester", False), ("moderator", True), ("admin", True), ("owner", True),
+])
+async def test_moderation_guide_visibility_from_authenticated_role(db, role, visible):
+    await db.set_role(7, role)
+    response = json.loads((await overview(Request(db))).body)
+    assert response["moderation_guide_available"] is visible
