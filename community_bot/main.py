@@ -518,6 +518,7 @@ def create_dispatcher() -> Dispatcher:
     from community_bot.routers.song_requests import router as song_requests_router
     from community_bot.sea_notifications import router as sea_notifications_router
     from community_bot.story_reward import router as story_reward_router
+    from community_bot.story_reward_announcement import router as story_announcement_router
 
     dispatcher.include_router(game_invitations_router)
     dispatcher.include_router(recipient_errors_router)
@@ -530,6 +531,7 @@ def create_dispatcher() -> Dispatcher:
     dispatcher.include_router(nora_router)
     dispatcher.include_router(command_admin_router)
     dispatcher.include_router(story_reward_router)
+    dispatcher.include_router(story_announcement_router)
     dispatcher.include_router(flows_router)
     dispatcher.include_router(profile_router)
     dispatcher.include_router(notices_router)
@@ -673,6 +675,9 @@ async def main() -> None:
         from community_bot.dot_dodge_announcement import run as publish_dodge_announcement
 
         await publish_dodge_announcement(db, settings, bot)
+        from community_bot.story_reward_announcement import run as publish_story_reward_announcement
+
+        await publish_story_reward_announcement(db, settings, bot)
     from community_bot.updates_feed import publish_incognito_announcement
     from community_bot.updates_feed import run as publish_updates_feed
 

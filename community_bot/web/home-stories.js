@@ -345,14 +345,22 @@ window.NoraStories = (() => {
     const canShare = typeof tg?.shareToStory === 'function' && tg.isVersionAtLeast?.('7.8') !== false;
     share.hidden = !canShare;
     download.hidden = canShare;
-    share.addEventListener('click', () => {
-      try {
-        tg.shareToStory(new URL(shareImage, location.origin).href, {text: handle});
-      } catch {
-        download.hidden = false;
-        announce('Скачай картинку и опубликуй её в Telegram.');
+    function openEditor() {
+      if (canShare) {
+        try {
+          tg.shareToStory(new URL(shareImage, location.origin).href, {text: handle});
+          return;
+        } catch { /* Older clients may expose the method without opening the editor. */ }
       }
-    });
+      download.hidden = false;
+      download.scrollIntoView({block: 'nearest'});
+      announce('Скачай картинку и опубликуй её в Telegram.');
+    }
+    slide.rewardAction = action => {
+      if (action === 'share') openEditor();
+      else form.scrollIntoView({block: 'center'});
+    };
+    share.addEventListener('click', openEditor);
     panel.querySelectorAll('input, a').forEach(element => {
       element.addEventListener('pointerdown', event => event.stopPropagation());
     });
@@ -700,6 +708,10 @@ window.NoraStories = (() => {
   return {
     triggers, isOpen: () => dialog.open,
     openInstall: () => open(slides.findIndex(slide => slide.story === 'install'), coverFor('install')),
+    openReward(action) {
+      open(slides.findIndex(slide => slide.story === 'reward'), coverFor('reward'));
+      current?.rewardAction?.(action);
+    },
     back() {
       if (!dialog.open) return false;
       close();

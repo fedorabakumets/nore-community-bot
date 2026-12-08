@@ -745,6 +745,8 @@ function telegramStartParam() {
 function botReplyRoute() {
   if (history.state?.noraView) return null;
   const param = telegramStartParam();
+  const storyReward = /^nora_story1000_(share|submit)$/.exec(param);
+  if (storyReward) return {view: 'home', storyReward: storyReward[1]};
   if (param === 'nora_to_music') return {view: 'community', showMusic: true};
   const incognito = /^nora_inc_([A-Za-z0-9_-]{24})$/.exec(param);
   if (incognito) return {view: 'community', incognitoToken: incognito[1]};
@@ -864,7 +866,7 @@ async function openApp(result, justRegistered = false) {
   data = result;
   tab = memberStartTab;
   const requested = NoraI18n.switched ? null : botReplyRoute();
-  const linked = justRegistered && requested?.view !== 'dot' ? null : requested;
+  const linked = justRegistered && requested?.view !== 'dot' && !requested?.storyReward ? null : requested;
   let view = linked?.view || (!justRegistered && window.NoraShop?.route()?.view) || memberStartTab;
   const blockedLink = linked && profileTabLocked(view);
   const topupClosed = linked?.category === '__cookies' && !data.cookie_shop?.enabled;
@@ -948,6 +950,10 @@ async function openApp(result, justRegistered = false) {
   if (linked?.showMusic) {
     window.NoraIntro?.finish(true);
     void window.NoraProfileTrack?.showLibrary();
+  }
+  if (linked?.storyReward && !blockedLink) {
+    window.NoraIntro?.finish(true);
+    window.NoraStories?.openReward(linked.storyReward);
   }
   openLobbyFromLink();
   openPersonFromLink();
