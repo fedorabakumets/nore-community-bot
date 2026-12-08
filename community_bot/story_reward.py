@@ -8,15 +8,20 @@ import time
 from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.filters.command import CommandObject
-from aiogram.types import Message
+from aiogram.types import LinkPreviewOptions, Message
 from aiohttp import web
 
 from community_bot.database import Database, utcnow
+from community_bot.helpers import has_permission
+from community_bot.permissions import PERM_USERS_COOKIES
+from community_bot.private_rich import standalone_rich_message
+from community_bot.reply_rich import bot_publication
 
 PREFIX = "story_reward:1000:"
 REWARD = 1000
 WAIT_SECONDS = 23 * 3600
 STORY_LINK = re.compile(r"https://t\.me/([a-zA-Z0-9_]{1,32})/s/([1-9][0-9]{0,9})")
+REVIEW_COMMAND = "story1000"
 router = Router(name="story_reward")
 router.message.filter(F.chat.type == "private")
 
@@ -85,9 +90,17 @@ async def _review(db: Database, user_id: int, owner_id: int, url: str, decision:
     return "Начислено 1000 🍪." if decision == "ok" else "Заявка отклонена."
 
 
-@router.message(Command("story1000"))
+async def _answer_review(message: Message, text: str) -> None:
+    with standalone_rich_message(), bot_publication():
+        await message.answer(text, parse_mode=None, link_preview_options=LinkPreviewOptions(is_disabled=True))
+
+
+@router.message(Command(REVIEW_COMMAND))
 async def review(message: Message, command: CommandObject, db: Database, settings) -> None:
-    if message.from_user is None or not settings.is_owner(message.from_user.id):
+    if message.from_user is None:
+        return
+    if not await has_permission(db, settings, message.from_user.id, PERM_USERS_COOKIES):
+        await _answer_review(message, "Очередь сторис доступна сотрудникам с правом начислять печеньки.")
         return
     args = (command.args or "").split()
     if not args:
@@ -108,12 +121,11 @@ async def review(message: Message, command: CommandObject, db: Database, setting
             "/story1000 ok ID ссылка — начислить\n"
             "/story1000 no ID ссылка — отклонить"
         )
-        await message.answer("\n\n".join([instructions, *lines] if lines else [instructions, "Новых заявок нет."]),
-                             parse_mode=None, disable_web_page_preview=True)
+        await _answer_review(message, "\n\n".join([instructions, *(lines or ["Новых заявок нет."])]))
         return
     if (len(args) != 3 or args[0] not in {"ok", "no"}
             or not re.fullmatch(r"[1-9][0-9]{0,15}", args[1]) or not STORY_LINK.fullmatch(args[2])):
-        await message.answer("Используй /story1000 ok ID ссылка или /story1000 no ID ссылка.", parse_mode=None)
+        await _answer_review(message, "Используй /story1000 ok ID ссылка или /story1000 no ID ссылка.")
         return
     result = await _review(db, int(args[1]), message.from_user.id, args[2], args[0])
-    await message.answer(result, parse_mode=None)
+    await _answer_review(message, result)

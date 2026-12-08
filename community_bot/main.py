@@ -520,6 +520,7 @@ def create_dispatcher() -> Dispatcher:
     from community_bot.story_reward import router as story_reward_router
     from community_bot.story_reward_announcement import router as story_announcement_router
 
+    dispatcher.include_router(story_reward_router)
     dispatcher.include_router(game_invitations_router)
     dispatcher.include_router(recipient_errors_router)
     dispatcher.include_router(mafia_notifications_router)
@@ -530,7 +531,6 @@ def create_dispatcher() -> Dispatcher:
     dispatcher.include_router(song_requests_router)
     dispatcher.include_router(nora_router)
     dispatcher.include_router(command_admin_router)
-    dispatcher.include_router(story_reward_router)
     dispatcher.include_router(story_announcement_router)
     dispatcher.include_router(flows_router)
     dispatcher.include_router(profile_router)

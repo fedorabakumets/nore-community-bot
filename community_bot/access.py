@@ -171,7 +171,7 @@ class PrivateAccessMiddleware(BaseMiddleware):
                 )
                 await event.answer('Помощь всегда здесь.', reply_markup=guest_keyboard())
                 return
-            if command in {'/start', '/apply'} or text in {'старт', 'анкета', '📝 заполнить анкету'}:
+            if command in {'/start', '/apply', '/story1000'} or text in {'старт', 'анкета', '📝 заполнить анкету'}:
                 return await handler(event, data)
             blocked_nav = text in {'📋 меню', '🛒 магазин', '💼 кошелёк', '🎫 тикет', '👤 мой профиль',
                                    'магазин', 'кошелек', 'кошелёк', 'профиль', 'меню'}
@@ -205,6 +205,9 @@ class ProfileAccessMiddleware(BaseMiddleware):
             gated |= action in {'menu:shop'}
             gated &= action not in {'shop:close'}
         elif isinstance(event, Message):
+            if (event.chat.type == 'private'
+                    and (event.text or '').strip().partition(' ')[0].partition('@')[0].casefold() == '/story1000'):
+                return await handler(event, data)
             parsed = message_trigger(event)
             gated = bool(parsed and parsed[0] in {'shop', 'store', 'buycookies', 'gift'})
             gated |= event.chat.type == 'private' and event.text == '🛒 Магазин'

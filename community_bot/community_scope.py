@@ -56,6 +56,13 @@ class CommunityScopeMiddleware(BaseMiddleware):
             return await handler(event, data)
         settings = data.get("settings")
         community_chat_id = settings.community_chat_id if settings is not None else 0
+        callback = event.callback_query
+        if callback is not None and settings is not None and data.get("db") is not None:
+            from community_bot.story_reward_announcement import SUBMIT, request_link
+
+            if callback.data == SUBMIT and (chat.type == ChatType.CHANNEL or chat.id == community_chat_id):
+                await request_link(callback, data["db"], settings)
+                return
         if community_chat_id and chat.id == community_chat_id:
             callback = getattr(event, "callback_query", None)
             if callback is not None:
