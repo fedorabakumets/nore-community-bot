@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 _REPLY_TTL: ContextVar[float | None] = ContextVar("group_reply_ttl", default=None)
 _EXPLICIT_TTL: ContextVar[float | None] = ContextVar("group_reply_explicit_ttl", default=None)
 _PENDING: set[asyncio.Task[Any]] = set()
+_PERMANENT_NOTICE: ContextVar[bool] = ContextVar("permanent_moderation_notice", default=False)
 _DELETED_COMMAND: ContextVar[tuple[int, int] | None] = ContextVar("deleted_group_command", default=None)
 
 _HARMLESS_DELETE = (
@@ -60,6 +61,17 @@ def reply_ttl(seconds: float | None) -> Iterator[None]:
         yield
     finally:
         _REPLY_TTL.reset(token)
+
+
+@contextmanager
+def permanent_moderation_notice() -> Iterator[None]:
+    """Keep public rulings out of automatic expiry and routine bot-message cleanup."""
+    token = _PERMANENT_NOTICE.set(True)
+    try:
+        with reply_ttl(None):
+            yield
+    finally:
+        _PERMANENT_NOTICE.reset(token)
 
 
 def current_reply_ttl() -> float | None:
@@ -130,7 +142,7 @@ class EphemeralSendMiddleware(BaseRequestMiddleware):
                 "reply_parameters": reply.model_copy(update={"allow_sending_without_reply": True}),
             })
         result = await make_request(bot, method)
-        if getattr(method, "ephemeral_message_parameters", None) is not None:
+        if _PERMANENT_NOTICE.get() or getattr(method, "ephemeral_message_parameters", None) is not None:
             return result
         _schedule(result)
         if (isinstance(result, Message) and result.message_id > 0

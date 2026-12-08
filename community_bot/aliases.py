@@ -58,6 +58,7 @@ COMMAND_ALIASES: dict[str, tuple[str, ...]] = {
     "lotterydraw": ("розыгрышитог", "итогрозыгрыша"),
     "punish": ("нарушение",),
     "rulevoid": ("отменить нарушение",),
+    "rulehistory": ("нарушения", "история нарушений"),
     "mute": ("мут",),
     "unmute": ("размут",),
     "unmute_all": ("размут всех",),

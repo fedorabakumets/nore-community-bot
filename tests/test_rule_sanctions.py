@@ -304,7 +304,7 @@ async def test_staff_can_still_warn_without_rule_code_when_reason_is_given(env):
     ("2.4.5", "Бессрочный бан"),
 ])
 async def test_public_rule_receipt_names_actor_and_sanction_without_expiry(env, monkeypatch, code, label):
-    from community_bot.ephemeral import current_reply_ttl, reply_ttl
+    from community_bot.ephemeral import _PERMANENT_NOTICE, current_reply_ttl, reply_ttl
     from community_bot.group_message_close import _SKIP_GROUP_CLOSE
 
     db, settings, bot = env
@@ -314,6 +314,7 @@ async def test_public_rule_receipt_names_actor_and_sanction_without_expiry(env, 
 
     async def public_answer(text, **kwargs):
         assert current_reply_ttl() is None
+        assert _PERMANENT_NOTICE.get()
         assert _SKIP_GROUP_CLOSE.get()
         assert "Дело №" in text and code in text
         assert "Участник:" in text and "tg://user?id=7" in text
@@ -379,3 +380,47 @@ async def test_comma_separated_stacked_rule_applies_single_combined_mute(env, mo
     assert recorded.stacked and recorded.days == 2
     assert set(recorded.warned) == {"2.1.4", "2.4.1"}
     assert "Мут на 2 сут. и 2 предупреждения" in bot.send_message.await_args.args[1]
+
+
+async def test_rule_history_is_staff_only_and_shows_voided_cases(env, monkeypatch):
+    db, settings, bot = env
+    personal = AsyncMock()
+    errors = AsyncMock()
+    monkeypatch.setattr(group, "personal_reply", personal)
+    monkeypatch.setattr(group, "message_error", errors)
+    await punish_by_rule(command("Нора нарушение 2.1.1"), db, settings, bot)
+    entry = next(iter((await rules.case_history(db, 7)).values()))
+    await void_rule_case(command(f"Нора отменить нарушение {entry.audit_id} ошибка", target=None), db, settings)
+    personal.reset_mock()
+    denied = command("Нора нарушения", actor=8, target=None)
+    await group.rule_history(denied, db, settings)
+    errors.assert_awaited_once()
+    personal.assert_not_awaited()
+    allowed = command("Нора нарушения", actor=20, target=None)
+    assert await command_or_alias("rulehistory")(allowed)
+    await group.rule_history(allowed, db, settings)
+    personal.assert_awaited_once()
+    text = personal.await_args.args[1]
+    assert f"№{entry.audit_id}" in text and "Отменено" in text
+    assert "2.1.1" in text and "Выдал:" in text
+    assert not personal.await_args.kwargs.get("short", False)
+    allowed.answer.assert_not_awaited()
+
+
+async def test_permanent_moderation_notice_skips_bot_message_tracking(monkeypatch):
+    from aiogram.methods import SendMessage
+    from aiogram.types import Message
+    from community_bot import ephemeral
+
+    sent = Message.model_construct(
+        message_id=501, chat=SimpleNamespace(type="supergroup", id=GROUP),
+    )
+    bot = SimpleNamespace(community_db=SimpleNamespace(remember_bot_message=AsyncMock()))
+    schedule = AsyncMock()
+    monkeypatch.setattr(ephemeral, "_schedule", schedule)
+    middleware = ephemeral.EphemeralSendMiddleware()
+    with ephemeral.reply_ttl(15), ephemeral.permanent_moderation_notice():
+        result = await middleware(AsyncMock(return_value=sent), bot, SendMessage(chat_id=GROUP, text="Дело"))
+    assert result is sent
+    schedule.assert_not_called()
+    bot.community_db.remember_bot_message.assert_not_called()

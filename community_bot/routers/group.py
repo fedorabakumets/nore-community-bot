@@ -80,7 +80,7 @@ from community_bot.domain import (
     transfer_amount,
     transfer_commission_percent,
 )
-from community_bot.ephemeral import delete_user_command, keep_in_chat, reply_ttl
+from community_bot.ephemeral import delete_user_command, keep_in_chat, permanent_moderation_notice, reply_ttl
 from community_bot.group_message_close import without_group_close
 from community_bot.group_profile import LIKE_PREFIX, refresh_group_profile
 from community_bot.helpers import (
@@ -117,6 +117,7 @@ from community_bot.keyboards import (
 )
 from community_bot.permissions import (
     PERM_ADMIN_PANEL,
+    PERM_AUDIT,
     PERM_BAN,
     PERM_KICK,
     PERM_MUTE,
@@ -1410,8 +1411,8 @@ async def punish_by_rule(message: Message, db: Database, settings: Settings, bot
     )
     if message.chat.type in GROUP_TYPES and not private:
         # A successful public ruling is a moderation record, not a transient command reply.
-        with bot_publication(), without_group_close(), reply_ttl(None):
-            await _respond(message, f"{details}\n\n{appeal}", parse_mode="HTML")
+        with bot_publication(), without_group_close(), permanent_moderation_notice():
+            await message.answer(f"{details}\n\n{appeal}", parse_mode="HTML")
     elif message.chat.type == "private":
         notice = "" if delivered else "\nУчастнику не удалось доставить сообщение в личку."
         await personal_reply(message, details + notice, parse_mode="HTML")
@@ -1503,6 +1504,59 @@ async def _apply_rule_case(
         f"rule_{sanction.kind}", details + evidence,
     )
     return audit_id, decision, kept_mute
+
+
+_RULE_HISTORY_PAGE = 8
+
+
+@moderation_router.message(command_or_alias("rulehistory"), F.chat.type.in_({"private", "group", "supergroup"}))
+async def rule_history(message: Message, db: Database, settings: Settings) -> None:
+    actor = message.from_user
+    if not actor or actor.is_bot or message.sender_chat:
+        return
+    if message.chat.type != "private" and message.chat.id != settings.community_chat_id:
+        return
+    if not await has_permission(db, settings, actor.id, PERM_AUDIT):
+        await message_error(message, "Недостаточно прав для просмотра журнала нарушений.")
+        return
+    args = remainder_args(message.text or message.caption or "")
+    before = 9223372036854775807
+    if args:
+        if len(args) != 1 or not args[0].isascii() or not args[0].isdecimal() or len(args[0]) > 18:
+            await message_error(message, "Напишите «Нора нарушения» или «Нора нарушения 123» для более старых дел.")
+            return
+        before = int(args[0])
+    rows = await db.fetchall(
+        """SELECT a.id, a.action, a.actor_id, a.actor_name, a.target, a.target_name,
+                  a.reason, a.details, a.created_at,
+                  EXISTS(SELECT 1 FROM admin_audit_log v WHERE v.action='rule_void'
+                         AND v.target=a.target AND v.details=CAST(a.id AS TEXT)) AS voided
+           FROM admin_audit_log a
+           WHERE a.action IN ('rule_warn','rule_mute','rule_ban','rule_pending','rule_failed')
+             AND a.id < ?
+           ORDER BY a.id DESC LIMIT ?""",
+        (before, _RULE_HISTORY_PAGE + 1),
+    )
+    lines = ["<b>Нарушения · журнал дел</b>"]
+    labels = {"rule_warn": "Предупреждение", "rule_mute": "Мут", "rule_ban": "Бан",
+              "rule_pending": "Ожидает проверки", "rule_failed": "Не применено"}
+    for row in rows[:_RULE_HISTORY_PAGE]:
+        state = "Отменено" if row["voided"] else labels[row["action"]]
+        actor_name = html.escape(str(row["actor_name"] or row["actor_id"])[:80])
+        target_name = html.escape(str(row["target_name"] or row["target"])[:80])
+        reason = html.escape(str(row["reason"] or "")[:120])
+        details = html.escape(str(row["details"] or "").partition("|src:")[0][:160])
+        date = html.escape(str(row["created_at"])[:10])
+        lines.append(
+            f"<b>№{row['id']} · {state}</b> · {date}\n"
+            f"Участник: {target_name} · Выдал: {actor_name}\n"
+            f"{reason}\n{details}"
+        )
+    if not rows:
+        lines.append("Дел не найдено.")
+    if len(rows) > _RULE_HISTORY_PAGE:
+        lines.append(f"Более ранние дела: <code>Нора нарушения {rows[_RULE_HISTORY_PAGE - 1]['id']}</code>")
+    await personal_reply(message, "\n\n".join(lines), parse_mode="HTML")
 
 
 @moderation_router.message(command_or_alias("rulevoid"), F.chat.type.in_({"private", "group", "supergroup"}))
