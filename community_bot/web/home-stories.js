@@ -2,6 +2,10 @@
 
 window.NoraStories = (() => {
   const stories = {
+    reward: {
+      title: '1000🍪', label: 'История 1000🍪: условия награды',
+      cover: '/story/cookie-reward-cover.png',
+    },
     nora: {
       title: "Обновление Норы", label: "Смотреть историю обновления Норы",
       cover: '/intro/nora-update-20261120.jpg',
@@ -18,7 +22,7 @@ window.NoraStories = (() => {
     },
   };
   const slides = [
-    {story: 'nora'}, {story: 'dj'},
+    {story: 'reward'}, {story: 'nora'}, {story: 'dj'},
     {story: 'install', step: 0, seconds: 12}, {story: 'install', step: 1, seconds: 24},
   ];
   const dialog = document.querySelector('#home-story-viewer');
@@ -78,7 +82,7 @@ window.NoraStories = (() => {
     }
   }
 
-  const storyNames = {nora:"Новости",dj:"Музыка",install:"Гайд"};
+  const storyNames = {reward:"1000🍪",nora:"Новости",dj:"Музыка",install:"Гайд"};
   function triggers() {
     return '<div class="home-stories">' + Object.entries(stories).map(([id, story]) =>
       '<div class="home-feed-story"><button type="button" class="home-story-trigger' + (isViewed(id) ? ' is-viewed' : '') +
@@ -100,7 +104,8 @@ window.NoraStories = (() => {
   }
 
   function playbackAllowed() {
-    return dialog.open && !closing && !document.hidden && !paused && !gesture;
+    return dialog.open && !closing && !document.hidden && !paused && !gesture &&
+      slides[current?.index]?.story !== 'reward';
   }
 
   function syncControls() {
@@ -260,6 +265,120 @@ window.NoraStories = (() => {
     }).catch(() => { /* A failed status request does not block the like action. */ });
   }
 
+  function mountReward(slide, story) {
+    const handle = '@nora_community_bot';
+    const shareImage = '/story/cookie-reward-share.png';
+    const panel = document.createElement('section');
+    panel.className = 'home-story-reward';
+    panel.dataset.storyScroll = '';
+    panel.innerHTML = `
+      <img class="home-story-reward-art" src="${story.cover}" alt="1000 печенек за публичную историю">
+      <div class="home-story-reward-panel">
+        <h2>Как получить 1000 🍪</h2>
+        <ol>
+          <li>Опубликуй картинку с «О» в своей истории Telegram. Выбери «Все» и срок 24 часа.</li>
+          <li>Обязательно укажи <b>${handle}</b> в описании истории.</li>
+          <li>Сразу отправь ссылку на свою историю и оставь её открытой минимум на 23 часа.</li>
+        </ol>
+        <div class="home-story-reward-actions">
+          <button type="button" class="home-story-copy">Скопировать ${handle}</button>
+          <button type="button" class="home-story-share">В мою историю</button>
+          <a class="home-story-download" href="${shareImage}" download>Скачать картинку</a>
+        </div>
+        <form class="home-story-reward-form">
+          <label>Ссылка на твою историю
+            <input name="url" type="url" inputmode="url" placeholder="https://t.me/имя/s/1" maxlength="100" required>
+          </label>
+          <button type="submit">Проверить сторис</button>
+        </form>
+        <p>Проверяем вручную. Если удалить или скрыть историю до проверки, начисление отменится. Награда один раз на аккаунт.</p>
+        <p class="home-story-reward-state" role="status" hidden></p>
+        <p class="home-story-reward-notice" role="status" hidden></p>
+      </div>`;
+    slide.card.append(panel);
+    const form = panel.querySelector('form');
+    const notice = panel.querySelector('.home-story-reward-notice');
+    const status = panel.querySelector('.home-story-reward-state');
+    const field = form.elements.url;
+    const submit = form.querySelector('button');
+    let timer;
+    function announce(text) {
+      notice.textContent = text;
+      notice.hidden = false;
+      clearTimeout(timer);
+      timer = setTimeout(() => { notice.hidden = true; }, 15000);
+    }
+    function showState(result) {
+      const labels = {
+        pending: 'Заявка на проверке.',
+        paid: '1000 🍪 уже начислены.',
+        rejected: 'Заявка отклонена. Можно отправить новую историю.',
+      };
+      status.textContent = labels[result.status] || '';
+      status.hidden = !status.textContent;
+      form.hidden = result.status === 'paid' || result.status === 'pending';
+    }
+    slide.dispose = () => clearTimeout(timer);
+    panel.querySelector('.home-story-copy').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(handle);
+        announce('Ник скопирован.');
+      } catch {
+        const input = document.createElement('textarea');
+        input.value = handle;
+        input.setAttribute('readonly', '');
+        input.style.position = 'absolute';
+        input.style.opacity = '0';
+        panel.append(input);
+        input.select();
+        try {
+          announce(document.execCommand('copy') ? 'Ник скопирован.' : handle);
+        } catch {
+          announce(handle);
+        } finally {
+          input.remove();
+        }
+      }
+    });
+    const share = panel.querySelector('.home-story-share');
+    const download = panel.querySelector('.home-story-download');
+    const canShare = typeof tg?.shareToStory === 'function' && tg.isVersionAtLeast?.('7.8') !== false;
+    share.hidden = !canShare;
+    download.hidden = canShare;
+    share.addEventListener('click', () => {
+      try {
+        tg.shareToStory(new URL(shareImage, location.origin).href, {text: handle});
+      } catch {
+        download.hidden = false;
+        announce('Скачай картинку и опубликуй её в Telegram.');
+      }
+    });
+    panel.querySelectorAll('input, a').forEach(element => {
+      element.addEventListener('pointerdown', event => event.stopPropagation());
+    });
+    submit.disabled = true;
+    api('story/cookie-reward').then(result => {
+      if (current === slide) showState(result);
+    }).catch(() => {}).finally(() => { submit.disabled = false; });
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      submit.disabled = true;
+      try {
+        const result = await api('story/cookie-reward', {url: field.value.trim()});
+        if (slide !== current) return;
+        showState(result);
+        if (result.status === 'pending') {
+          announce('Заявка принята. Нора проверит историю позже. Если удалить или скрыть её раньше, награда сгорит.');
+        }
+      } catch (error) {
+        if (slide === current) announce(error.message);
+      } finally {
+        submit.disabled = false;
+      }
+    });
+  }
+
   function removeSlide(slide) {
     if (!slide) return;
     slide.dispose?.();
@@ -317,6 +436,9 @@ window.NoraStories = (() => {
     if (story.video) {
       mountVideo(slide, story);
       if (entry.story === 'dj') mountArtistAction(slide);
+    } else if (entry.story === 'reward') {
+      mountReward(slide, story);
+      markViewed(index);
     } else {
       if (slides[previous?.index]?.story !== 'install') NoraHomeScreen.reset();
       slide.dispose = NoraHomeScreen.mount(card, entry.step, () => advance(1), close, () => {
@@ -327,6 +449,7 @@ window.NoraStories = (() => {
     heading.textContent = NoraI18n.t(story.title);
     avatar.src = story.cover;
     soundButton.hidden = !story.video;
+    pauseButton.hidden = entry.story === 'reward';
     bars.forEach((bar, i) => {
       bar.style.transform = 'scaleX(' + Number(i < index) + ')';
       bar.parentElement.classList.toggle('is-current', i === index);
@@ -534,7 +657,7 @@ window.NoraStories = (() => {
 
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) stage.addEventListener(type, release);
   stage.addEventListener('contextmenu', event => {
-    if (!event.target.closest('button')) event.preventDefault();
+    if (!event.target.closest('button, input, a, .home-story-reward-panel')) event.preventDefault();
   });
   closeButton.addEventListener('click', close);
   shade.addEventListener('click', close);

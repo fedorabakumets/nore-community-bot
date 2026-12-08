@@ -745,11 +745,15 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
         app.router.add_get('/game/' + name, lambda _, track=name: web.FileResponse(
             ASSETS / 'game' / track, headers={'Content-Type': 'audio/mpeg'}))
     app.router.add_get('/healthz', lambda _: web.json_response({'ok': True}))
-    from community_bot import dedzytwo_story
+    from community_bot import dedzytwo_story, story_reward
     app.router.add_get('/story/dedzytwo.mp4', dedzytwo_story.video)
     app.router.add_get('/story/dedzytwo-poster.jpg', dedzytwo_story.poster)
     app.router.add_get('/api/story/dedzytwo/status', dedzytwo_story.status)
     app.router.add_post('/api/story/dedzytwo/like', dedzytwo_story.like)
+    for art in ('cookie-reward-cover.png', 'cookie-reward-share.png'):
+        app.router.add_get('/story/' + art, lambda _, name=art: web.FileResponse(ASSETS / 'stories' / name))
+    app.router.add_get('/api/story/cookie-reward', story_reward.status)
+    app.router.add_post('/api/story/cookie-reward', story_reward.submit)
     if bot is not None and getattr(settings, 'community_chat_id', 0):
         async def start_story_notifications(application):
             application['dedzy_story_notices_task'] = asyncio.create_task(
@@ -1013,7 +1017,7 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
                  'uno.js', 'uno-scene.js', 'uno.css',
                  'music-artist.css', 'music-wave.js', 'music-wave.css',
                  'barricade.js', 'barricade-board.js', 'barricade-audio.js', 'barricade.css',
-                 'desktop.js', 'desktop.css', 'nav-glass.js', 'style.css', 'winter.js', 'winter.css',
+                 'desktop.js', 'desktop.css', 'nav-glass.js', 'style.css', 'winter.js', 'winter.css', 'story-reward.css',
                  'winter-scene.js', 'winter-courtyard.webp', 'winter-theme.mp3'):
         app.router.add_get('/'+name, lambda r, n=name: web.FileResponse(ROOT / n))
     app.router.add_get('/gift-art/{sku}.json', gift_animation)
