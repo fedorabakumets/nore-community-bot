@@ -234,7 +234,8 @@ async def test_web_application_for_returning_banned_user_requires_review(db):
     assert user['city'] is None and user['profile_name'] == 'Ника' and user['birth_date'] == '2000-01-01'
     assert (await call('/api/application', submit_application, answers))[1] == {'status': 'admitted'}
     status, home = await call('/api/me', overview)
-    assert status == 200 and home['registration_required']['community_url'] == 'https://t.me/+review'
+    assert status == 200 and home['home']['community_url'] == 'https://t.me/+review'
+    assert 'preview' not in home
     assert bot.create_chat_invite_link.await_args.kwargs['creates_join_request'] is True
     status, result = await call('/api/register', register_app, {'city': 'Москва', 'city_id': 'p:0'})
     assert status == 200 and result['ok']
@@ -417,7 +418,7 @@ async def test_profile_stats_use_the_bot_reputation_rules(db):
 async def test_miniapp_city_screen_and_api_gate(db):
     app_id = await db.create_application(7, {})
     await db.decide_application(app_id, 99, 'approved', None)
-    await db.execute("UPDATE users SET city=NULL WHERE user_id=7")
+    await db.execute("UPDATE users SET city=NULL, age=NULL, birth_date=NULL WHERE user_id=7")
     req = Request(db)
     req.headers = {'Authorization': 'tma ' + signed(date=int(time.time()))}
 
@@ -457,8 +458,20 @@ async def test_new_registration_does_not_create_or_approve_chat_application(db):
     req = Request(db, uid=42)
     req.headers = {'Authorization': 'tma ' + signed(uid=42, date=int(time.time()))}
     req.path = '/api/register'
-    req.body = {'name': 'Ника', 'birth_date': '2000-01-01', 'city': 'Новосибирск', 'city_id': 'p:2'}
+    req.path = '/api/me'
+    before = await db.user_count()
+    assert json.loads((await protection(req, overview)).body)['preview']
+    assert await db.user_count() == before + 1
+    req.path = '/api/register'
+    for invalid_age in (13, 121, True, '26'):
+        req.body = {'name': 'Ника', 'age': invalid_age}
+        assert (await protection(req, register_app)).status == 400
+    req.body = {'name': 'Ника', 'age': 26}
     assert (await protection(req, register_app)).status == 200
+    assert (await protection(req, register_app)).status == 200
+    assert await db.user_count() == before + 1
+    user = await db.get_user(42)
+    assert user['city'] is None and user['birth_date'] is None
     assert not await db.has_approved_application(42)
     assert not await db.has_pending_application(42)
     assert (await db.get_user(42))['avatar_file_id'] is None

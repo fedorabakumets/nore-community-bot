@@ -99,9 +99,8 @@ def profile_age(user, today: date | None = None) -> int | None:
 
 
 def app_profile_ready(user) -> bool:
-    """The Mini App requires only name, age and city, not chat approval."""
+    """Mini App entry requires name and age, independently of chat approval."""
     return bool(str(user.get('profile_name') or '').strip()
-                and str(user.get('city') or '').strip()
                 and 14 <= (profile_age(user) or 0) <= 120)
 
 

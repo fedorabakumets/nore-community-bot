@@ -193,16 +193,12 @@ function showCitySetup(registration = {}) {
   app.innerHTML = `<section class="application-panel card"><div class="application-language">${NoraI18n.button()}</div>
     <span class="eyebrow">${NoraI18n.html("Нора · твой профиль")}</span>
     <h1>${NoraI18n.html("Добро пожаловать в Нору")}</h1>
-    <p class="sub">${NoraI18n.html("Заполни профиль, чтобы открыть разделы. В чат по-прежнему пускают по отдельной заявке.")}</p>
+    <p class="sub">${NoraI18n.html("Имя и возраст — и ты в Норе.")}</p>
     <form id="city-setup-form">
       ${registration.name ? '' : `<label>${NoraI18n.html("Имя")}<input name="name" autocomplete="given-name" maxlength="50" required value="${esc(registration.suggested_name || '')}"></label>`}
-      ${registration.birth_date ? '' : `<label>${NoraI18n.html("Дата рождения")}<input name="birth_date" type="date" autocomplete="bday" required></label>`}
-      <label>${NoraI18n.html("Город")}
-        <input name="city" autocomplete="address-level2" minlength="2" maxlength="100"
-          placeholder="${NoraI18n.html("Например, Санкт-Петербург")}" value="${esc(registration.city || '')}" required>
-      </label>
+      ${registration.age ? '' : `<label>${NoraI18n.html("Возраст")}<input name="age" type="number" inputmode="numeric" min="14" max="120" step="1" required></label>`}
       <p class="application-error" id="city-setup-error" role="alert"></p>
-      <button type="submit" class="primary">${NoraI18n.html("Продолжить")}</button>
+      <button type="submit" class="primary">${NoraI18n.html("Войти")}</button>
     </form>
     <button type="button" class="secondary" id="skip-profile">${NoraI18n.html("Заполнить позже")}</button>
     ${registration.onboarding ? `<button type="button" class="secondary" id="open-application">${NoraI18n.html("Анкета на вступление")}</button>` : ''}
@@ -211,7 +207,7 @@ function showCitySetup(registration = {}) {
   $('#skip-profile').onclick = async () => {
     if (busy) return;
     busy = true;
-    try { await openApp(await api('me')); }
+    try { await openApp(await api('me'), false, true); }
     catch (err) { $('#city-setup-error').textContent = err.message; }
     finally { busy = false; }
   };
@@ -223,7 +219,6 @@ function showCitySetup(registration = {}) {
     else window.open(registration.community_url, '_blank', 'noopener,noreferrer');
   };
   const form = $('#city-setup-form');
-  window.NoraCity.mount(form, registration.city || '');
   form.onsubmit = async event => {
     event.preventDefault();
     if (busy) return;
@@ -234,14 +229,14 @@ function showCitySetup(registration = {}) {
     error.textContent = '';
     try {
       const fields = Object.fromEntries(new FormData(form));
-      const city_id = window.NoraCity.choice(form, registration.city || '');
-      await api('register', {...fields, ...(city_id ? {city_id} : {})});
+      if ('age' in fields) fields.age = Number(fields.age);
+      await api('register', fields);
       await openApp(await api('me'), true);
     } catch (err) {
       error.textContent = err.message;
     } finally {
       busy = button.disabled = false;
-      button.textContent = NoraI18n.t("Продолжить");
+      button.textContent = NoraI18n.t("Войти");
     }
   };
 }
@@ -483,10 +478,10 @@ function renderAppPreview() {
   const application = data.home?.onboarding;
   const mainAction = data.needs_review
     ? (application?.status === 'pending' ? "Статус заявки" : "Анкета на вступление")
-    : "Заполнить профиль";
+    : "Войти";
   const description = data.needs_review
     ? "Мини-приложение можно посмотреть. Чтобы вернуть доступ к остальным разделам, дождись одобрения новой анкеты."
-    : "Знакомься с Норой без анкеты. Заполни имя, дату рождения и город, когда захочешь открыть разделы.";
+    : "Знакомься с Норой. Для входа нужны только имя и возраст.";
   app.dataset.screen = 'home';
   app.innerHTML = `<section class="community-home">
     <div class="home-intro">${NoraLogo.markup(true)}<div class="home-intro-copy">
@@ -839,13 +834,18 @@ const memberScreensReady = new Promise(resolve => {
   document.addEventListener('DOMContentLoaded', resolve, {once: true});
 });
 
-async function openApp(result, justRegistered = false) {
+async function openApp(result, justRegistered = false, previewOnly = false) {
   if (result.onboarding) {
     showApplication(result.onboarding);
     window.NoraIntro?.finish(true);
     return;
   }
   if (result.preview) {
+    if (!previewOnly && !result.needs_review && result.registration_required) {
+      showCitySetup(result.registration_required);
+      window.NoraIntro?.finish(true);
+      return;
+    }
     await memberScreensReady;
     applicationScreen = null;
     data = result;
