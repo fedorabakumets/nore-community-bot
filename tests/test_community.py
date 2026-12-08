@@ -55,6 +55,30 @@ async def test_directory_unicode_pagination_known_members_and_private_fields(env
     assert not json.loads((await directory(Request(env, query={'q': "%'; DROP TABLE users;--"}))).body)['items']
 
 
+async def test_directory_registered_total_independent_of_search_and_blocks(env):
+    # A registered Mini App user need not have joined the Telegram group.
+    await env.db.execute("UPDATE users SET profile_name='Новый',city='Петербург',birth_date='2000-01-01' "
+                         "WHERE user_id=64")
+    await env.db.execute("UPDATE users SET profile_name='Другой',city='Петербург',birth_date='2000-01-01' "
+                         "WHERE user_id=63")
+    await env.db.execute("UPDATE users SET profile_name='Бан',city='Петербург',birth_date='2000-01-01' "
+                         "WHERE user_id=62")
+    await env.db.set_bot_state('ban_reset:62', json.dumps({'until': None}))
+    await env.db.ensure_user(65, 'WeatherBot', 'Weather')
+    await env.db.execute("UPDATE users SET profile_name='Bot',city='Петербург',birth_date='2000-01-01' "
+                         "WHERE user_id=65")
+    found = json.loads((await directory(Request(env, query={'q': 'Новый'}))).body)
+    assert found['registered_total'] == 2 and found['total'] == 1
+    assert [p['id'] for p in found['items']] == [64]
+    await env.db.execute("INSERT INTO mini_friend_blocks VALUES(64,5,'token','now')")
+    blocked = json.loads((await directory(Request(env, query={'q': 'Новый'}))).body)
+    assert blocked['registered_total'] == 2 and blocked['total'] == 0
+    banned = json.loads((await directory(Request(env, query={'q': 'Бан'}))).body)
+    assert banned['registered_total'] == 2 and banned['total'] == 0
+    all_people = json.loads((await directory(Request(env, query={'limit': '1'}))).body)
+    assert all_people['registered_total'] == 2 and len(all_people['items']) == 1
+
+
 async def test_board_today_top_five_actual_yesterday_reward_no_new_credit(env):
     today, yesterday = day_window()
     await env.db.execute('DELETE FROM daily_scores')
