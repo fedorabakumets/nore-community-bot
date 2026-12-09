@@ -69,7 +69,7 @@ async def test_feed_ignored_without_leaving_other_groups(monkeypatch):
     db = FakeDB()
     data = {"event_chat": group(), "settings": SimpleNamespace(community_chat_id=-100999),
             "bot": bot, "db": db}
-    event = SimpleNamespace(my_chat_member=SimpleNamespace(
+    event = SimpleNamespace(callback_query=None, my_chat_member=SimpleNamespace(
         new_chat_member=SimpleNamespace(status=ChatMemberStatus.ADMINISTRATOR),
     ))
     middleware = CommunityScopeMiddleware()
@@ -161,7 +161,7 @@ async def test_channel_publish_and_membership(monkeypatch):
     bot.send_rich_message.return_value = SimpleNamespace(message_id=42)
     db = FakeDB()
     settings = SimpleNamespace(community_chat_id=-100999)
-    event = SimpleNamespace(my_chat_member=SimpleNamespace(
+    event = SimpleNamespace(callback_query=None, my_chat_member=SimpleNamespace(
         new_chat_member=SimpleNamespace(status=ChatMemberStatus.ADMINISTRATOR),
     ))
     handler = AsyncMock()
