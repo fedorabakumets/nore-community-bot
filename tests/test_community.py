@@ -28,7 +28,9 @@ async def env(tmp_path):
     await db.set_role(3, 'event')
     await db.set_role(4, 'helper')
     await db.update_profile(5, 'profile_name', 'Алёна Норская')
-    settings = SimpleNamespace(is_owner=lambda uid: uid == 1, moderator_ids={6}, community_chat_id=-100)
+    settings = SimpleNamespace(
+        is_owner=lambda uid: uid == 1, owner_ids=frozenset({1}), moderator_ids={6}, community_chat_id=-100,
+    )
     return SimpleNamespace(db=db, settings=settings)
 
 
@@ -93,8 +95,10 @@ async def test_board_today_top_five_actual_yesterday_reward_no_new_credit(env):
         await env.db.execute('INSERT INTO daily_scores VALUES(?,?,?,?)', (uid, today.isoformat(), -100, 100-uid))
     await env.db.execute('INSERT INTO daily_scores VALUES(?,?,?,?)', (17, yesterday.isoformat(), -999, 999))
     await env.db.execute('INSERT INTO daily_scores VALUES(?,?,?,?)', (18, yesterday.isoformat(), -100, 0))
+    for uid in (1, 2, 6):
+        await env.db.execute('INSERT INTO daily_scores VALUES(?,?,?,?)', (uid, today.isoformat(), -100, 500 - uid))
     initial = json.loads((await status(Request(env))).body)
-    assert [p['id'] for p in initial['leaders']] == [16, 17, 18, 19, 20]
+    assert [p['id'] for p in initial['leaders']] == [6, 16, 17, 18, 19]
     assert initial['winner'] is None and not initial['awarded']
     assert initial['boards']['messages'] == initial['leaders']
     assert initial['boards']['likes'] == []
@@ -104,17 +108,18 @@ async def test_board_today_top_five_actual_yesterday_reward_no_new_credit(env):
     await env.db.set_bot_state(social_likes.COUNT_PREFIX + '18', '50')
     await env.db.update_profile(17, 'profile_private', 1)
     # Recipient comes from ledger, even if ranking was corrected later.
-    await env.db.add_cookies(3, 1, 'daily_chat', yesterday.isoformat())
+    await env.db.add_cookies(3, 50, 'daily_chat', yesterday.isoformat())
     for _ in range(2):
         result = json.loads((await status(Request(env))).body)
-        assert result['winner']['id'] == 3 and result['day'] == today.isoformat()
+        assert (result['winner']['id'], result['winner']['amount']) == (3, 50)
+        assert result['day'] == today.isoformat()
         assert result['winner_day'] == yesterday.isoformat()
         assert [(item['id'], item['likes']) for item in result['boards']['likes']] == [(18, 50)]
         messages = {item['id']: item['likes'] for item in result['boards']['messages']}
         assert messages[17] is None and messages[18] == 50
-        assert [(item['id'], item['cookies']) for item in result['boards']['cookies']] == [(3, 1)]
+        assert [(item['id'], item['cookies']) for item in result['boards']['cookies']] == [(3, 50)]
         assert result['boards']['cookies'][0]['likes'] == 0
-    assert (await env.db.get_user(3))['cookies'] == 1
+    assert (await env.db.get_user(3))['cookies'] == 50
     assert [p['id'] for p in result['staff']] == [1, 2, 6, 3, 4]
 
 

@@ -50,7 +50,7 @@ def invalidate_memberships(bot) -> None:
     bot._nora_referral_membership = {}
 
 
-async def _check_members(db, bot, chat_id: int, ids: set[int], *, fresh: bool = False) -> dict[int, bool]:
+async def check_memberships(db, bot, chat_id: int, ids: set[int], *, fresh: bool = False) -> dict[int, bool]:
     if not ids or not bot or not chat_id:
         return {}
     lock = getattr(bot, "_nora_referral_membership_lock", None)
@@ -144,7 +144,7 @@ def _cached_statuses(bot, chat_id: int, ids: set[int]) -> dict[int, bool]:
 async def refresh_memberships(db, bot, chat_id: int, campaign: str, owner_ids: frozenset[int]) -> bool:
     rows = await _referrals(db, campaign, owner_ids)
     ids = _member_ids(rows)
-    await _check_members(db, bot, chat_id, ids)
+    await check_memberships(db, bot, chat_id, ids)
     return _rank(rows, _cached_statuses(bot, chat_id, ids)).available
 
 
@@ -154,7 +154,7 @@ async def ranked_memberships(
     rows = await _referrals(db, campaign, owner_ids)
     ids = _member_ids(rows)
     if fresh:
-        statuses = await _check_members(db, bot, chat_id, ids, fresh=True)
+        statuses = await check_memberships(db, bot, chat_id, ids, fresh=True)
     else:
         statuses = _cached_statuses(bot, chat_id, ids)
     return _rank(rows, statuses)

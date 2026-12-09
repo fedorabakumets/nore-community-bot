@@ -22,8 +22,10 @@ window.NoraCommunity = (() => {
     if(metric==='invites'&&board.referral_contest?.board_available===false)
       return `<h3 class="community-top-heading">${metrics.invites.title}</h3><p class="sub" role="status">${NoraI18n.html("Загружаем рейтинг…")}</p><button type="button" class="text-btn" data-community-retry>${NoraI18n.html("Повторить")}</button>`;
     const rows=(board.boards?.[metric]||(metric==='messages'?board.leaders:[])).slice(0,3);
-    const winner=board.winner?`${NoraI18n.html("Вчера печеньку получил(а)")} <button class="text-btn" data-person-view="${board.winner.id}">${NoraPrefix(board.winner.prefix)}${esc(board.winner.name)}</button> 🍪`:board.awarded?NoraI18n.t("Вчера награда начислена участнику со скрытым доступом."):NoraI18n.t("За вчера печенька пока не начислена.");
-    return `<h3 class="community-top-heading">${metrics[metric].title}</h3>${rows.length?rows.map((p,i)=>row(p,'leader',i)).join(''):`<p class="sub">${metrics[metric].empty}</p>`}${metric==='messages'?`<p class="community-winner">${winner}</p>`:''}`;
+    const winner=board.winner?`${NoraI18n.html("Вчера награду получил(а)")} <button class="text-btn" data-person-view="${board.winner.id}">${NoraPrefix(board.winner.prefix)}${esc(board.winner.name)}</button> · +${number(board.winner.amount||1)} 🍪`:board.awarded?NoraI18n.t("Вчера награда начислена участнику со скрытым доступом."):NoraI18n.t("За вчера награда не начислена.");
+    const bonus=board.winner?.full_mood_reward
+      ? `<br><small>${NoraI18n.html("При 100% настроения питомца награда была бы")} ${number(board.winner.full_mood_reward)} 🍪.</small>` : '';
+    return `<h3 class="community-top-heading">${metrics[metric].title}</h3>${rows.length?rows.map((p,i)=>row(p,'leader',i)).join(''):`<p class="sub">${metrics[metric].empty}</p>`}${metric==='messages'?`<p class="community-winner">${winner}${bonus}</p>`:''}`;
   }
   function staff(){
     return `<details class="community-table community-staff" data-board="staff" data-retain-open="staff"><summary>${NoraI18n.html("Команда Норы")} <span class="community-chevron" aria-hidden="true">⌄</span></summary><div class="community-table-body">${!board?("<p class=\"sub\">" + NoraI18n.html("Загружаем команду…") + "</p>"):board.staff.length?board.staff.map(p=>row(p,'staff')).join(''):("<p class=\"sub\">" + NoraI18n.html("Список команды пока пуст.") + "</p>")}<p class="footer-note">${NoraI18n.html("Зелёный — сейчас в Норе. Для остальных показаны время выхода или последней активности, если она открыта.")}</p></div></details>`;

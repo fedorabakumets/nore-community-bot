@@ -2539,6 +2539,30 @@ class Database:
             await self._add_cookies(db, user_id, amount, kind, details, utcnow())
             await db.commit()
 
+    async def daily_chat_award(self, day: str) -> dict[str, Any] | None:
+        return await self.fetchone(
+            "SELECT user_id, amount FROM transactions WHERE kind='daily_chat' AND details=? AND amount>0 "
+            "ORDER BY id LIMIT 1", (day,),
+        )
+
+    async def credit_daily_chat_once(self, user_id: int, day: str, amount: int) -> dict[str, Any] | None:
+        async with self.connect() as db:
+            await db.execute("BEGIN IMMEDIATE")
+            prior = await (await db.execute(
+                "SELECT user_id, amount FROM transactions WHERE kind='daily_chat' AND details=? AND amount>0 "
+                "ORDER BY id LIMIT 1", (day,),
+            )).fetchone()
+            if prior:
+                return dict(prior)
+            eligible = await (await db.execute(
+                "SELECT 1 FROM users WHERE user_id=? AND role NOT IN ('admin','owner')", (user_id,),
+            )).fetchone()
+            if not eligible:
+                return None
+            await self._add_cookies(db, user_id, amount, "daily_chat", day, utcnow())
+            await db.commit()
+            return {"user_id": user_id, "amount": amount}
+
     async def remove_admin_cookies(self, user_id: int, amount: int, actor_id: int) -> bool:
         if amount <= 0:
             return False
@@ -4519,7 +4543,7 @@ class Database:
     ) -> list[dict[str, Any]]:
         return await self.fetchall(
             """
-            SELECT s.user_id, SUM(s.messages) AS messages, u.telegram_name, u.profile_name, u.username
+            SELECT s.user_id, SUM(s.messages) AS messages, u.telegram_name, u.profile_name, u.username, u.role
             FROM daily_scores s
             JOIN users u ON u.user_id = s.user_id
             WHERE s.day BETWEEN ? AND ? AND s.chat_id = ? AND s.messages > 0

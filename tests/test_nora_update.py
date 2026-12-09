@@ -4,7 +4,6 @@ from zoneinfo import ZoneInfo
 
 from community_bot.aliases import parse_trigger
 from community_bot.command_registry import explicit_ttl, restore_defaults
-from community_bot.daily_chat import due_daily_chat, render_daily_chat
 from community_bot.day_note import DayEvent, pick_day_event, render_day_note
 from community_bot.ephemeral import _EXPLICIT_TTL, _REPLY_TTL, current_reply_ttl, keep_in_chat
 from community_bot.keyboards import admin_system_keyboard
@@ -108,25 +107,6 @@ def test_day_note_prefers_calm_petersburg() -> None:
     assert "войн" not in text.casefold()
 
 
-def test_daily_board_names_only_the_leader_for_the_cookie() -> None:
-    rows = [
-        {"profile_name": "Аня", "messages": 12, "user_id": 1},
-        {"profile_name": "Боря", "messages": 4, "user_id": 2},
-    ]
-    text = render_daily_chat(date(2026, 10, 7), rows, awarded=True)
-    assert "Аня — 12" in text
-    assert "Боря — 4" in text
-    assert "Лидер суток — Аня. На баланс +1 🍪." in text
-    assert "tg://user" not in text
-    quiet = render_daily_chat(date(2026, 10, 7), [], awarded=False)
-    assert "тихо" in quiet
-    moment = datetime(2026, 10, 8, 1, 0, tzinfo=ZoneInfo("Europe/Moscow"))
-    assert due_daily_chat(moment, None) == date(2026, 10, 7)
-    assert due_daily_chat(moment, "2026-10-07") is None
-    later = datetime(2026, 10, 8, 11, 0, tzinfo=ZoneInfo("Europe/Moscow"))
-    assert due_daily_chat(later, None) is None
-
-
 def test_weather_reply_expires_in_a_minute_and_explicit_ttl_wins() -> None:
     assert explicit_ttl("pogoda") == 60
     assert explicit_ttl("shop") is None
@@ -138,40 +118,6 @@ def test_weather_reply_expires_in_a_minute_and_explicit_ttl_wins() -> None:
     finally:
         _REPLY_TTL.reset(reply)
         _EXPLICIT_TTL.reset(explicit)
-
-
-async def test_daily_leader_gets_one_cookie_once(tmp_path: Path) -> None:
-    from community_bot.daily_chat import publish_daily_chat
-    from community_bot.database import Database
-
-    db = Database(tmp_path / "day.db")
-    await db.initialize()
-    await db.ensure_user(1, telegram_name="Аня")
-    await db.ensure_user(2, telegram_name="Боря")
-    for _ in range(3):
-        await db.record_activity(1, -100)
-    await db.record_activity(2, -100)
-    sent: list[str] = []
-
-    class Bot:
-        async def send_message(self, chat_id, text, **kwargs):
-            assert kwargs.get("disable_notification") is True
-            sent.append(text)
-            return None
-
-    class Settings:
-        community_chat_id = -100
-
-    day = datetime.now(ZoneInfo("Europe/Moscow")).date()
-    assert await publish_daily_chat(Bot(), db, Settings(), day) is True
-    assert await publish_daily_chat(Bot(), db, Settings(), day) is False
-    user = await db.get_user(1)
-    other = await db.get_user(2)
-    assert int(user["cookies"]) == 1
-    assert int(other["cookies"]) == 0
-    assert len(sent) == 1
-    assert "Аня" in sent[0]
-    assert "Лидер суток — Аня" in sent[0]
 
 
 def test_custom_command_and_removed_alias(tmp_path: Path) -> None:

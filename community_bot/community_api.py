@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 from aiohttp import web
 
+from community_bot.daily_chat import FULL_MOOD_REWARD, PET_REWARD, daily_participants, eligible_for_daily_chat
 from community_bot.profile_fields import app_profile_ready
 from community_bot.profile_visibility import visible_fields
 from community_bot.role_prefixes import prefix_for
@@ -106,7 +107,7 @@ async def status(request):
     chat = int(getattr(settings, 'community_chat_id', 0) or 0)
     rows = await people(db, settings, viewer)
     by_id = {r['user_id']: r for r in rows}
-    board = await db.daily_message_board(today.isoformat(), chat, limit=-1)
+    board = await daily_participants(db, settings, today.isoformat(), chat)
     boards = {}
     for metric, ranking in (
         ('messages', board),
@@ -133,13 +134,16 @@ async def status(request):
                 'invites': int(row['invites']),
             })
     # Show the recipient actually credited by the existing midnight job, never guess or issue another reward.
-    winner = await db.fetchone(
-        "SELECT user_id FROM transactions WHERE kind='daily_chat' AND details=? AND amount>0 ORDER BY id LIMIT 1",
-        (day.isoformat(),),
-    )
+    winner = await db.daily_chat_award(day.isoformat())
     winner_card = None
-    if winner and winner['user_id'] in by_id:
-        winner_card = await card(db, settings, viewer, by_id[winner['user_id']])
+    if winner:
+        winner_row = by_id.get(winner['user_id']) or await db.get_user(winner['user_id'])
+        if not winner_row or not eligible_for_daily_chat(settings, winner_row):
+            winner = None
+        elif winner['user_id'] in by_id:
+            winner_card = {**await card(db, settings, viewer, winner_row), 'amount': winner['amount']}
+            if winner['amount'] == PET_REWARD:
+                winner_card['full_mood_reward'] = FULL_MOOD_REWARD
     staff = []
     ordered = sorted(rows, key=lambda r: (-r['rank'],
                                           str(r['profile_name'] or r['telegram_name'] or '').casefold(),
