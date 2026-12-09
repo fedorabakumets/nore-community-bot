@@ -10,6 +10,7 @@ from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramNot
 from aiogram.filters import Filter, StateFilter
 from aiogram.types import (
     CallbackQuery,
+    EphemeralMessageParameters,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     InputRichBlockButtons,
@@ -22,6 +23,7 @@ from aiogram.types import (
     Message,
     ReplyParameters,
     RichMessageButton,
+    User,
 )
 
 from community_bot.aliases import command_or_alias, message_trigger, parse_trigger
@@ -596,7 +598,9 @@ _RULES_CHAPTERS = (
 )
 
 
+OPEN_RULES_CARD = "rules:open"
 _RULES_HEADING = "СВОД ПРАВИЛ НОРЫ"
+_RULES_CONTACT = "https://t.me/nora_community_bot"
 
 
 def _rules_paragraph(line: str) -> InputRichBlockParagraph:
@@ -647,27 +651,39 @@ def _rules_html_chapters():
             yield chunk
 
 
+async def _send_group_rules(message: Message, actor: User, *, callback_id: str | None = None) -> None:
+    try:
+        await message.bot.send_rich_message(
+            message.chat.id, rich_message=build_rules_rich(_RULES_CONTACT),
+            message_thread_id=message.message_thread_id if message.is_topic_message else None,
+            ephemeral_message_parameters=EphemeralMessageParameters(
+                receiver_user_id=actor.id, callback_query_id=callback_id,
+            ),
+        )
+    except (TelegramBadRequest, TelegramNotFound):
+        for chunk in _rules_html_chapters():
+            await personal_reply(message, chunk, actor=actor, callback_id=callback_id, parse_mode="HTML")
+
+
+@router.callback_query(F.data == OPEN_RULES_CARD)
+async def open_rules_card(callback: CallbackQuery, settings: Settings) -> None:
+    await callback.answer()
+    message = callback.message
+    if (isinstance(message, Message) and message.chat.type in GROUP_TYPES
+            and message.chat.id == settings.community_chat_id and not callback.from_user.is_bot):
+        await _send_group_rules(message, callback.from_user, callback_id=callback.id)
+
+
 @router.message(command_or_alias("rules"), F.chat.type.in_({"private", "group", "supergroup"}), StateFilter(None))
 async def nora_rules(message: Message, settings: Settings) -> None:
     if not message.from_user or message.from_user.is_bot or message.sender_chat:
         return
     if message.chat.type != "private" and message.chat.id != settings.community_chat_id:
         return
-    contact = "https://t.me/nora_community_bot"
     if message.chat.type in GROUP_TYPES:
-        rich = build_rules_rich(contact)
-        try:
-            from aiogram.types import EphemeralMessageParameters
-
-            await message.bot.send_rich_message(
-                message.chat.id, rich_message=rich,
-                message_thread_id=message.message_thread_id if message.is_topic_message else None,
-                ephemeral_message_parameters=EphemeralMessageParameters(receiver_user_id=message.from_user.id),
-            )
-        except (TelegramBadRequest, TelegramNotFound):
-            for chunk in _rules_html_chapters():
-                await personal_reply(message, chunk, parse_mode="HTML")
+        await _send_group_rules(message, message.from_user)
         return
+    contact = _RULES_CONTACT
     options = {"message_thread_id": message.message_thread_id if message.is_topic_message else None}
     with standalone_rich_message(), reply_ttl(180 if message.chat.type != "private" else None), bot_publication():
         try:
