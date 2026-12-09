@@ -8,7 +8,13 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
+from aiogram.exceptions import (
+    TelegramBadRequest,
+    TelegramForbiddenError,
+    TelegramNetworkError,
+    TelegramRetryAfter,
+    TelegramServerError,
+)
 from aiogram.types import (
     CallbackQuery,
     EphemeralMessageParameters,
@@ -25,6 +31,7 @@ from aiogram.types import (
     Message,
     RichMessageButton,
     RichTextBold,
+    RichTextCustomEmoji,
 )
 
 from community_bot.database import utcnow
@@ -37,6 +44,8 @@ from community_bot.updates_feed import is_production
 
 logger = logging.getLogger(__name__)
 POST_KEY = "poker_dec26:channel"
+EMOJI_PACK = "nora_emoji"
+EMOJI_STATE = POST_KEY + ":emoji"
 OPEN = "poker2612:open"
 PAY = "poker2612:pay:"
 COVER = Path(__file__).resolve().parents[1] / "assets/stories/poker-dec26.jpg"
@@ -47,11 +56,45 @@ def registration_open():
     return datetime.now(ZoneInfo("Europe/Moscow")).date().isoformat() <= "2026-12-26"
 
 
-def post_content(count):
+async def post_emojis(bot):
+    try:
+        pack = await bot.get_sticker_set(EMOJI_PACK)
+    except (TelegramBadRequest, TelegramForbiddenError, TelegramNetworkError, TelegramRetryAfter, TelegramServerError):
+        return None
+    if pack.sticker_type != "custom_emoji" or pack.name.lower() != EMOJI_PACK:
+        return None
+    by_symbol = {}
+    for sticker in pack.stickers:
+        if sticker.emoji and sticker.custom_emoji_id:
+            by_symbol.setdefault(sticker.emoji.replace("\ufe0f", ""), {})[sticker.custom_emoji_id] = sticker.emoji
+    logos = by_symbol.get("🅾", {}) | by_symbol.get("⭕", {})
+    cookies = by_symbol.get("🍪", {})
+    if len(logos) != 1 or len(cookies) != 1:
+        logger.info("Nora emoji pack did not identify one logo and one cookie")
+        return None
+    return tuple(
+        RichTextCustomEmoji(custom_emoji_id=emoji_id, alternative_text=alt)
+        for emoji_id, alt in (next(iter(logos.items())), next(iter(cookies.items())))
+    )
+
+
+def post_content(count, emojis=None):
+    def branded(text):
+        if not emojis or "🍪" not in text:
+            return text
+        result = []
+        for index, part in enumerate(text.split("🍪")):
+            if index:
+                result.append(emojis[1])
+            if part:
+                result.append(part)
+        return result
+
+    title = [emojis[0], " НОРА | ПОКЕР"] if emojis else "НОРА | ПОКЕР"
     paragraph = InputRichBlockParagraph
     return InputRichMessage(
         blocks=[
-            InputRichBlockSectionHeading(text="НОРА | ПОКЕР", size=1),
+            InputRichBlockSectionHeading(text=title, size=1),
             paragraph(
                 text=[
                     "ПОСЛЕДНЯЯ СУББОТА ",
@@ -61,7 +104,7 @@ def post_content(count):
                     "\nОНЛАЙН И ",
                     RichTextBold(text="ОФФЛАЙН"),
                     "\nВХОД — ",
-                    RichTextBold(text="1.000 🍪\n26.12.26"),
+                    RichTextBold(text=branded("1.000 🍪\n26.12.26")),
                 ]
             ),
             InputRichBlockPhoto(photo=InputMediaPhoto(media=FSInputFile(COVER))),
@@ -79,13 +122,13 @@ def post_content(count):
                         )
                     ),
                     paragraph(
-                        text=(
+                        text=branded(
                             "Вход — 1 000 🍪. После подтверждения за тобой закрепляется место и стартовый стек "
                             "в 1 000 турнирных фишек. У всех равный старт. Докупок и повторных входов нет."
                         )
                     ),
                     paragraph(
-                        text=(
+                        text=branded(
                             "Из каждого взноса 900 🍪 идут в призовой фонд, 100 🍪 — организатору за "
                             "проведение. Первое место забирает 60% фонда, второе — 30%, третье — 10%. Если "
                             "игроков меньше трёх или турнир отменится, вернём взносы целиком."
@@ -140,18 +183,39 @@ async def refresh(db, bot, source):
     async with refresh_lock:
         row = await db.fetchone("SELECT count(*) AS n FROM poker_dec26_entries")
         count = row["n"]
-        if str(count) == await db.get_bot_state(POST_KEY + ":count"):
+        emojis = await post_emojis(bot)
+        last_count = await db.get_bot_state(POST_KEY + ":count")
+        last_emoji = await db.get_bot_state(EMOJI_STATE)
+        emoji_version = ":".join(emoji.custom_emoji_id for emoji in emojis) if emojis else ""
+        if str(count) == last_count and (not emoji_version or emoji_version == last_emoji):
             return
         chat, mid = map(int, source.split(":"))
+
+        async def edit(emojis_for_post):
+            try:
+                with keep_in_chat(), without_group_close(), bot_publication():
+                    await bot.edit_message_text(
+                        chat_id=chat, message_id=mid, rich_message=post_content(count, emojis_for_post),
+                        reply_markup=keyboard(),
+                    )
+            except TelegramBadRequest as exc:
+                if "not modified" not in exc.message.lower():
+                    raise
+
         try:
-            with keep_in_chat(), without_group_close(), bot_publication():
-                await bot.edit_message_text(
-                    chat_id=chat, message_id=mid, rich_message=post_content(count), reply_markup=keyboard()
-                )
-        except TelegramBadRequest as exc:
-            if "not modified" not in exc.message.lower():
+            await edit(emojis)
+        except TelegramBadRequest:
+            if not emojis:
                 raise
+            logger.warning("Branded post edit rejected; keeping the existing registration counter behavior")
+            if str(count) == last_count:
+                return
+            await edit(None)
+            emoji_version = ""
         await db.set_bot_state(POST_KEY + ":count", str(count))
+        await db.set_bot_state(EMOJI_STATE, emoji_version)
+        if emoji_version:
+            logger.info("Nora Rich post emoji confirmed: message_id=%s", mid)
 
 
 async def handle(callback: CallbackQuery, db, settings):
