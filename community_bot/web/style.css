@@ -6086,7 +6086,27 @@ video[data-avatar-media] { pointer-events:none; }
 .home-feed-v2 .home-feed-cover {display:grid;place-items:center;aspect-ratio:2.05;max-height:250px;overflow:hidden;margin:0 9px;border-radius:12px;background:radial-gradient(ellipse at 75% 40%,color-mix(in srgb,var(--red) 22%,transparent),transparent 65%),var(--profile-button,var(--panel));}
 .home-feed-v2 .home-feed-cover img {width:auto;height:100%;max-width:100%;max-height:250px;object-fit:contain;display:block;}
 .home-feed-v2 [data-poker-meeting] .home-feed-cover {position:relative;background:#000;}
-.home-feed-v2 [data-poker-meeting] .home-feed-cover img {position:absolute;inset:0;width:100%;height:100%;object-fit:contain;}
+.home-feed-v2 [data-poker-meeting] .home-feed-cover {
+  --poker-corner:31%;
+  --poker-opposite:calc(100% - var(--poker-corner));
+}
+.home-feed-v2 [data-poker-meeting] .home-feed-cover img {
+  position:absolute;top:0;left:50%;width:auto;height:100%;max-width:none;transform:translateX(-50%);
+  clip-path:polygon(var(--poker-corner) 0,100% 0,100% var(--poker-opposite),var(--poker-opposite) 100%,0 100%,0 var(--poker-corner));
+}
+/* Reuse the original JPEG's two colored corners at the edges of the wide cover. */
+.home-feed-v2 [data-poker-meeting] .home-feed-cover::before,
+.home-feed-v2 [data-poker-meeting] .home-feed-cover::after {
+  content:"";position:absolute;top:0;height:100%;aspect-ratio:1;
+  background:url('/story/poker-dec26.jpg') center / 100% 100% no-repeat;
+  pointer-events:none;
+}
+.home-feed-v2 [data-poker-meeting] .home-feed-cover::before {
+  left:0;clip-path:polygon(0 0,var(--poker-corner) 0,0 var(--poker-corner));
+}
+.home-feed-v2 [data-poker-meeting] .home-feed-cover::after {
+  right:0;clip-path:polygon(100% var(--poker-opposite),100% 100%,var(--poker-opposite) 100%);
+}
 .home-feed-v2 .home-feed-copy {display:flex;flex-direction:column;gap:6px;padding:12px 13px 15px;overflow-wrap:anywhere;white-space:normal;}
 .home-feed-v2 .home-feed-copy strong {font:700 18px/1.25 var(--body-font,system-ui);letter-spacing:-.025em;}
 .home-feed-v2 .home-feed-copy>span {font:400 14px/1.5 var(--body-font,system-ui);color:var(--profile-muted,var(--muted));}
