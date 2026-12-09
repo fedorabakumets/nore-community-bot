@@ -1,0 +1,258 @@
+"""Publish the 1000-cookie campaign once and open private submission from its Rich post."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
+from aiogram.types import (
+    CallbackQuery,
+    EphemeralMessageParameters,
+    FSInputFile,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    InputMediaPhoto,
+    InputRichBlockButtons,
+    InputRichBlockDetails,
+    InputRichBlockParagraph,
+    InputRichBlockPhoto,
+    InputRichBlockSectionHeading,
+    InputRichMessage,
+    Message,
+    RichMessageButton,
+    RichTextBold,
+)
+
+from community_bot.database import utcnow
+from community_bot.ephemeral import keep_in_chat
+from community_bot.group_message_close import without_group_close
+from community_bot.recipient_errors import expire_error
+from community_bot.reply_rich import bot_publication
+from community_bot.story_reward_announcement import APP, _publication_source
+from community_bot.updates_feed import is_production
+
+logger = logging.getLogger(__name__)
+POST_KEY = "poker_dec26:channel"
+OPEN = "poker2612:open"
+PAY = "poker2612:pay:"
+COVER = Path(__file__).resolve().parents[1] / "assets/stories/poker-dec26.jpg"
+refresh_lock = asyncio.Lock()
+
+
+def registration_open():
+    return datetime.now(ZoneInfo("Europe/Moscow")).date().isoformat() <= "2026-12-26"
+
+
+def post_content(count):
+    paragraph = InputRichBlockParagraph
+    return InputRichMessage(
+        blocks=[
+            InputRichBlockSectionHeading(text="НОРА | ПОКЕР", size=1),
+            paragraph(
+                text=[
+                    "ПОСЛЕДНЯЯ СУББОТА ",
+                    RichTextBold(text="2026 ГОДА"),
+                    "\nПОКЕРНЫЙ ТУРНИР В ",
+                    RichTextBold(text="НОРЕ"),
+                    "\nОНЛАЙН И ",
+                    RichTextBold(text="ОФФЛАЙН"),
+                    "\nВХОД — ",
+                    RichTextBold(text="1.000 🍪\n26.12.26"),
+                ]
+            ),
+            InputRichBlockPhoto(photo=InputMediaPhoto(media=FSInputFile(COVER))),
+            InputRichBlockButtons(
+                align="center",
+                buttons=[RichMessageButton(text=f"ЗАРЕГИСТРИРОВАТЬСЯ ({count})", style="success", callback_data=OPEN)],
+            ),
+            InputRichBlockDetails(
+                summary="Подробнее",
+                blocks=[
+                    paragraph(
+                        text=(
+                            "Встречаемся за одним столом 26 декабря. Можно прийти лично или играть онлайн. "
+                            "Время, адрес и ссылку на трансляцию объявим в канале."
+                        )
+                    ),
+                    paragraph(
+                        text=(
+                            "Вход — 1 000 🍪. После подтверждения за тобой закрепляется место и стартовый стек "
+                            "в 1 000 турнирных фишек. У всех равный старт. Докупок и повторных входов нет."
+                        )
+                    ),
+                    paragraph(
+                        text=(
+                            "Из каждого взноса 900 🍪 идут в призовой фонд, 100 🍪 — организатору за "
+                            "проведение. Первое место забирает 60% фонда, второе — 30%, третье — 10%. Если "
+                            "игроков меньше трёх или турнир отменится, вернём взносы целиком."
+                        )
+                    ),
+                    paragraph(
+                        text=(
+                            "Играем в техасский холдем. Дилер ведёт раздачи и разбирает спорные руки. Один "
+                            "человек — одно место. За сговор, подсказки во время раздачи или второй аккаунт "
+                            "организатор может снять игрока с турнира после проверки."
+                        )
+                    ),
+                    paragraph(
+                        text=(
+                            "Чемпиону — оформление профиля «Чемпион покера Норы» и секретный бонус. Призы и "
+                            "комиссия начисляются в печеньках Норы."
+                        )
+                    ),
+                ],
+            ),
+        ],
+        skip_entity_detection=True,
+    )
+
+
+def keyboard():
+    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="НОРА", url=APP)]])
+
+
+async def register(db, uid):
+    async with db.connect() as conn:
+        await conn.execute("BEGIN IMMEDIATE")
+        if await (await conn.execute("SELECT 1 FROM poker_dec26_entries WHERE user_id=?", (uid,))).fetchone():
+            return "Ты уже в списке. Повторного списания нет."
+        now = utcnow()
+        debit = await conn.execute(
+            "UPDATE users SET cookies=cookies-1000, updated_at=? WHERE user_id=? AND cookies>=1000", (now, uid)
+        )
+        if not debit.rowcount:
+            return "Для записи нужно 1 000 🍪 на балансе Норы."
+        await conn.execute("INSERT INTO poker_dec26_entries VALUES (?,1000,?)", (uid, now))
+        await conn.execute(
+            "INSERT INTO transactions(user_id,amount,kind,details,created_at) "
+            "VALUES (?,-1000,'poker_entry','2026-12-26',?)",
+            (uid, now),
+        )
+        await conn.commit()
+        return "Ты в списке! Списали 1 000 🍪. Твой стартовый стек — 1 000 фишек."
+
+
+async def refresh(db, bot, source):
+    async with refresh_lock:
+        row = await db.fetchone("SELECT count(*) AS n FROM poker_dec26_entries")
+        count = row["n"]
+        if str(count) == await db.get_bot_state(POST_KEY + ":count"):
+            return
+        chat, mid = map(int, source.split(":"))
+        try:
+            with keep_in_chat(), without_group_close(), bot_publication():
+                await bot.edit_message_text(
+                    chat_id=chat, message_id=mid, rich_message=post_content(count), reply_markup=keyboard()
+                )
+        except TelegramBadRequest as exc:
+            if "not modified" not in exc.message.lower():
+                raise
+        await db.set_bot_state(POST_KEY + ":count", str(count))
+
+
+async def handle(callback: CallbackQuery, db, settings):
+    source = await db.get_bot_state(POST_KEY)
+    message = callback.message
+    uid = callback.from_user.id
+    if not isinstance(message, Message) or not source or ":" not in source or not registration_open():
+        await callback.answer("Запись закрыта.", show_alert=True)
+        return
+    if callback.data == OPEN:
+        if _publication_source(message, settings.community_chat_id) != source:
+            await callback.answer("Открой пост в канале Норы.", show_alert=True)
+            return
+        with without_group_close(), bot_publication():
+            sent = await callback.bot.send_rich_message(
+                chat_id=message.chat.id,
+                rich_message=InputRichMessage(
+                    blocks=[
+                        InputRichBlockParagraph(
+                            text=(
+                                "Записаться на турнир? С баланса Норы спишется 1 000 🍪. Твой стартовый стек — 1 "
+                                "000 фишек."
+                            )
+                        ),
+                        InputRichBlockButtons(
+                            buttons=[
+                                RichMessageButton(
+                                    text="Подтвердить за 1 000 🍪", style="success", callback_data=PAY + str(uid)
+                                )
+                            ]
+                        ),
+                    ]
+                ),
+                ephemeral_message_parameters=EphemeralMessageParameters(
+                    receiver_user_id=uid, callback_query_id=callback.id
+                ),
+            )
+            expire_error(callback.bot, sent, uid)
+        await callback.answer()
+    elif callback.data == PAY + str(uid) and message.chat.id in {int(source.split(":")[0]), settings.community_chat_id}:
+        result = await register(db, uid)
+        try:
+            await callback.answer(result, show_alert=True)
+        finally:
+            await refresh(db, callback.bot, source)
+    else:
+        await callback.answer("Открой регистрацию со своего аккаунта.", show_alert=True)
+
+
+async def _claim_send(db) -> bool:
+    async with db.connect() as conn:
+        changed = await conn.execute(
+            "INSERT INTO bot_state(key,value) VALUES (?, 'sending') ON CONFLICT(key) DO NOTHING",
+            (POST_KEY,),
+        )
+        await conn.commit()
+        return changed.rowcount == 1
+
+
+async def run(db, settings, bot) -> None:
+    if not is_production() or not settings.community_chat_id:
+        return
+    try:
+        await db.execute("""CREATE TABLE IF NOT EXISTS poker_dec26_entries (
+            user_id INTEGER PRIMARY KEY, stack INTEGER NOT NULL, paid_at TEXT NOT NULL
+        )""")
+        if not registration_open():
+            return
+        existing = await db.get_bot_state(POST_KEY)
+        if existing:
+            if existing != "sending":
+                await refresh(db, bot, existing)
+            return
+        discussion = await bot.get_chat(settings.community_chat_id)
+        if discussion.type != "supergroup" or not discussion.linked_chat_id:
+            logger.error("Poker December announcement requires a linked channel")
+            return
+        chat = await bot.get_chat(discussion.linked_chat_id)
+        if chat.type != "channel" or chat.linked_chat_id != discussion.id:
+            logger.error("Poker December announcement channel is not linked to the community discussion")
+            return
+        rich = post_content(0)
+        markup = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="НОРА", url=APP)]])
+        for attempt in range(2):
+            if not await _claim_send(db):
+                return
+            try:
+                with keep_in_chat(), without_group_close(), bot_publication():
+                    message = await bot.send_rich_message(chat.id, rich_message=rich, reply_markup=markup)
+            except (TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter) as error:
+                # A definite rejection did not create a post. Uncertain sends keep the marker.
+                await db.execute("DELETE FROM bot_state WHERE key=? AND value='sending'", (POST_KEY,))
+                if attempt == 0 and isinstance(error, TelegramRetryAfter) and error.retry_after <= 30:
+                    await asyncio.sleep(error.retry_after)
+                    continue
+                raise
+            published = f"{chat.id}:{message.message_id}"
+            await db.set_bot_state(POST_KEY, published)
+            logger.info(
+                "Poker December Rich post sent in linked channel: chat_id=%s message_id=%s", chat.id, message.message_id
+            )
+            return
+    except Exception:
+        logger.exception("Poker December announcement not confirmed")

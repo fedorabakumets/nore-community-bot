@@ -60,6 +60,13 @@ class CommunityScopeMiddleware(BaseMiddleware):
         if callback is not None and settings is not None and data.get("db") is not None:
             from community_bot.story_reward_announcement import SUBMIT, request_link
 
+            from community_bot import poker_dec26
+
+            if (callback.data == poker_dec26.OPEN or (callback.data or "").startswith(poker_dec26.PAY)) and (
+                chat.type == ChatType.CHANNEL or chat.id == community_chat_id
+            ):
+                await poker_dec26.handle(callback, data["db"], settings)
+                return
             if callback.data == SUBMIT and (chat.type == ChatType.CHANNEL or chat.id == community_chat_id):
                 await request_link(callback, data["db"], settings)
                 return

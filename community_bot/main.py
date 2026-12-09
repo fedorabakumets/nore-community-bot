@@ -678,6 +678,9 @@ async def main() -> None:
         from community_bot.story_reward_announcement import run as publish_story_reward_announcement
 
         await publish_story_reward_announcement(db, settings, bot)
+        from community_bot.poker_dec26 import run as publish_poker_dec26
+
+        await publish_poker_dec26(db, settings, bot)
     from community_bot.updates_feed import publish_incognito_announcement
     from community_bot.updates_feed import run as publish_updates_feed
 
