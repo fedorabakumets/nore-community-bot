@@ -6,7 +6,7 @@ from community_bot import poker_post_button as button
 
 async def test_exact_markup_only_once(monkeypatch):
     monkeypatch.setattr(button, "is_production", lambda: True)
-    state = {}
+    state = {button.STATE: "done"}
 
     async def put(key, value):
         state[key] = value
@@ -25,3 +25,5 @@ async def test_exact_markup_only_once(monkeypatch):
     assert set(request) == {"chat_id", "message_id", "reply_markup"}
     assert request["reply_markup"].inline_keyboard[0][0].url == button.APP
     assert request["reply_markup"].inline_keyboard[0][0].text == "НОРА"
+    assert request["reply_markup"].inline_keyboard[0][0].style == "danger"
+    assert state[button.STATE] == "red"

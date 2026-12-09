@@ -22,20 +22,21 @@ async def run(db, settings, bot):
         return
     async with LOCK:
         try:
-            if await db.get_bot_state(STATE) == "done":
+            if await db.get_bot_state(STATE) == "red":
                 return
             channel = await bot.get_chat(CHANNEL)
             if channel.type != "channel" or channel.linked_chat_id != settings.community_chat_id:
                 logger.warning("Nora post 37 button not applied: channel linkage did not match")
                 return
-            keyboard = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="НОРА", url=APP)]])
+            button = InlineKeyboardButton(text="НОРА", url=APP, style="danger")
+            keyboard = InlineKeyboardMarkup(inline_keyboard=[[button]])
             try:
                 with without_group_close(), bot_publication():
                     await bot.edit_message_reply_markup(chat_id=channel.id, message_id=POST_ID, reply_markup=keyboard)
             except TelegramBadRequest as exc:
                 if "not modified" not in exc.message.lower():
                     raise
-            await db.set_bot_state(STATE, "done")
-            logger.info("Nora inline button confirmed on post %s", POST_ID)
+            await db.set_bot_state(STATE, "red")
+            logger.info("Nora red inline button confirmed on post %s", POST_ID)
         except Exception:
             logger.exception("Nora post 37 button was not confirmed")
