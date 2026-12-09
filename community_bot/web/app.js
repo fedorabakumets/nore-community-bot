@@ -736,6 +736,46 @@ $('#sheet').addEventListener('close',()=>{
   if(notice.parentElement===dialog)document.body.append(notice);
 });
 $('#dismiss').onclick=()=>{if(!window.NoraProfileTrack?.back?.())$('#sheet').close()};$('#sheet').addEventListener('click',e=>{if(e.target===$('#sheet')){const r=e.target.getBoundingClientRect();if(e.clientY<r.top||e.clientY>r.bottom||e.clientX<r.left||e.clientX>r.right){if(!window.NoraProfileTrack?.back?.())e.target.close()}}});
+function openPokerTournament() {
+  const title = '<span class="eyebrow">26 декабря</span><h2>Покерный турнир Норы</h2>';
+  sheet(title + '<p class="sub" id="tournament-loading" role="status">Загружаем запись…</p>');
+  const loading = $('#tournament-loading');
+  function draw(info) {
+    const status = info.enrolled ? 'Ты уже в списке. Повторно платить не нужно.'
+      : !info.open ? 'Запись закрыта.'
+      : 'Подтверждая запись, ты оплачиваешь вход печеньками Норы.';
+    const allowed = info.open && !info.enrolled && info.balance >= info.price;
+    const button = info.open && !info.enrolled
+      ? '<button type="button" class="primary" id="tournament-confirm"' + (allowed ? '' : ' disabled') + '>'
+        + (allowed ? 'Подтвердить за ' + number(info.price) + ' 🍪' : 'Недостаточно печенек') + '</button>'
+      : '';
+    sheet(title + '<p class="sub">Онлайн и офлайн · Участников: ' + number(info.participants) + '</p>'
+      + '<p class="sub">Вход: ' + number(info.price) + ' 🍪 · Твой баланс: ' + number(info.balance) + ' 🍪</p>'
+      + '<p role="status">' + status + '</p>' + button
+      + '<p class="sub" id="tournament-error" role="alert"></p>');
+    const confirm = $('#tournament-confirm');
+    if (!confirm || !allowed) return;
+    confirm.onclick = async () => {
+      confirm.disabled = true;
+      try {
+        const updated = await api('poker/tournament', {confirm: true});
+        data.user.cookies = updated.balance;
+        if (confirm.isConnected && $('#sheet').open) draw(updated);
+      } catch (error) {
+        if (confirm.isConnected) {
+          $('#tournament-error').textContent = error.message;
+          confirm.disabled = false;
+        }
+      }
+    };
+  }
+  return api('poker/tournament').then(info => {
+    if (loading.isConnected && $('#sheet').open) draw(info);
+  }).catch(error => {
+    if (loading.isConnected) loading.textContent = error.message;
+  });
+}
+
 function telegramStartParam() {
   return tg?.initDataUnsafe?.start_param || new URLSearchParams(location.search).get('tgWebAppStartParam') || new URLSearchParams(location.search).get('nora_inline_route') || '';
 }
@@ -743,6 +783,7 @@ function telegramStartParam() {
 function botReplyRoute() {
   if (history.state?.noraView) return null;
   const param = telegramStartParam();
+  if (param === 'nora_poker_dec26') return {view: 'home', pokerTournament: true};
   const storyReward = /^nora_story1000_(share|submit)$/.exec(param);
   if (storyReward) return {view: 'home', storyReward: storyReward[1]};
   if (param === 'nora_to_music') return {view: 'community', showMusic: true};
@@ -874,7 +915,7 @@ async function openApp(result, justRegistered = false, previewOnly = false) {
   data = result;
   tab = memberStartTab;
   const requested = NoraI18n.switched ? null : botReplyRoute();
-  const linked = justRegistered && requested?.view !== 'dot' && !requested?.storyReward ? null : requested;
+  const linked = justRegistered && requested?.view !== 'dot' && !requested?.storyReward && !requested?.pokerTournament ? null : requested;
   let view = linked?.view || (!justRegistered && window.NoraShop?.route()?.view) || memberStartTab;
   const blockedLink = linked && profileTabLocked(view);
   const topupClosed = linked?.category === '__cookies' && !data.cookie_shop?.enabled;
@@ -958,6 +999,10 @@ async function openApp(result, justRegistered = false, previewOnly = false) {
   if (linked?.showMusic) {
     window.NoraIntro?.finish(true);
     void window.NoraProfileTrack?.showLibrary();
+  }
+  if (linked?.pokerTournament && !blockedLink) {
+    window.NoraIntro?.finish(true);
+    void openPokerTournament();
   }
   if (linked?.storyReward && !blockedLink) {
     window.NoraIntro?.finish(true);

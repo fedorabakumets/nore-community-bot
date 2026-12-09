@@ -777,13 +777,15 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
         app.router.add_get('/game/' + name, lambda _, track=name: web.FileResponse(
             ASSETS / 'game' / track, headers={'Content-Type': 'audio/mpeg'}))
     app.router.add_get('/healthz', lambda _: web.json_response({'ok': True}))
-    from community_bot import dedzytwo_story, story_reward
+    from community_bot import dedzytwo_story, poker_dec26, story_reward
     app.router.add_get('/story/dedzytwo.mp4', dedzytwo_story.video)
     app.router.add_get('/story/dedzytwo-poster.jpg', dedzytwo_story.poster)
     app.router.add_get('/api/story/dedzytwo/status', dedzytwo_story.status)
     app.router.add_post('/api/story/dedzytwo/like', dedzytwo_story.like)
     for art in ('cookie-reward-cover.png', 'cookie-reward-share.png'):
         app.router.add_get('/story/' + art, lambda _, name=art: web.FileResponse(ASSETS / 'stories' / name))
+    app.router.add_get('/api/poker/tournament', poker_dec26.miniapp_tournament)
+    app.router.add_post('/api/poker/tournament', poker_dec26.miniapp_tournament)
     app.router.add_get('/api/story/cookie-reward', story_reward.status)
     app.router.add_post('/api/story/cookie-reward', story_reward.submit)
     if bot is not None and getattr(settings, 'community_chat_id', 0):

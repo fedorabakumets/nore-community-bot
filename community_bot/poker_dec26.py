@@ -33,6 +33,7 @@ from aiogram.types import (
     RichTextBold,
     RichTextCustomEmoji,
 )
+from aiohttp import web
 
 from community_bot.database import utcnow
 from community_bot.ephemeral import keep_in_chat
@@ -48,6 +49,7 @@ EMOJI_PACK = "nora_emoji"
 EMOJI_STATE = POST_KEY + ":emoji"
 OPEN = "poker2612:open"
 PAY = "poker2612:pay:"
+ENTRY_COST = 1000
 COVER = Path(__file__).resolve().parents[1] / "assets/stories/poker-dec26.jpg"
 refresh_lock = asyncio.Lock()
 
@@ -165,18 +167,61 @@ async def register(db, uid):
             return "Ты уже в списке. Повторного списания нет."
         now = utcnow()
         debit = await conn.execute(
-            "UPDATE users SET cookies=cookies-1000, updated_at=? WHERE user_id=? AND cookies>=1000", (now, uid)
+            "UPDATE users SET cookies=cookies-?, updated_at=? WHERE user_id=? AND cookies>=?",
+            (ENTRY_COST, now, uid, ENTRY_COST),
         )
         if not debit.rowcount:
             return "Для записи нужно 1 000 🍪 на балансе Норы."
         await conn.execute("INSERT INTO poker_dec26_entries VALUES (?,1000,?)", (uid, now))
         await conn.execute(
             "INSERT INTO transactions(user_id,amount,kind,details,created_at) "
-            "VALUES (?,-1000,'poker_entry','2026-12-26',?)",
-            (uid, now),
+            "VALUES (?,?,'poker_entry','2026-12-26',?)",
+            (uid, -ENTRY_COST, now),
         )
         await conn.commit()
         return "Ты в списке! Списали 1 000 🍪. Твой стартовый стек — 1 000 фишек."
+
+
+async def miniapp_status(db, uid):
+    row = await db.fetchone(
+        """SELECT
+               (SELECT count(*) FROM poker_dec26_entries) AS participants,
+               EXISTS(SELECT 1 FROM poker_dec26_entries WHERE user_id=?) AS enrolled,
+               (SELECT cookies FROM users WHERE user_id=?) AS balance""",
+        (uid, uid),
+    )
+    return {
+        "participants": row["participants"],
+        "enrolled": bool(row["enrolled"]),
+        "balance": row["balance"] or 0,
+        "price": ENTRY_COST,
+        "open": registration_open(),
+    }
+
+
+async def miniapp_tournament(request):
+    db, uid = request.app["db"], request["actor"]["id"]
+    headers = {"Cache-Control": "no-store"}
+    if request.method == "POST":
+        body = await request.json()
+        if not isinstance(body, dict) or body.get("confirm") is not True:
+            return web.json_response({"error": "Подтверди запись на турнир"}, status=400, headers=headers)
+        if not registration_open():
+            return web.json_response({"error": "Запись закрыта"}, status=409, headers=headers)
+        message = await register(db, uid)
+        state = await miniapp_status(db, uid)
+        if not state["enrolled"]:
+            return web.json_response({"error": message}, status=409, headers=headers)
+        source = await db.get_bot_state(POST_KEY)
+        bot = request.app.get("bot")
+        if bot is not None and source and ":" in source:
+            try:
+                await refresh(db, bot, source)
+            except (TelegramBadRequest, TelegramForbiddenError, TelegramNetworkError,
+                    TelegramRetryAfter, TelegramServerError):
+                logger.warning("Tournament enrollment saved; Telegram counter refresh did not complete")
+        return web.json_response(state, headers=headers)
+    return web.json_response(await miniapp_status(db, uid), headers=headers)
 
 
 async def refresh(db, bot, source):
