@@ -144,19 +144,19 @@ window.NoraInteractive = (() => {
   setInterval(refreshActivityBadges, 30000);
   document.addEventListener("visibilitychange", refreshActivityBadges);
 
-  function gameShortcut(game, action = "data-tab") {
+  function gameShortcut(game, action = "data-tab", badges = true) {
     if (game === "chess") action = "data-open-chess";
     const glyph = gameGlyphs[game];
     const soon = game === "dice" || game === "uno";
     return `<button type="button" class="game-shortcut game-${game}${glyph ? " game-shortcut-mono" : ""}" ${action}="${game}">
       ${glyph ? `<span class="game-shortcut-art" aria-hidden="true"><svg viewBox="0 0 104 96" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" focusable="false">${glyph}</svg>${soon ? '<span class="game-soon">SOON</span>' : ""}</span>` : ""}
-      <span class="game-shortcut-name">${games[game]}${action === "data-tab" && !soon && game !== "chess" ? activityBadge(game) : ""}</span>
+      <span class="game-shortcut-name">${games[game]}${badges && action === "data-tab" && !soon && game !== "chess" ? activityBadge(game) : ""}</span>
     </button>`;
   }
 
-  function gameShortcuts(activeOnly = false) {
+  function gameShortcuts(activeOnly = false, badges = true) {
     const closed = {dice: data.beta_games_available === true, uno: data.uno_available === true};
-    return gameChoices.filter(game => !activeOnly || closed[game] !== false).map(game => gameShortcut(game)).join("");
+    return gameChoices.filter(game => !activeOnly || closed[game] !== false).map(game => gameShortcut(game, "data-tab", badges)).join("");
   }
 
   function noraGameCard() {
@@ -265,7 +265,7 @@ window.NoraInteractive = (() => {
   function gamesScreen() {
     return `<section class="games-screen-fit"><div class="games-heading nora-page-heading">${back(parent("games"), NoraI18n.t("Коммьюнити"))}<h1>${NoraI18n.html("Игры")}</h1></div>
       <div class="games-catalog">
-        <div class="game-shortcuts" role="group" aria-label="${NoraI18n.html("Выбор игры")}">${gameShortcuts()}</div>
+        <div class="game-shortcuts" role="group" aria-label="${NoraI18n.html("Выбор игры")}">${gameShortcuts(false, false)}</div>
         ${noraGameCard()}
       </div>
       <section class="game-lobbies" aria-labelledby="game-lobbies-title">

@@ -1,43 +1,88 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-const {chromium}=await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE).href);
-const styles=['style.css','dice.css','desktop.css','winter.css'].map(p=>readFileSync('community_bot/web/'+p,'utf8')).join('\n');
-const games=['Дурак','Баррикада','Покер','DOT','DICE','UNO','Ракетка'];
-const tiles=games.map((name,i)=>`<button class="game-shortcut game-shortcut-mono"><span class="game-shortcut-art"><svg viewBox="0 0 104 96"><rect x="4" y="4" width="96" height="88" fill="gray"/></svg>${i===4||i===5?'<span class="game-soon">SOON</span>':''}</span><span class="game-shortcut-name">${name}${i===4||i===5?'':'<small style="display:block;font-size:10px;white-space:nowrap">● 4 онлайн</small>'}</span></button>`).join('');
-const check=`<script>
+
+const { chromium } = await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE).href);
+const web = new URL('../community_bot/web/', import.meta.url);
+const styles = ['style.css', 'dice.css', 'desktop.css', 'winter.css']
+  .map(file => readFileSync(new URL(file, web), 'utf8')).join('\n');
+const interactive = readFileSync(new URL('interactive.js', web), 'utf8');
+const browser = await chromium.launch({
+  headless: true, executablePath: process.env.CHROMIUM_EXECUTABLE || undefined,
+  args: ['--disable-dev-shm-usage', '--no-sandbox'],
+});
 try {
- const grid=document.querySelector('.game-shortcuts').getBoundingClientRect();
- const cards=[...document.querySelectorAll('.game-shortcut')];
- const rows=new Map();
- for(const card of cards){
-  const r=card.getBoundingClientRect(), svg=card.querySelector('svg').getBoundingClientRect(), name=card.querySelector('.game-shortcut-name');
-  if(svg.bottom>name.getBoundingClientRect().top+1) throw Error('icon overlaps '+name.textContent);
-  if(name.scrollWidth>name.clientWidth+1) throw Error('clipped '+name.textContent);
-  const badge=card.querySelector('.game-soon');
-  if(badge&&badge.getBoundingClientRect().width>r.width+1)throw Error('SOON clipped');
-  const key=Math.round(r.top);const row=rows.get(key)||[];row.push(r);rows.set(key,row);
- }
- const expected=innerWidth>=580||innerHeight<=570&&innerWidth>=460?[7]:[3,4];
- if(JSON.stringify([...rows.values()].map(row=>row.length))!==JSON.stringify(expected))throw Error('wrong rows');
- for(const row of rows.values()){
-  if(Math.abs(row[0].left-grid.left)>1||Math.abs(row.at(-1).right-grid.right)>1)throw Error('row does not fill width');
-  if(Math.max(...row.map(r=>r.width))-Math.min(...row.map(r=>r.width))>1)throw Error('unequal tiles');
- }
- document.body.dataset.result='pass';
-} catch(e){document.body.dataset.result='fail';document.body.append(e.message);}
-</script>`;
-const html=`<!doctype html><meta charset="utf-8"><style>${styles}</style><body><main id="app" data-screen="games"><section class="games-screen-fit"><div class="games-heading"><h1>Игры</h1></div><div class="games-catalog"><div class="game-shortcuts">${tiles}</div><button class="nora-game-card">NORA</button></div><section class="game-lobbies">Лобби</section></section></main>${check}</body>`;
-const browser=await chromium.launch({headless:true,args:['--disable-dev-shm-usage']});
-try {
- for(const [w,h] of [[320,568],[375,667],[390,844],[430,932],[844,390]]){
- const page=await browser.newPage({viewport:{width:w,height:h},isMobile:true,hasTouch:true,deviceScaleFactor:1});
- try {
- await page.setContent(html.replace('<meta charset="utf-8">','<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'));
- const result=await page.evaluate(()=>({status:document.body.dataset.result,message:document.body.innerText,width:innerWidth,height:innerHeight}));
- assert.equal(result.width,w);assert.equal(result.height,h);
- assert.equal(result.status,'pass',w+'x'+h+': '+result.message);
- console.log('PASS '+w+'x'+h);
- } finally {await page.close();}
- }
-} finally {await browser.close();}
+  const cases = [
+    [320, 568, ''], [320, 568, 'mini'], [375, 667, ''], [390, 844, 'mini'],
+    [430, 932, ''], [844, 390, 'mini'], [1440, 900, 'desktop'],
+  ];
+  for (const [width, height, mode] of cases) {
+    const page = await browser.newPage({
+      viewport: { width, height }, isMobile: mode !== 'desktop', hasTouch: mode !== 'desktop',
+      reducedMotion: 'reduce', deviceScaleFactor: 1,
+    });
+    try {
+      await page.setContent(`<!doctype html><html lang="ru" data-app-theme="black">
+        <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+        <body class="${mode === 'desktop' ? 'nora-desktop' : mode === 'mini' ? 'nora-mini-player-active' : ''}">
+          <main id="app" data-screen="games"></main><nav id="nav"></nav>
+          <div id="nora-mini-player" ${mode === 'mini' ? '' : 'hidden'}></div>
+        </body></html>`);
+      await page.addStyleTag({ content: styles + `
+        :root { --safe-bottom:${mode === 'mini' ? '28' : '0'}px; --safe-top:0px; --device-top:0px; }
+      ` });
+      await page.addScriptTag({ content: `
+        const NoraI18n={t:x=>x,html:x=>x,language:'ru'},esc=x=>x,data={},tab='games',$=x=>document.querySelector(x);
+        ${interactive}
+        $('#app').innerHTML=NoraInteractive.screen('games');
+        window.routes=[];
+        $('#app').addEventListener('click', event => {
+          const button=event.target.closest('button');
+          if (button) window.routes.push(button.dataset.tab||button.dataset.openChess||button.id);
+        });
+      ` });
+      const snapshot = await page.evaluate(() => {
+        const rect = element => element.getBoundingClientRect().toJSON();
+        const grid = document.querySelector('.games-catalog .game-shortcuts');
+        const banner = document.querySelector('#nora-game-open');
+        return {
+          grid: rect(grid), banner: rect(banner),
+          hasOriginalArt: !!banner.querySelector('.nora-game-card-art'),
+          lobby: rect(document.querySelector('.game-lobbies')),
+          hasDecorativeCounts: !!grid.querySelector('[data-nora-decorative-activity]'),
+          tiles: [...grid.querySelectorAll('.game-shortcut')].map(button => {
+            const name = button.querySelector('.game-shortcut-name');
+            const svg = button.querySelector('svg');
+            return { box: rect(button), svg: rect(svg), name: rect(name), clipped: name.scrollWidth > name.clientWidth + 1 };
+          }),
+        };
+      });
+      const { grid, banner, lobby, tiles } = snapshot;
+      assert.equal(tiles.length, 8);
+      assert.equal(snapshot.hasOriginalArt, true);
+      assert.equal(snapshot.hasDecorativeCounts, false);
+      assert.equal(banner.height, mode === 'desktop' ? 132 : height <= 570 ? 62 : 76);
+      const rows = new Map();
+      for (const { box, svg, name, clipped } of tiles) {
+        assert(box.height >= 44 && box.height <= 62);
+        assert(Math.abs(tiles[0].box.width - box.width) < 1);
+        assert.equal(tiles[0].box.height, box.height);
+        assert(svg.bottom <= name.top + 1 && !clipped);
+        assert(box.bottom <= banner.top + 1);
+        const row = rows.get(box.top) || [];
+        row.push(box);
+        rows.set(box.top, row);
+      }
+      assert.deepEqual([...rows.values()].map(row => row.length), width >= 540 && height <= 570 ? [8] : [4, 4]);
+      for (const row of rows.values()) {
+        assert(Math.abs(row[0].left - grid.left) < 1 && Math.abs(row.at(-1).right - grid.right) < 1);
+      }
+      if (mode !== 'desktop') assert(banner.bottom <= lobby.top + 1);
+      for (const selector of ['[data-tab="durak"]', '[data-open-chess]', '#nora-game-open']) {
+        await page.locator(selector).click({ timeout: 5000 });
+      }
+      assert.deepEqual(await page.evaluate(() => window.routes), ['durak', 'chess', 'nora-game-open']);
+      console.log(`PASS ${width}×${height} ${mode}`);
+    } finally { await page.close(); }
+  }
+} finally { await browser.close(); }

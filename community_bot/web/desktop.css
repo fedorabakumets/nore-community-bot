@@ -129,12 +129,7 @@ body.nora-desktop:not(.intro-playing) #app:not([data-screen="dot"], [data-screen
   padding: clamp(12px, 2.4vw, 30px) clamp(12px, 2.4vw, 30px) 84px;
 }
 body.nora-desktop #app[data-screen="games"] .games-screen-fit { grid-template-rows: auto auto auto; }
-body.nora-desktop #app[data-screen="games"] .games-catalog { grid-template-rows: auto 132px; gap: 10px; }
-body.nora-desktop #app[data-screen="games"] .game-shortcuts {
-  grid-template-columns: repeat(auto-fit, minmax(min(108px, 100%), 1fr));
-  grid-template-rows: auto;
-}
-body.nora-desktop #app[data-screen="games"] .game-shortcut:nth-child(n) { grid-column: auto; min-height: 105px; }
+body.nora-desktop #app[data-screen="games"] .games-catalog { --game-banner-height:132px; gap: 10px; }
 body.nora-desktop:not(.intro-playing):has(#app:is([data-screen="dot"], [data-screen="poker"], [data-screen="uno"])) {
   display: block;
   padding: 0;
@@ -676,7 +671,6 @@ body.nora-desktop #app[data-screen="commands"] .commands-guide code { overflow-w
     align-items: start;
   }
   body.nora-desktop #app[data-screen="games"] .games-heading { grid-column: 1 / -1; }
-  body.nora-desktop #app[data-screen="games"] .game-shortcuts { grid-template-columns: repeat(3,minmax(0,1fr)); }
   body.nora-desktop #app[data-screen="events"] > .event-detail:not(.event-compact):has(.event-cover) {
     display: grid;
     grid-template-columns: minmax(0,1fr) minmax(0,1.13fr);
