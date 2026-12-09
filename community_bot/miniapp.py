@@ -83,8 +83,9 @@ async def protection(request, handler):
                     return web.json_response({'error': 'Раздел откроется после одобрения анкеты'},
                                              status=403, headers={'Cache-Control': 'no-store'})
                 request['application_ban'] = ban
-            elif path not in {'/api/me', '/api/cities', '/api/register',
-                              '/api/application'}:
+            elif path not in {'/api/me', '/api/cities', '/api/register', '/api/application', '/api/chess'} and (
+                not path.startswith('/api/chess/')
+            ):
                 from community_bot.profile_fields import app_profile_ready
 
                 registered = await db.get_user(uid)
@@ -990,10 +991,11 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
     app.router.add_post('/api/nora-game/outfit', nora_game_api.save_outfit)
     app.router.add_get('/api/mafia', mafia_api.status)
     app.router.add_post('/api/mafia/action', mafia_api.action)
-    from community_bot import barricade_api, dot_api, durak_api, poker_api, poker_tournament
+    from community_bot import barricade_api, chess_api, dot_api, durak_api, poker_api, poker_tournament
 
     durak_api.register(app)
     barricade_api.register(app)
+    chess_api.register(app)
     dot_api.register(app)
     poker_api.register(app)
     poker_tournament.install(app)
@@ -1084,6 +1086,7 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
     app.router.add_static('/intro/', ASSETS / 'branding', show_index=False)
     app.router.add_static('/pet-art/', ASSETS / 'pets' / 'mini', show_index=False)
     app.router.add_static('/home-art/', ASSETS / 'home', show_index=False)
+    app.router.add_static('/chess-v1/', ROOT / 'chess-v1', show_index=False)
     app.router.add_static('/barricade-sfx/', ROOT / 'barricade-sfx', show_index=False)
     app.router.add_static('/durak-cards/', ROOT / 'durak-cards', show_index=False)
     app.router.add_static('/art/', ASSETS / 'stickers', show_index=False)

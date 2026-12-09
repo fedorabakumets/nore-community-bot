@@ -502,6 +502,7 @@ function renderAppPreview() {
     <div class="home-shortcuts">
       <button class="home-shortcut home-shortcut-games" data-tab="games"><b>${NoraI18n.html("Игры")}</b>
         <span>${NoraI18n.html("Вместе или соло")}</span>${window.NoraInteractive?.icon('game') || ''}</button>
+      ${data.needs_review ? '' : '<button type="button" class="home-shortcut" data-open-chess><b>Шахматы</b><span>Бесплатно · с другом</span></button>'}
       <button class="home-shortcut home-shortcut-pet" data-tab="pet"><b>${NoraI18n.html("Питомец")}</b>
         <span>${NoraI18n.html("Твой спутник")}</span>${window.NoraShop?.svg('pets') || ''}</button>
     </div>
@@ -799,6 +800,31 @@ function openPokerTournament() {
   });
 }
 
+let chessModule, chessLinkUsed;
+async function openNoraChess(code) {
+  try {
+    chessModule ||= import('/chess-v1/game.mjs').catch(error => { chessModule = null; throw error; });
+    const chess = await chessModule;
+    chess.open({api, tg, code, noOnline: !auth || data?.needs_review === true});
+  } catch (error) { toast(error.message); }
+}
+
+function openNoraChessFromStart() {
+  if (chessLinkUsed) return;
+  const param = telegramStartParam();
+  const match = /^nora_chess_([a-f0-9]{24})$/.exec(param);
+  if (!match && param !== 'nora_to_chess') return;
+  chessLinkUsed = true;
+  void openNoraChess(match?.[1]);
+}
+
+document.addEventListener('click', event => {
+  if (!event.target.closest('button[data-open-chess]')) return;
+  const sheet = $('#sheet');
+  if (sheet?.open) sheet.close();
+  void openNoraChess();
+});
+
 function telegramStartParam() {
   return tg?.initDataUnsafe?.start_param || new URLSearchParams(location.search).get('tgWebAppStartParam') || new URLSearchParams(location.search).get('nora_inline_route') || '';
 }
@@ -912,6 +938,7 @@ async function openApp(result, justRegistered = false, previewOnly = false) {
     if (!previewOnly && !result.needs_review && result.registration_required) {
       showCitySetup(result.registration_required);
       window.NoraIntro?.finish(true);
+      openNoraChessFromStart();
       return;
     }
     await memberScreensReady;
@@ -922,6 +949,7 @@ async function openApp(result, justRegistered = false, previewOnly = false) {
     render();
     window.scrollTo(0, 0);
     window.NoraIntro?.finish(true);
+    if (!result.needs_review) openNoraChessFromStart();
     return;
   }
   if (result.owner_welcome_preview && !previewOnly) {
@@ -932,6 +960,7 @@ async function openApp(result, justRegistered = false, previewOnly = false) {
   if (result.registration_required || result.city_required) {
     showCitySetup(result.registration_required || {});
     window.NoraIntro?.finish(true);
+    openNoraChessFromStart();
     return;
   }
   await memberScreensReady;
@@ -985,6 +1014,7 @@ async function openApp(result, justRegistered = false, previewOnly = false) {
     window.NoraEvents?.focusEvent(linked.eventId);
   }
   render();
+  openNoraChessFromStart();
   loadAvatar();
   void window.NoraLiveNotices?.poll();
   if (NoraI18n.switched) {
@@ -1036,7 +1066,7 @@ async function openApp(result, justRegistered = false, previewOnly = false) {
   openPersonFromLink();
   void openWidgetNoticeFromLink();
   void openGameProfileFromLink();
-  if (!linked && !/^nora_(?:lobby|home_screen|notice_|person_|game_|card_|profile_)/.test(telegramStartParam()) && tab === 'home') void window.NoraAppTour?.start();
+  if (!chessLinkUsed && !linked && !/^nora_(?:lobby|home_screen|notice_|person_|game_|card_|profile_)/.test(telegramStartParam()) && tab === 'home') void window.NoraAppTour?.start();
 }
 
 async function startApp() {
@@ -1045,7 +1075,7 @@ async function startApp() {
       // Inline-mode WebViews intentionally have no signed initData.
       // Reopen the main app by its Telegram deep link; never bypass authentication.
       const inlineRoute = new URLSearchParams(location.search).get('nora_inline_route') || '';
-      const safeRoute = /^nora_(?:lobby|uno_[A-HJ-NP-Z2-9]{6}|to_(?:home|wallet|lk|shop|community|games|durak|poker|barricade|dot|dice|uno|anonymous|pet|events|notices|music|commands))$/.test(inlineRoute)
+      const safeRoute = /^nora_(?:lobby|chess_[a-f0-9]{24}|uno_[A-HJ-NP-Z2-9]{6}|to_(?:home|wallet|lk|shop|community|games|durak|poker|barricade|dot|dice|uno|chess|anonymous|pet|events|notices|music|commands))$/.test(inlineRoute)
         ? inlineRoute : 'nora_to_home';
       const link = 'https://t.me/nora_community_bot?startapp=' + safeRoute;
       function openNative(url) {
