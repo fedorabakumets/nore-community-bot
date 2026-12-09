@@ -52,3 +52,21 @@ dialog.nch::backdrop { background:#080609db; backdrop-filter:none; }
 .nch button[data-do="sound"][aria-pressed="true"] .nch-sound-off,
 .nch button[data-do="sound"][aria-pressed="false"] .nch-sound-on { display:none; }
 .nch button[data-do="sound"][aria-pressed="false"] { color:#b5a2ac; }
+
+.nch-seats { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin-top:7px; }
+.nch-seat { min-width:0; display:flex; align-items:center; justify-content:space-between; gap:5px;
+  padding:4px 7px; border:1px solid #3a333c; border-radius:9px; background:#211b23; }
+.nch-seat[data-active="true"] { border-color:#ff7291; background:#321c29; }
+.nch-seat div { display:grid; min-width:0; }
+.nch-seat small { font-size:9px; color:#d5b9c3; }
+.nch-seat strong { font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.nch-seat time { font-size:13px; font-weight:750; font-variant-numeric:tabular-nums; }
+.nch-seat time.nch-low { color:#ff9cb2; }
+.nch-time-choice { display:flex; align-items:center; justify-content:space-between; gap:8px;
+  margin:0 0 7px; color:#f4dce4; font-weight:650; }
+.nch-time-choice select { width:min(55%,170px); min-height:38px; padding:5px 8px; border:1px solid #654553;
+  border-radius:9px; background:#211b23; color:#f8f2f0; font:inherit; }
+.nch-friends { margin-top:8px; padding:8px; border:1px solid #513a48; border-radius:10px; }
+.nch-friends-top { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:5px; }
+.nch-friends-top button { min-height:32px; }
+.nch-friends [data-friend-list] { display:flex; flex-wrap:wrap; gap:5px; max-height:160px; overflow:auto; }

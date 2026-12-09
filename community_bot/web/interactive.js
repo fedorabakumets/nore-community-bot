@@ -205,12 +205,14 @@ window.NoraInteractive = (() => {
     const title = game === "durak" ? NoraI18n.t("Стол ") + room.title : room.title;
     const detail = action === "invite" ? NoraI18n.t("Приглашение") : action === "resume" ? NoraI18n.t("Моё лобби") : "";
     const name = games[game];
-    const attributes = game === "barricade" ? `data-barricade-lobby="${roomId}"`
+    const attributes = game === "chess" ? `data-chess-lobby="${roomId}" data-chess-lobby-action="${action}"`
+      : game === "barricade" ? `data-barricade-lobby="${roomId}"`
+      : game === "durak" ? `data-durak-lobby="${roomId}"`
       : action === "invite" ? `data-${game}-respond="yes" data-room-id="${roomId}"`
       : action === "resume" && game !== "durak" ? `data-tab="${game}"`
       : game === "sea" && action === "join" ? `data-sea-join="${roomId}" data-locked="${locked ? 1 : 0}"`
       : game === "mafia" && action === "join" ? `data-mafia-join="${roomId}"`
-      : game === "durak" ? `data-durak-lobby="${roomId}"` : "";
+      : "";
     const contents = `<span class="lobby-icon" aria-hidden="true"></span>
       <span class="lobby-copy"><b>${esc(title)}</b><small>${name}${detail ? " · " + detail : ""}${room.stake ? " · " + number(room.stake) + " 🍪" : ""}</small></span>
       <span class="lobby-count"><span class="sr-only">${room.players} ${NoraI18n.html("из")} ${room.capacity} ${NoraI18n.html("игроков")}</span><span aria-hidden="true">${room.players}/${room.capacity}</span></span>
@@ -218,7 +220,7 @@ window.NoraInteractive = (() => {
     return `<li class="game-lobby-row game-${game}">
       ${attributes ? `<button type="button" class="lobby-entry" id="lobby-${game}-${roomId}" ${attributes}>${contents}</button>`
         : `<div class="lobby-entry">${contents}</div>`}
-      ${action === "invite" && game !== "barricade" ? `<button type="button" class="lobby-side-action" data-${game}-respond="no" data-room-id="${roomId}" aria-label="${NoraI18n.html("Отклонить приглашение в")} ${esc(title)}">×</button>` : ""}
+      ${action === "invite" && ["sea", "mafia"].includes(game) ? `<button type="button" class="lobby-side-action" data-${game}-respond="no" data-room-id="${roomId}" aria-label="${NoraI18n.html("Отклонить приглашение в")} ${esc(title)}">×</button>` : ""}
       ${room.admin ? `<button type="button" class="lobby-side-action" data-sea-admin-close="${roomId}" aria-label="${NoraI18n.html("Закрыть лобби")} ${esc(title)}">×</button>` : ""}
     </li>`;
   }
@@ -243,7 +245,7 @@ window.NoraInteractive = (() => {
 
   async function reloadLobbies() {
     if (lobbyLoading || !["games", "community"].includes(tab)) return;
-    if (tab === "community" && performance.now() - lobbyCheckedAt < 60000) return;
+    if (tab === "community" && performance.now() - lobbyCheckedAt < 15000) return;
     lobbyLoading = true;
     lobbyCheckedAt = performance.now();
     const refresh = $("#games-refresh");
@@ -344,9 +346,8 @@ window.NoraInteractive = (() => {
 
   function communityNow() {
     const friends = onlineFriends();
-    if (friends.length) {
-      const shown = 4;
-      return `<section class="community-online-friends" aria-labelledby="community-online-title">
+    const shown = 4;
+    const online = friends.length ? `<section class="community-online-friends" aria-labelledby="community-online-title">
         <h2 id="community-online-title">${NoraI18n.html("Друзья онлайн")}</h2>
         <div class="community-online-list">
           ${friends.slice(0, shown).map(person => `<button type="button" class="community-online-friend" id="online-friend-${person.id}"
@@ -359,15 +360,19 @@ window.NoraInteractive = (() => {
           ${friends.length > shown ? `<button type="button" class="community-online-more" data-tab="friends"
             aria-label="${NoraI18n.html("Все друзья")}">+${number(friends.length - shown)}</button>` : ""}
         </div>
-      </section>`;
-    }
-    const room = !lobbyError && lobbyRooms?.find(room =>
-      !room.locked && room.players < room.capacity &&
-      ((room.game === "durak" && room.action === "preview") || (room.game === "barricade" && room.action === "invite")));
-    return room ? `<section class="community-open-lobby" aria-labelledby="community-open-lobby-title">
-      <h2 id="community-open-lobby-title">${NoraI18n.html("Открытая игра")}</h2>
-      <ul class="game-lobby-list">${lobbyRow(room)}</ul>
-    </section>` : "";
+      </section>` : "";
+    const rooms = lobbyError ? [] : lobbyRooms || [];
+    const invites = rooms.filter(room => room.action === "invite" && room.players < room.capacity);
+    const recovery = rooms.filter(room => room.action === "resume");
+    const friendIds = new Set((state.friends?.friends || []).map(person => person.id));
+    const open = rooms.filter(room => room.action === "preview" && !room.locked && room.players < room.capacity);
+    const friendRoom = open.find(room => friendIds.has(room.host));
+    const fallback = friendRoom || (!friends.length ? open[0] : null);
+    const shownRooms = [...invites, ...recovery, ...(fallback ? [fallback] : [])].slice(0, 3);
+    return online + (shownRooms.length ? `<section class="community-open-lobby" aria-labelledby="community-open-lobby-title">
+      <h2 id="community-open-lobby-title">${NoraI18n.html("Лобби")}</h2>
+      <ul class="game-lobby-list">${shownRooms.map(lobbyRow).join("")}</ul>
+    </section>` : "");
   }
 
   function friendsScreen() {
@@ -635,7 +640,7 @@ window.NoraInteractive = (() => {
       window.NoraDesktop?.renderContext();
       if (tab === "community") {
         window.NoraCommunity?.refreshNow();
-        if (!onlineFriends().length) void reloadLobbies();
+        void reloadLobbies();
       }
     }
   }
@@ -788,7 +793,10 @@ window.NoraInteractive = (() => {
       cancelAnimationFrame(frame);
       if (tab !== "mafia") roleOpen = false;
       if (tab !== "mafia") roomFocus = null;
-      if (tab === "community") load("friends", true);
+      if (tab === "community") {
+        load("friends", true);
+        reloadLobbies();
+      }
       if (liveViews.has(tab)) load(tab, true);
       if (tab === "interactive") load("mafia", true, null);
       if (tab === "games") reloadLobbies();
@@ -1048,10 +1056,20 @@ window.NoraInteractive = (() => {
         else go(game);
       }
     }
-    if (b.dataset.barricadeLobby) openBarricade({id: b.dataset.barricadeLobby});
+    if (b.dataset.chessLobby) {
+      if (b.dataset.chessLobbyAction === "invite") openNoraChessInvitation(b.dataset.chessLobby);
+      else openNoraChess(b.dataset.chessLobby);
+    }
+    if (b.dataset.barricadeLobby) {
+      const room = lobbyRooms?.find(r => r.game === "barricade" && r.id === b.dataset.barricadeLobby);
+      if (room) {
+        if (room.action === "preview") openBarricade(room.config?.quick ? {quick: room.id} : {room});
+        else openBarricade({id: room.id});
+      }
+    }
     if (b.dataset.durakLobby) {
       const room = lobbyRooms?.find(r => r.game === "durak" && r.id === b.dataset.durakLobby);
-      if (room) openDurak({ room });
+      if (room) openDurak(room.action !== "resume" && room.config?.quick ? {quick: room.id} : {room});
     }
     if (b.dataset.mafiaJoin) {
       const result = await mafiaAction("join", { room_id: b.dataset.mafiaJoin });

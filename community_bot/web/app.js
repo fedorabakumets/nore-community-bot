@@ -451,7 +451,7 @@ function mountBarricade() {
     css.id = id; css.rel = 'stylesheet'; css.href = href;
     document.head.append(css);
   }
-  barricadeModule ??= import('/barricade.js?v=card-audio-2').catch(() => {
+  barricadeModule ??= import('/barricade.js?v=community-open-1').catch(() => {
     barricadeModule = null;
     if (!root.isConnected || tab !== 'barricade') return;
     const retry = document.createElement('button');
@@ -804,15 +804,30 @@ let chessModule, chessLinkUsed;
 async function openNoraChess(code) {
   window.NoraCardGameAudio?.prime('chess');
   try {
-    chessModule ||= import('/chess-v1/game.mjs?v=sound-1').catch(error => { chessModule = null; throw error; });
+    chessModule ||= import('/chess-v1/game.mjs?v=clocks-1').catch(error => { chessModule = null; throw error; });
     const chess = await chessModule;
     chess.open({api, tg, code, noOnline: !auth || data?.needs_review === true});
+  } catch (error) { toast(error.message); }
+}
+
+async function openNoraChessInvitation(token, recipient = Number(tg?.initDataUnsafe?.user?.id ?? data?.user?.user_id)) {
+  window.NoraCardGameAudio?.prime('chess');
+  try {
+    const {room_id} = await api('games/invite', {game:'chess', recipient, room_id:token});
+    if ($('#sheet')?.open) $('#sheet').close();
+    await openNoraChess(room_id);
   } catch (error) { toast(error.message); }
 }
 
 function openNoraChessFromStart() {
   if (chessLinkUsed) return;
   const param = telegramStartParam();
+  const target = /^nora_inv_chess_([1-9][0-9]{0,15})_([a-f0-9]{24})$/.exec(param);
+  if (target) {
+    chessLinkUsed = true;
+    void openNoraChessInvitation(target[2], Number(target[1]));
+    return;
+  }
   const match = /^nora_chess_([a-f0-9]{24})$/.exec(param);
   if (!match && param !== 'nora_to_chess') return;
   chessLinkUsed = true;
@@ -1076,7 +1091,7 @@ async function startApp() {
       // Inline-mode WebViews intentionally have no signed initData.
       // Reopen the main app by its Telegram deep link; never bypass authentication.
       const inlineRoute = new URLSearchParams(location.search).get('nora_inline_route') || '';
-      const safeRoute = /^nora_(?:lobby|chess_[a-f0-9]{24}|uno_[A-HJ-NP-Z2-9]{6}|to_(?:home|wallet|lk|shop|community|games|durak|poker|barricade|dot|dice|uno|chess|anonymous|pet|events|notices|music|commands))$/.test(inlineRoute)
+      const safeRoute = /^nora_(?:lobby|chess_[a-f0-9]{24}|inv_chess_[1-9][0-9]{0,15}_[a-f0-9]{24}|uno_[A-HJ-NP-Z2-9]{6}|to_(?:home|wallet|lk|shop|community|games|durak|poker|barricade|dot|dice|uno|chess|anonymous|pet|events|notices|music|commands))$/.test(inlineRoute)
         ? inlineRoute : 'nora_to_home';
       const link = 'https://t.me/nora_community_bot?startapp=' + safeRoute;
       function openNative(url) {
@@ -1248,7 +1263,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()}
 window.NoraLiveNotices = (() => {
   let user = null, seen = new Set(), queue = [], active = null, timer = 0, polling = false, news = null;
   let host = null, nextTimer = 0;
-  const gameNames = {durak:"Дурак",barricade:"Баррикада",poker:"Покер"};
+  const gameNames = {durak:"Дурак",barricade:"Баррикада",poker:"Покер",chess:"Шахматы"};
   const titles = {gifts:"Новый подарок",games:"Игры",events:"Событие Норы",shop:"Магазин",pet:"Питомец",widget_nora:"Новости Норы",widget_events:"Событие Норы",widget_rewards:"Награда",widget_reputation:"Репутация",widget_shop:"Магазин",news:"Обновление Норы"};
   const symbols = {gifts:"🎁",games:"🎮",events:"✦",shop:"◈",pet:"🐾",widget_rewards:"✦",widget_reputation:"♡",news:"✦"};
   const translate = s => NoraI18n.server(s) || s;
@@ -1335,7 +1350,9 @@ window.NoraLiveNotices = (() => {
     const run=()=>{
       if(!data?.user||data.user.user_id!==user)return;
       const game=item.game;
-      if(game&&item.room&&Object.hasOwn(gameNames,game)&&tab!==game&&!profileTabLocked(game)){
+      if(game==="chess"&&item.room){
+        void openNoraChessInvitation(item.room, user);
+      } else if(game&&item.room&&Object.hasOwn(gameNames,game)&&tab!==game&&!profileTabLocked(game)){
         goToTab(game,()=>{if(game==="durak")durakInboxRoom=item.room;if(game==="barricade")barricadeEntry={id:item.room};if(game==="poker")pokerCode=item.room;});
       } else if(item.kind==="news")goToTab("home",null,false,{after:()=>{void refresh().then(()=>document.querySelector("[data-home-news]")?.click());}});
       else {

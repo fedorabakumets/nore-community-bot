@@ -146,7 +146,7 @@ async def test_community_lobbies_combine_games_and_respect_room_access(db):
     assert {(r["game"], r["locked"]) for r in rooms.values()} == {
         ("durak", True), ("sea", True), ("mafia", False),
     }
-    assert rooms[cards]["action"] == "preview" and rooms[cards]["capacity"] == 3
+    assert rooms[cards]["action"] == "invite" and rooms[cards]["capacity"] == 3
     assert rooms[sea]["action"] == "join" and rooms[sea]["players"] == 1
     assert rooms[public]["action"] == "join" and rooms[public]["capacity"] == 12
     assert private not in rooms and cards not in await listing(6)
@@ -161,6 +161,44 @@ async def test_community_lobbies_combine_games_and_respect_room_access(db):
     assert public not in await listing(6)
     with pytest.raises(mafia_api.Conflict):
         await mafia(6, "join", room_id=public)
+
+
+async def test_community_lobby_friend_fast_match_and_private_invitation(db):
+    from community_bot import barricade_api
+    from community_bot.game_invitations import quick_preview
+
+    settings = SimpleNamespace(is_owner=lambda uid: uid == 1, owner_ids={1}, moderator_ids=set())
+
+    class Request(dict):
+        app = {"db": db, "settings": settings}
+
+    async def listing(uid):
+        response = await community_api.lobbies(Request(actor={"id": uid}))
+        return {r["id"]: r for r in json.loads(response.body)["rooms"]}
+
+    async def command_for(uid, action, **fields):
+        rid, _ = await rooms.command(db, uid, command(action, **fields), game="barricade")
+        return rid
+
+    await friends(db, 2, 1)
+    await friends(db, 2, 4)
+    private = await command_for(1, "create-friend", friend=2)
+    fast = await command_for(4, "quick", config={"stake": 25})
+    guest = await listing(2)
+    assert guest[private]["action"] == "invite" and guest[private]["locked"] is True
+    assert guest[fast]["action"] == "preview" and guest[fast]["host"] == 4 and guest[fast]["config"]["quick"]
+    outsider = await listing(3)
+    assert private not in outsider and fast not in outsider
+    assert (await listing(1))[private]["action"] == "resume"
+
+    request = Request(actor={"id": 2})
+    request.match_info = {"game": "barricade", "rid": fast}
+    assert json.loads((await quick_preview(request)).body)["id"] == fast
+    assert await command_for(2, "join-quick", room=fast) == fast
+    assert (await barricade_api.snapshot(db, fast, 2))["status"] == "playing"
+
+    await friends(db, 1, 5)
+    assert private not in await listing(5), "friendship alone does not grant access to a private invite"
 
 
 async def test_last_seat_race_reserve_refund_leave_rejoin_and_replay(db):

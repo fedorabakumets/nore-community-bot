@@ -991,11 +991,12 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
     app.router.add_post('/api/nora-game/outfit', nora_game_api.save_outfit)
     app.router.add_get('/api/mafia', mafia_api.status)
     app.router.add_post('/api/mafia/action', mafia_api.action)
-    from community_bot import barricade_api, chess_api, dot_api, durak_api, poker_api, poker_tournament
+    from community_bot import barricade_api, chess_api, chess_invites, dot_api, durak_api, poker_api, poker_tournament
 
     durak_api.register(app)
     barricade_api.register(app)
     chess_api.register(app)
+    chess_invites.register(app)
     dot_api.register(app)
     poker_api.register(app)
     poker_tournament.install(app)

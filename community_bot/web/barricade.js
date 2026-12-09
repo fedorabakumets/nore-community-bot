@@ -112,11 +112,12 @@ function friendScreen() {
 }
 
 function inviteScreen() {
-  return heading(NoraI18n.t("Приглашение")) + '<div class="bc-panel"><h2>' + esc(invited.host_name) +
+  return heading(NoraI18n.t(invited.publicLobby ? "Открытая игра" : "Приглашение")) + '<div class="bc-panel"><h2>' + esc(invited.host_name) +
     (" " + NoraI18n.html("ждёт тебя") + "</h2><p class=\"dk-muted\">" + NoraI18n.html("Ставка") + " ") + chips(invited.config.stake) + NoraI18n.t(" · банк ") +
     chips(invited.config.stake * 2) + '</p><div class="dk-tools">' +
     btn('join', NoraI18n.t("Сыграть на ") + chips(invited.config.stake), 'dk-primary', restriction() ? 'disabled' : '') +
-    btn(invited.code || invited.config.quick ? 'back' : 'decline', invited.code || invited.config.quick ? NoraI18n.t("В меню") : NoraI18n.t("Отклонить")) +
+    (invited.publicLobby || invited.code || invited.config.quick
+      ? btn('back', NoraI18n.t("В меню")) : btn('decline', NoraI18n.t("Отклонить"))) +
     '</div>' + (restriction() ? '<p class="bc-feedback">' + esc(restriction()) + '</p>' : '') + '</div>';
 }
 
@@ -322,6 +323,10 @@ async function loadMenu(entry) {
       if (generation !== sequence || !root) return;
       invited = {...found, code: entry.code};
       change('invite');
+    } else if (entry?.room && !entry.room.locked) {
+      const {id, title, config} = entry.room;
+      invited = {id, host_name: title, config, publicLobby: true};
+      change('invite');
     } else if (entry?.id) {
       if (model.recent.some(item => item.id === entry.id)) openRoom(entry.id);
       else {
@@ -517,7 +522,7 @@ function click(event) {
     change('invite');
   }
   if (bc === 'join') submitAction(invited.config.quick ? 'join-quick' : 'join',
-    invited.config.quick ? {room: invited.id} : {room: invited.id, code: invited.code}, openRoom);
+    invited.code ? {room: invited.id, code: invited.code} : {room: invited.id}, openRoom);
   if (bc === 'decline') submitAction('decline', {room: invited.id}, returnToMenu);
   if (bc === 'quick' || bc === 'create' || bc === 'items') {
     selectedFriend = null;

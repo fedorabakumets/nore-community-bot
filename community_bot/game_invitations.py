@@ -39,7 +39,7 @@ router = Router(name="game_invitations")
 logger = logging.getLogger(__name__)
 _GAME_NAMES = {
     "mafia": "«Мафию»", "sea": "«Морской бой»", "durak": "«Дурака»",
-    "barricade": "«Баррикаду»", "poker": "«Покер»",
+    "barricade": "«Баррикаду»", "poker": "«Покер»", "chess": "шахматы",
 }
 FRIEND_ENTRY = 5
 _DISMISS = "game-invite:close:"
@@ -89,7 +89,7 @@ async def _send(bot, chat_id, sender, recipient, line, url, dismiss):
 
 
 async def deliver_game_invitation(
-    bot, db, settings, game, room_id, sender_id, recipient_id, inbox_id, *, private_only=False,
+    bot, db, settings, game, room_id, sender_id, recipient_id, inbox_id, *, private_only=False, entry_id=None,
 ):
     """Deliver to the recipient only; the community copy is natively ephemeral."""
     if bot is None:
@@ -103,7 +103,7 @@ async def deliver_game_invitation(
         return
     sender = _mention(await db.get_user(sender_id))
     recipient = _mention(await db.get_user(recipient_id))
-    url = f"https://t.me/{username}?startapp=nora_inv_{game}_{recipient_id}_{room_id}"
+    url = f"https://t.me/{username}?startapp=nora_inv_{game}_{recipient_id}_{entry_id or room_id}"
     dismiss = f"{_DISMISS}{recipient_id}:{inbox_id}"
     line = f" приглашает сыграть в {_GAME_NAMES[game]}!"
 
@@ -242,7 +242,9 @@ async def open_invitation(request):
     uid, db, settings = request["actor"]["id"], request.app["db"], request.app["settings"]
     if type(recipient) is not int or uid != recipient:
         return web.json_response({"error": "Приглашение адресовано другому игроку"}, status=403)
-    if game == "poker":
+    if game == "chess":
+        room_pattern = r"[a-f0-9]{24}"
+    elif game == "poker":
         room_pattern = r"[A-HJ-NP-Z2-9]{8}"
     else:
         room_pattern = r"[a-f0-9]{16}" if game in ("durak", "barricade") else r"[A-Za-z0-9_-]{22}"
@@ -253,6 +255,12 @@ async def open_invitation(request):
     if not await miniapp_allowed(db, settings, uid):
         return web.json_response({"error": "Миниапка доступна участникам Норы"}, status=403)
 
+    if game == "chess":
+        from community_bot.chess_invites import resolve
+
+        if code := await resolve(db, uid, rid):
+            return web.json_response({"room_id": code})
+        return web.json_response({"error": "Приглашение больше не действует"}, status=409)
     if game in ("durak", "barricade"):
         async with db.connect() as conn:
             await conn.execute("BEGIN")

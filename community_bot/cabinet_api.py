@@ -354,6 +354,7 @@ async def widget_notice(request):
 
 async def live_notices(request):
     """Small read-only feed, scoped to the authenticated member."""
+    from community_bot.chess_invites import incoming as incoming_chess
     from community_bot.updates import latest_update
 
     db, uid = request.app["db"], request["actor"]["id"]
@@ -374,10 +375,12 @@ async def live_notices(request):
 
            ORDER BY n.id ASC LIMIT 30""", (uid,),
     )
+    chess = {item["notice_id"]: item["token"] for item in await incoming_chess(db, uid)}
     items = []
     for row in rows:
-        game = row["game"] or ("poker" if row["poker_room"] else None)
-        room = row["room"] or row["poker_room"]
+        token = chess.get(row["id"])
+        game = "chess" if token else row["game"] or ("poker" if row["poker_room"] else None)
+        room = token or row["room"] or row["poker_room"]
         items.append({
             "id": f"inbox:{row['id']}", "kind": row["channel"],
             "text": plain_shop_text(row["text"])[:240], "game": game, "room": room,
@@ -417,6 +420,7 @@ async def notices(request):
                     read ASC,id DESC LIMIT 40""",
         (user["user_id"], user["user_id"]),
     )
+    from community_bot.chess_invites import incoming as incoming_chess
     from community_bot.mafia_api import read_status
     from community_bot.sea_api import read_status as read_sea_status
 
@@ -426,8 +430,10 @@ async def notices(request):
         "SELECT i.notice_id,i.room,COALESCE(json_extract(r.config,'$.game'),'durak') AS game "
         "FROM durak_invites i JOIN durak_rooms r ON r.id=i.room "
         "WHERE i.uid=? AND r.status='waiting' AND r.deadline>strftime('%s','now')", (user["user_id"],))}
+    chess = {item["notice_id"]: item["token"] for item in await incoming_chess(db, user["user_id"])}
     for row in rows:
         row["durak_invite"] = None
+        row["chess_invite"] = chess.get(row["id"])
         if table_invite := table_invitations.get(row["id"]):
             row[table_invite["game"] + "_invite"] = table_invite["room"]
         room_id = await db.get_bot_state(f"mafia_notice:{row['id']}")

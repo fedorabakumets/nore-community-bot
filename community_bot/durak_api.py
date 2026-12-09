@@ -79,25 +79,31 @@ async def lobbies(db, uid, *, game="durak"):
     game_filter = DURAK_ONLY if game == "durak" else f"{rooms.GAME_KIND}='barricade'"
     async with db.connect() as conn:
         await conn.execute("BEGIN")
-        rows = await rooms.rows(conn, SUMMARY_FIELDS + ", own.uid IS NOT NULL AS own" + SUMMARY_FROM + """
+        fields = SUMMARY_FIELDS + ", own.uid IS NOT NULL AS own, i.uid IS NOT NULL AS invited"
+        rows = await rooms.rows(conn, fields + SUMMARY_FROM + """
             LEFT JOIN durak_members own ON own.room=r.id AND own.uid=? AND own.active=1
             LEFT JOIN durak_invites i ON i.room=r.id AND i.uid=?
             WHERE """ + game_filter + """ AND r.status='waiting' AND r.deadline>? AND (
                 own.uid IS NOT NULL OR (
-                    ((json_extract(r.config,'$.private')=0 AND COALESCE(json_extract(r.config,'$.quick'),0)=0)
-                      OR i.uid IS NOT NULL)
+                    ((json_extract(r.config,'$.private')=0 AND (
+                        COALESCE(json_extract(r.config,'$.quick'),0)=0 OR EXISTS (
+                          SELECT 1 FROM mini_friendships f
+                          WHERE f.low_id=MIN(r.host,?) AND f.high_id=MAX(r.host,?) AND f.status='accepted'
+                        )
+                    )) OR i.uid IS NOT NULL)
                     AND """ + NO_BLOCKED_MEMBERS + """
                 )
             )
             ORDER BY r.created DESC,r.id DESC
-        """, (uid, uid, time.time(), uid, uid))
+        """, (uid, uid, time.time(), uid, uid, uid, uid))
         result = []
         for row in rows:
             item = _summary(row)
             own = bool(row["own"])
-            if item["config"]["private"] and not own and not await rooms._invited(conn, item["id"], uid):
+            invited = bool(row["invited"] and not own and await rooms._invited(conn, item["id"], uid))
+            if item["config"]["private"] and not own and not invited:
                 continue
-            result.append({**item, "own": own})
+            result.append({**item, "own": own, "invited": invited})
         return result
 
 

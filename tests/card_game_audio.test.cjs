@@ -8,12 +8,23 @@ const script = fs.readFileSync(path.join(__dirname, "../community_bot/web/card-g
 function harness(muted = false) {
   const started = [], fetched = [], stopped = [];
   const storage = new Map(muted ? [["nora.uno.sound", "off"]] : []);
-  let trusted = false, contexts = 0;
+  let trusted = false, contexts = 0, context, activated = false;
+  function events(properties = {}) {
+    const listeners = new Map();
+    const on = (event, fn) => (listeners.get(event) || listeners.set(event, new Set()).get(event)).add(fn);
+    const off = (event, fn) => listeners.get(event)?.delete(fn);
+    const emit = (event, data = {}) => listeners.get(event)?.forEach(fn => fn({type: event, ...data}));
+    return {...properties, addEventListener: on, removeEventListener: off, onEvent: on, offEvent: off, emit,
+      listenerCount: () => [...listeners.values()].reduce((total, items) => total + items.size, 0)};
+  }
   class AudioContext {
     state = "suspended";
-    constructor() { contexts++; }
+    constructor() { contexts++; context = this; }
     resume() {
-      if (trusted) this.state = "running";
+      if (trusted || (activated && this.canAutoResume)) {
+        activated = true;
+        this.state = "running";
+      }
       return Promise.resolve();
     }
     decodeAudioData(data) { return Promise.resolve(data); }
@@ -26,8 +37,9 @@ function harness(muted = false) {
       };
     }
   }
-  const window = {AudioContext};
-  const document = {hidden: false};
+  const window = events({AudioContext});
+  const document = events({hidden: false});
+  const root = events(), tg = events({isActive: true});
   vm.runInNewContext(script, {
     window, document, performance, setTimeout, clearTimeout,
     localStorage: {getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value)},
@@ -39,7 +51,11 @@ function harness(muted = false) {
       return {ok: true, arrayBuffer: async () => clip};
     },
   });
-  return {audio: window.NoraCardGameAudio, started, fetched, stopped, storage, document,
+  return {audio: window.NoraCardGameAudio, started, fetched, stopped, storage, document, window, root, tg,
+    interrupt(state = "interrupted", canAutoResume = true) {
+      context.state = state;
+      context.canAutoResume = canAutoResume;
+    },
     contexts: () => contexts, gesture(fn) { trusted = true; try { fn(); } finally { trusted = false; } }};
 }
 
@@ -121,4 +137,82 @@ test("chess plays after a gesture, remembers mute and stops stale clips", async 
   chess.close();
   await stale;
   assert.equal(h.started.length, 4);
+});
+
+test("deep-linked chess primes on the trusted drag gesture before the first move", async () => {
+  const h = harness(), chess = h.audio.channel("chess");
+  chess.bindLifecycle(h.root, h.tg);
+  h.gesture(() => h.root.emit("pointerup", {isTrusted: false}));
+  await chess.play("chessMove");
+  assert.deepEqual(h.started, []);
+  h.gesture(() => h.root.emit("pointerup", {isTrusted: true, isPrimary: true}));
+  await chess.play("chessMove");
+  assert.deepEqual(h.started, ["chess/move"]);
+  assert.equal(h.contexts(), 1);
+});
+
+test("Telegram minimize stops queued sounds even when the document is visible", async () => {
+  const h = harness(), chess = h.audio.channel("chess");
+  chess.bindLifecycle(h.root, h.tg);
+  h.gesture(() => h.root.emit("click", {isTrusted: true}));
+  await chess.play("chessMove");
+  const pending = chess.play("chessCapture");
+  h.tg.emit("deactivated");
+  h.interrupt();
+  await pending;
+  await chess.play("chessEnd");
+  assert.deepEqual(h.started, ["chess/move"]);
+  assert.deepEqual(h.stopped, ["chess/move"]);
+  h.tg.emit("activated");
+  await chess.play("chessCheck");
+  assert.deepEqual(h.started, ["chess/move", "chess/check"]);
+  assert.equal(h.contexts(), 1);
+  chess.close();
+  assert.equal(h.tg.listenerCount() + h.window.listenerCount() + h.root.listenerCount() +
+    h.document.listenerCount(), 0);
+});
+
+test("foreground cue retries late iOS interruption; gesture restores if autoplay is blocked", async () => {
+  const h = harness(), chess = h.audio.channel("chess");
+  chess.bindLifecycle(h.root, h.tg);
+  h.gesture(() => h.root.emit("touchend", {isTrusted: true}));
+  await chess.play("chessMove");
+
+  h.document.hidden = true;
+  h.document.emit("visibilitychange");
+  h.window.emit("pagehide");
+  h.document.hidden = false;
+  h.document.emit("visibilitychange");
+  await chess.play("chessCheck");
+  assert.deepEqual(h.started, ["chess/move"]);
+  h.window.emit("pageshow");
+
+  h.interrupt(); // Native interruption can arrive after the WebView's activation.
+  await chess.play("chessCheck");
+  assert.deepEqual(h.started, ["chess/move", "chess/check"]);
+  h.interrupt("suspended", false);
+  await chess.play("chessCapture");
+  assert.deepEqual(h.started, ["chess/move", "chess/check"]);
+  h.gesture(() => h.root.emit("touchend", {isTrusted: true}));
+  await chess.play("chessEnd");
+  assert.deepEqual(h.started, ["chess/move", "chess/check", "chess/end"]);
+});
+
+test("foreground recreation recovers a closed context and never unmutes chess", async () => {
+  const h = harness(), chess = h.audio.channel("chess");
+  chess.bindLifecycle(h.root, h.tg);
+  h.gesture(() => h.root.emit("click", {isTrusted: true}));
+  await chess.play("chessMove");
+  chess.toggle();
+  h.tg.emit("deactivated");
+  h.interrupt("closed");
+  h.tg.emit("activated");
+  h.gesture(() => h.root.emit("click", {isTrusted: true}));
+  await chess.play("chessCapture");
+  assert.deepEqual(h.started, ["chess/move"]);
+  assert.equal(h.contexts(), 1);
+  h.gesture(chess.toggle);
+  await chess.play("chessEnd");
+  assert.deepEqual(h.started, ["chess/move", "chess/end"]);
+  assert.equal(h.contexts(), 2);
 });

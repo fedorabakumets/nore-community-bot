@@ -178,7 +178,7 @@ async def presence(request):
 
 
 async def lobbies(request):
-    from community_bot import durak_api, mafia_api, sea_api
+    from community_bot import chess_invites, durak_api, mafia_api, sea_api
     from community_bot.helpers import has_permission
     from community_bot.permissions import PERM_GAMES
 
@@ -217,17 +217,16 @@ async def lobbies(request):
         for entry in entries.values():
             entry.update(game=game, capacity=capacity)
 
-    cards = [
-        dict(id=r['id'], title=r['host_name'], game='durak', players=r['count'], capacity=r['config']['players'],
-             locked=r['config']['private'], stake=r['config']['stake'], action='resume' if r['own'] else 'preview',
-             config=r['config'])
-        for r in await durak_api.lobbies(db, uid)
-    ]
-    barricades = [
-        dict(id=r['id'], title=r['host_name'], game='barricade', players=r['count'], capacity=2,
-             locked=r['config']['private'], stake=r['config']['stake'], action='resume' if r['own'] else 'invite')
-        for r in await durak_api.lobbies(db, uid, game='barricade')
-    ]
-    result = [*sea_rooms.values(), *mafia_rooms.values(), *cards, *barricades]
+    card_rooms = []
+    for game in ('durak', 'barricade'):
+        for r in await durak_api.lobbies(db, uid, game=game):
+            cfg = r['config']
+            action = 'resume' if r['own'] else 'invite' if r['invited'] else 'preview'
+            card_rooms.append(dict(
+                id=r['id'], host=r['host'], title=r['host_name'], game=game,
+                players=r['count'], capacity=cfg['players'], locked=cfg['private'],
+                stake=cfg['stake'], action=action, config=cfg,
+            ))
+    result = [*sea_rooms.values(), *mafia_rooms.values(), *card_rooms, *(await chess_invites.lobbies(db, uid))]
     result.sort(key=lambda r: {'resume': 0, 'invite': 1}.get(r['action'], 2))
     return web.json_response({'rooms': result})

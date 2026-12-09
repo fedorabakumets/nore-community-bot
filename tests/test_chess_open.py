@@ -78,3 +78,60 @@ async def test_actual_rules_engine():
         ["Nf3", "Nf6", "Ng1", "Ng8", "Nf3", "Nf6", "Ng1"], {"from": "f6", "to": "g8"},
     )
     assert repeat["end"] == {"reason": "repetition"}
+
+
+async def test_timed_game_counts_only_active_player_and_expires_once(tmp_path, monkeypatch):
+    db = Database(tmp_path / "clock.sqlite")
+    await db.initialize()
+    await db.ensure_user(7, telegram_name="Лёня")
+    await db.ensure_user(8, telegram_name="Маша")
+    await db.update_profile(8, "profile_name", "Мария")
+    # Start with exactly a legacy schema to exercise additive migration.
+    async with db.connect() as conn:
+        await conn.executescript(chess_api.SCHEMA)
+        await conn.execute(
+            "INSERT INTO chess_rooms(id,white,fen,touched) VALUES(?,?,?,unixepoch())",
+            ("a" * 24, 99, chess_api.START),
+        )
+        await conn.commit()
+    app = web.Application(middlewares=[protection])
+    app["settings"] = SimpleNamespace(bot_token="test-token")
+    app["db"] = db
+    chess_api.register(app)
+    now = 1_000_000
+    monkeypatch.setattr(chess_api, "now_ms", lambda: now)
+
+    async def verify(history, move):
+        assert history == [] and move["from"] == "e2"
+        return {"fen": chess_api.START.replace(" w ", " b "), "san": "e4", "end": None}
+
+    monkeypatch.setattr(chess_api, "adjudicate", verify)
+    async with TestClient(TestServer(app)) as client:
+        old = await (await client.get("/api/chess", headers=auth(99))).json()
+        assert old["room"]["minutes"] == 0
+        assert (await client.post("/api/chess", json={"minutes": True}, headers=auth(7))).status == 400
+        created = await (await client.post("/api/chess", json={"minutes": 3}, headers=auth(7))).json()
+        url = "/api/chess/" + created["room"]["id"]
+        assert created["room"]["players"] == {"w": "Лёня", "b": None}
+        assert created["room"]["clock"] == {"w": 180_000, "b": 180_000, "active": None}
+        now += 86_400_000  # The host can wait without using any of their time.
+        joined = await (await client.post(url, json={"action": "join"}, headers=auth(8))).json()
+        assert joined["players"] == {"w": "Лёня", "b": "Мария"}
+        assert joined["clock"] == {"w": 180_000, "b": 180_000, "active": "w"}
+        now += 12_345
+        move = {"action": "move", "from": "e2", "to": "e4", "version": 0}
+        played = await (await client.post(url, json=move, headers=auth(7))).json()
+        assert played["clock"] == {"w": 167_655, "b": 180_000, "active": "b"}
+        now += 179_500
+        almost = await (await client.get(url, headers=auth(8))).json()
+        assert almost["clock"] == {"w": 167_655, "b": 500, "active": "b"}
+        now += 500
+        flagged = await (await client.post(
+            url, json={**move, "from": "e7", "to": "e5", "version": 1}, headers=auth(8),
+        )).json()
+        assert flagged["end"] == {"reason": "timeout", "winner": "w"}
+        assert flagged["clock"] == {"w": 167_655, "b": 0, "active": None}
+        assert flagged["history"] == ["e4"] and flagged["version"] == 2
+        again = await (await client.get(url, headers=auth(7))).json()
+        assert again["end"] == flagged["end"] and again["version"] == 2
+        assert (await (await client.get("/api/chess", headers=auth(7))).json())["room"] is None
