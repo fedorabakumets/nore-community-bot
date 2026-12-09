@@ -802,8 +802,9 @@ function openPokerTournament() {
 
 let chessModule, chessLinkUsed;
 async function openNoraChess(code) {
+  window.NoraCardGameAudio?.prime('chess');
   try {
-    chessModule ||= import('/chess-v1/game.mjs').catch(error => { chessModule = null; throw error; });
+    chessModule ||= import('/chess-v1/game.mjs?v=sound-1').catch(error => { chessModule = null; throw error; });
     const chess = await chessModule;
     chess.open({api, tg, code, noOnline: !auth || data?.needs_review === true});
   } catch (error) { toast(error.message); }

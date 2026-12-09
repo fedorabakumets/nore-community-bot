@@ -45,3 +45,10 @@ dialog.nch::backdrop { background:#080609db; backdrop-filter:none; }
   .nch-main { padding:12px 10px max(12px,env(safe-area-inset-bottom)); }
   .nch-stage { max-width:min(100%, max(260px,calc(100dvh - 230px))); }
 }
+
+.nch-controls { display:flex; gap:7px; }
+.nch button[data-do="sound"] { display:grid; place-items:center; }
+.nch button[data-do="sound"] svg { width:20px; height:20px; }
+.nch button[data-do="sound"][aria-pressed="true"] .nch-sound-off,
+.nch button[data-do="sound"][aria-pressed="false"] .nch-sound-on { display:none; }
+.nch button[data-do="sound"][aria-pressed="false"] { color:#b5a2ac; }

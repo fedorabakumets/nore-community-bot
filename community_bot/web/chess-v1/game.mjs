@@ -14,7 +14,13 @@ export function open({api, tg, code, noOnline = false}) {
   panel.innerHTML = `
     <div class="nch-main">
       <div class="nch-top"><div><span class="nch-brand">НОРА / ИГРЫ</span><h2 id="nch-title">Шахматы</h2></div>
-        <button type="button" class="nch-icon" data-do="close" aria-label="Закрыть">×</button></div>
+        <div class="nch-controls">
+          <button type="button" class="nch-icon" data-do="sound" aria-label="Звук" aria-pressed="false" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 9h4l5-4v14l-5-4H3z"/><path class="nch-sound-on" d="M16 9a5 5 0 0 1 0 6m2.8-8.6a8 8 0 0 1 0 11.2"/>
+              <path class="nch-sound-off" d="m16 10 5 5m0-5-5 5"/>
+            </svg></button>
+          <button type="button" class="nch-icon" data-do="close" aria-label="Закрыть">×</button></div></div>
       <div class="nch-label"><span data-mode>ПАРТИЯ</span><span class="nch-turn" role="status" data-turn></span></div>
       <div class="nch-stage"><div class="nch-board" aria-label="Шахматная доска"></div>
         <div class="nch-promote" hidden><span>Во что превратить пешку?</span><div>
@@ -43,6 +49,20 @@ export function open({api, tg, code, noOnline = false}) {
   panel.showModal();
   const $ = sel => panel.querySelector(sel);
   const surface = $('.nch-board');
+  const audio = window.NoraCardGameAudio?.channel('chess');
+  const soundButton = $('[data-do="sound"]');
+  function showSound() {
+    soundButton.hidden = !audio?.available;
+    soundButton.setAttribute('aria-pressed', String(Boolean(audio?.enabled)));
+    soundButton.title = audio?.enabled ? 'Выключить звук' : 'Включить звук';
+  }
+  showSound();
+  if (audio) {
+    // A Telegram invite can open the game without a trusted browser gesture.
+    for (const event of ['touchend', 'click', 'keydown']) {
+      panel.addEventListener(event, audio.unlock, {capture:true, passive:true});
+    }
+  }
   const board = new Chessboard(surface, {
     position: new Chess().fen(), assetsUrl:'/chess-v1/',
     style:{cssClass:'default',animationDuration:matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 185},
@@ -120,6 +140,7 @@ export function open({api, tg, code, noOnline = false}) {
   }
 
   function switchMode(next) {
+    audio?.stop();
     epoch++;
     clearAsync();
     room = null;
@@ -140,11 +161,17 @@ export function open({api, tg, code, noOnline = false}) {
     void board.setOrientation(color, false);
   }
 
+  function playCue(move, ended = false) {
+    if (ended) void audio?.play('chessEnd');
+    else if (move) void audio?.play(game.isCheck() ? 'chessCheck' : move.captured ? 'chessCapture' : 'chessMove');
+  }
+
   function update(snapshot, animate = true) {
     if (!snapshot) return;
     if (room && snapshot.version < room.version) return;
     if (room?.id === snapshot.id && room.version === snapshot.version && room.ready === snapshot.ready && room.color === snapshot.color) return;
     armedResign = false;
+    const previous = room;
     room = snapshot;
     const rebuilt = new Chess();
     let played = null;
@@ -153,6 +180,12 @@ export function open({api, tg, code, noOnline = false}) {
     last = played;
     orient(snapshot.color || 'w');
     draw(animate);
+    // Initial/resumed snapshots and repeated polls are silent; only new authoritative events play.
+    if (previous?.id === snapshot.id) {
+      const newMove = snapshot.history.length > previous.history.length;
+      const newEnd = !previous.end && snapshot.end && snapshot.end.reason !== 'cancel';
+      if (newEnd || newMove) playCue(newMove ? played : null, Boolean(newEnd));
+    }
   }
 
   function poll(after = 1700) {
@@ -221,6 +254,7 @@ export function open({api, tg, code, noOnline = false}) {
       }).sort((a,b) => b[0] - a[0]);
       if (scored.length) {
         last = game.move(scored[0][1]);
+        playCue(last, game.isGameOver());
         draw();
       }
     }, 300);
@@ -241,6 +275,7 @@ export function open({api, tg, code, noOnline = false}) {
       });
     } else {
       last = game.move(move);
+      playCue(last, game.isGameOver());
       draw();
       cpu();
     }
@@ -273,12 +308,15 @@ export function open({api, tg, code, noOnline = false}) {
   });
 
   function onVisibility() {
-    if (document.hidden) clearTimeout(pollTimer);
-    else poll(20);
+    if (document.hidden) {
+      clearTimeout(pollTimer);
+      audio?.stop();
+    } else poll(20);
   }
   document.addEventListener('visibilitychange', onVisibility);
   panel.addEventListener('close', () => {
     closed = true;
+    audio?.close();
     clearAsync();
     document.removeEventListener('visibilitychange', onVisibility);
     board.destroy();
@@ -297,6 +335,7 @@ export function open({api, tg, code, noOnline = false}) {
     }
     switch (button.dataset.do) {
       case 'close': panel.close(); break;
+      case 'sound': audio?.toggle(); showSound(); break;
       case 'cancel-promote': pendingPromotion = null; $('.nch-promote').hidden = true; break;
       case 'menu': switchMode('menu'); break;
       case 'cpu': switchMode('cpu'); break;

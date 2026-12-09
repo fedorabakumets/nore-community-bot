@@ -1,11 +1,14 @@
 (() => {
   const Audio = window.AudioContext || window.webkitAudioContext;
   const levels = {deal: .25, draw: .32, play: .36, tick: .24, uno: .28, select: .20, win: .42, chip: .40};
+  Object.assign(levels, {chessMove:.30, chessCapture:.32, chessCheck:.28, chessEnd:.28});
+  const chessClips = {chessMove:"move", chessCapture:"capture", chessCheck:"check", chessEnd:"end"};
   const effects = {
     durak: ["deal", "draw", "play", "tick", "win"],
     uno: ["deal", "draw", "play", "tick", "uno", "select", "win"],
     barricade: [],
     poker: ["chip"],
+    chess: Object.keys(chessClips),
   };
   const buffers = new Map();
   let context, resumed;
@@ -20,7 +23,9 @@
 
   function load(name) {
     if (!buffers.has(name)) {
-      buffers.set(name, fetch(name === "chip" ? "/game/sounds/poker/chip.mp3" : "/game/sounds/uno/" + name + ".mp3")
+      const url = chessClips[name] ? "/chess-v1/sounds/" + chessClips[name] + ".wav"
+        : name === "chip" ? "/game/sounds/poker/chip.mp3" : "/game/sounds/uno/" + name + ".mp3";
+      buffers.set(name, fetch(url)
         .then(response => {
           if (!response.ok) throw Error("Card game audio unavailable");
           return response.arrayBuffer();
@@ -82,7 +87,7 @@
         if (!Audio) return;
         settings.set(game, !enabled(game));
         try { localStorage.setItem(keyFor(game), settings.get(game) ? "on" : "off"); } catch {}
-        if (enabled(game)) { unlock(); void play("select"); }
+        if (enabled(game)) { unlock(); if (game !== "chess") void play("select"); }
         else stop();
       },
       close() { closed = true; stop(); },

@@ -32,10 +32,11 @@ function harness(muted = false) {
     window, document, performance, setTimeout, clearTimeout,
     localStorage: {getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value)},
     fetch: async url => {
-      const match = /\/game\/sounds\/(?:uno|poker)\/(\w+)\.mp3$/.exec(url);
+      const match = /\/(?:game\/sounds\/(?:uno|poker)\/(\w+)\.mp3|chess-v1\/sounds\/(\w+)\.wav)$/.exec(url);
       assert.ok(match);
-      fetched.push(match[1]);
-      return {ok: true, arrayBuffer: async () => match[1]};
+      const clip = match[1] || "chess/" + match[2];
+      fetched.push(clip);
+      return {ok: true, arrayBuffer: async () => clip};
     },
   });
   return {audio: window.NoraCardGameAudio, started, fetched, stopped, storage, document,
@@ -99,4 +100,25 @@ test("Barricade reuses the unlocked context, and Poker preloads the chip recordi
   assert.equal(h.audio.prime("poker"), undefined);
   await h.audio.channel("poker").play("chip");
   assert.deepEqual(h.started, ["chip"]);
+});
+
+test("chess plays after a gesture, remembers mute and stops stale clips", async () => {
+  const h = harness(), chess = h.audio.channel("chess");
+  chess.unlock();
+  await chess.play("chessMove");
+  assert.deepEqual(h.started, []);
+  h.gesture(chess.unlock);
+  for (const cue of ["chessMove", "chessCapture", "chessCheck", "chessEnd"]) await chess.play(cue);
+  assert.deepEqual(h.started, ["chess/move", "chess/capture", "chess/check", "chess/end"]);
+  assert.equal(h.fetched.length, 4);
+  chess.toggle();
+  assert.equal(h.storage.get("nora.chess.sound"), "off");
+  assert.equal(h.audio.channel("chess").enabled, false);
+  assert.deepEqual(h.stopped, h.started);
+  await chess.play("chessMove");
+  h.gesture(chess.toggle);
+  const stale = chess.play("chessMove");
+  chess.close();
+  await stale;
+  assert.equal(h.started.length, 4);
 });
