@@ -341,7 +341,7 @@ window.NoraLiquidNav = (() => {
     let selected, box, geometry, optics, pointer, frame = 0, last = 0, lastSample = -Infinity;
     let waitingSample = true, measure = true, initialized = false, dynamic = false;
     let retry = true, suppressClick = false, trackUntil = 0, scrollEnd = 0;
-    let previousY = scrollY, scrollRun = 0, lastGeometry;
+    let previousY = scrollY, scrollRun = 0, lastGeometry, profileMusic = false;
 
     function wake() {
       if (!controller.signal.aborted && !frame && !document.hidden) frame = requestAnimationFrame(paint);
@@ -404,6 +404,14 @@ window.NoraLiquidNav = (() => {
         pointer = null;
         return;
       }
+      // A CSS glass lens avoids copying the moving profile canvas into another GPU context.
+      const music = app.dataset.screen === 'lk' && document.body.classList.contains('nora-profile-music');
+      if (music !== profileMusic) {
+        profileMusic = music;
+        if (music) fallback();
+        else retry = true;
+        measure = true;
+      }
       if (measure || !geometry) {
         const rect = nav.getBoundingClientRect();
         const transform = getComputedStyle(nav).transform;
@@ -413,7 +421,7 @@ window.NoraLiquidNav = (() => {
           x: button.offsetLeft + button.offsetWidth / 2, y: button.offsetTop + button.offsetHeight / 2,
           width: button.offsetWidth, height: button.offsetHeight
         }));
-        if (retry && !opaque.matches && !optics) {
+        if (retry && !profileMusic && !opaque.matches && !optics) {
           retry = false;
           try { optics = renderer(canvas, app, invalidate); } catch { fallback(); }
         }
