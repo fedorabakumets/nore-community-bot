@@ -1,6 +1,10 @@
 'use strict';
 // English UI and trusted server copy. Keys are the original Russian strings.
 window.NoraEnglish = Object.freeze({
+  "Покерный турнир Норы": "Nora Poker Tournament",
+  "Онлайн и офлайн": "Online and in person",
+  "Открыть регистрацию": "Open registration",
+  "Скоро в Норе": "Coming up in Nora",
   "Подарки обновлены": "Gifts refreshed",
   "Не удалось обновить подарки. Попробуй ещё раз.": "Couldn’t refresh gifts. Try again.",
   "В Норе выключена видимость «Подарки». Включи её в настройках приватности профиля.": "Gifts are hidden in Nora. Enable Gifts in your profile privacy settings.",

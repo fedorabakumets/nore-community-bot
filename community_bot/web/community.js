@@ -57,12 +57,23 @@ window.NoraCommunity = (() => {
     </div>`;
   }
   function nowMarkup() {
-    const live = window.NoraInteractive?.communityNow?.();
-    if (live) return live;
-    const nextMeeting = data.events?.[0];
-    return nextMeeting ? `<button type="button" class="secondary community-next-meeting" data-home-event="${esc(nextMeeting.id)}">
-      ${navIcon('events')}<span><small>${NoraI18n.html("Ближайшая встреча")}</small><b>${esc(nextMeeting.title)}</b></span><i aria-hidden="true">›</i>
-    </button>` : '';
+    const live = window.NoraInteractive?.communityNow?.() || '';
+    const poker = data.home?.poker_meeting;
+    const dates = new Intl.DateTimeFormat('sv-SE', {timeZone:'Europe/Moscow'});
+    const today = dates.format(new Date());
+    const dateOf = event => Number.isFinite(Date.parse(event?.starts_at)) ? dates.format(new Date(event.starts_at)) : null;
+    const nextMeeting = poker ? data.events?.find(event => (dateOf(event) || '') >= today) : data.events?.[0];
+    const nextDate = dateOf(nextMeeting);
+    const pokerFirst = poker && (!nextDate || poker.date < nextDate);
+    const card = (action, label, title) => `<button type="button" class="secondary community-next-meeting" ${action}>
+      ${navIcon('events')}<span><small>${NoraI18n.html(label)}</small><b>${esc(title)}</b></span><i aria-hidden="true">›</i>
+    </button>`;
+    const other = !live && nextMeeting && !pokerFirst
+      ? card(`data-home-event="${esc(nextMeeting.id)}"`, "Ближайшая встреча", nextMeeting.title) : '';
+    const tournament = poker
+      ? card('data-poker-meeting', pokerFirst ? "Ближайшая встреча" : "Скоро в Норе",
+          NoraI18n.t(poker.title) + ' · ' + window.NoraHome.pokerMeetingDate(poker)) : '';
+    return live + other + tournament;
   }
   function refreshNow() {
     const slot = $('#community-now');

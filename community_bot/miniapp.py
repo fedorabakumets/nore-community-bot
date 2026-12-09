@@ -317,6 +317,7 @@ async def overview(request):
     user = await db.get_user(user['user_id'])
     shop = await shop_data(db, user, settings)
     from community_bot.events_api import allowed, public_events
+    from community_bot.poker_dec26 import meeting_announcement
 
     events = await public_events(db, user['user_id'])
     for product in shop['products']:
@@ -395,7 +396,7 @@ async def overview(request):
         **shop, 'pet': pet, 'wallet': await wallet_data(db, settings, user),
         'unread_notices': await db.notify_unread_count(user['user_id']), 'events': events,
         'events_admin': await allowed(db, settings, user['user_id']),
-        'home': {'news': _public_updates(), **community_entry,
+        'home': {'news': _public_updates(), **community_entry, 'poker_meeting': meeting_announcement(),
                  'burrow': {'price': PRICE, 'max_length': MAX_LENGTH, **await page(db, uid)}},
         'history': await describe_transactions(db, history),
     })
@@ -784,6 +785,7 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
     app.router.add_post('/api/story/dedzytwo/like', dedzytwo_story.like)
     for art in ('cookie-reward-cover.png', 'cookie-reward-share.png'):
         app.router.add_get('/story/' + art, lambda _, name=art: web.FileResponse(ASSETS / 'stories' / name))
+    app.router.add_get('/story/poker-dec26.jpg', lambda _: web.FileResponse(poker_dec26.COVER))
     app.router.add_get('/api/poker/tournament', poker_dec26.miniapp_tournament)
     app.router.add_post('/api/poker/tournament', poker_dec26.miniapp_tournament)
     app.router.add_get('/api/story/cookie-reward', story_reward.status)

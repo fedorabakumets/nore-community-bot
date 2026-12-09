@@ -51,12 +51,19 @@ EMOJI_STATE = POST_KEY + ":emoji"
 OPEN = "poker2612:open"
 PAY = "poker2612:pay:"
 ENTRY_COST = 1000
+EVENT_DAY = "2026-12-26"
 COVER = Path(__file__).resolve().parents[1] / "assets/stories/poker-dec26.jpg"
 refresh_lock = asyncio.Lock()
 
 
 def registration_open():
-    return datetime.now(ZoneInfo("Europe/Moscow")).date().isoformat() <= "2026-12-26"
+    return datetime.now(ZoneInfo("Europe/Moscow")).date().isoformat() <= EVENT_DAY
+
+
+def meeting_announcement():
+    if not registration_open():
+        return None
+    return {"title": "Покерный турнир Норы", "date": EVENT_DAY, "price": ENTRY_COST}
 
 
 async def post_emojis(bot):

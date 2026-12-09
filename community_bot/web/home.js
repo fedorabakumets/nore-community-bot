@@ -175,12 +175,29 @@ window.NoraHome=(()=>{
       <span class="home-feed-copy"><strong>${esc(NoraI18n.t(item.title))}</strong><span>${esc(NoraI18n.t(item.summary))}</span><small>${NoraI18n.html("Подробнее")} ›</small></span>
     </button>`;
   }
+  function pokerMeetingDate(meeting) {
+    return new Intl.DateTimeFormat(NoraI18n.locale, {day:'numeric', month:'long', timeZone:'UTC'})
+      .format(new Date(meeting.date + 'T12:00:00Z'));
+  }
+  function pokerMeeting() {
+    const meeting = data.home?.poker_meeting;
+    if (!meeting) return '';
+    return `<button type="button" class="home-feed-post" data-feed-kind="events" data-poker-meeting ${!['all','events'].includes(feedFilter)?'hidden':''}>
+      <span class="home-feed-author"><span class="home-feed-avatar home-feed-event-avatar" aria-hidden="true">${icon('pin')}</span><span class="home-feed-byline"><strong>${NoraI18n.html("События Норы")}</strong><small>${esc(pokerMeetingDate(meeting))}</small></span><span class="home-feed-arrow" aria-hidden="true">›</span></span>
+      <span class="home-feed-cover"><img src="/story/poker-dec26.jpg" alt="" width="512" height="512" loading="lazy"></span>
+      <span class="home-feed-copy"><strong>${NoraI18n.html(meeting.title)}</strong><span>${NoraI18n.html("Онлайн и офлайн")} · ${number(meeting.price)} 🍪</span><small>${NoraI18n.html("Открыть регистрацию")} ›</small></span>
+    </button>`;
+  }
+  document.addEventListener('click', event => {
+    if (event.target.closest('button[data-poker-meeting]')) void openPokerTournament();
+  });
   function screen() {
     const [latest, ...earlier] = data.home?.news || [];
     const hasEvents = !!data.events?.length;
+    const tournament = pokerMeeting();
     const burrow = data.home?.burrow;
     const hasVisibleItems = (['all','news'].includes(feedFilter) && (latest || data.seasonal))
-      || (['all','events'].includes(feedFilter) && hasEvents)
+      || (['all','events'].includes(feedFilter) && (hasEvents || tournament))
       || (['all','burrow'].includes(feedFilter) && burrow);
     return `<section class="community-home home-feed-v2">
       <div class="home-intro">${NoraLogo.markup(true)}<div class="home-intro-copy"></div></div>
@@ -189,6 +206,7 @@ window.NoraHome=(()=>{
       <div class="home-feed-filters" role="group" aria-label="${NoraI18n.html("Лента")}">${feedFilters.filter(([id]) => id !== 'burrow' || burrow).map(([id,label])=>`<button type="button" data-home-filter="${id}" aria-pressed="${feedFilter===id}">${NoraI18n.html(label)}</button>`).join('')}</div>
       <div class="home-news-feed">
         ${latest ? feedPost(latest, true) : ''}
+        ${tournament}
         ${hasEvents ? `<section class="home-feed-events" data-feed-kind="events" ${!['all','events'].includes(feedFilter)?'hidden':''}><div class="home-feed-author"><span class="home-feed-avatar home-feed-event-avatar">${icon('pin')}</span><span class="home-feed-byline"><strong>${NoraI18n.html("События Норы")}</strong><small>${NoraI18n.html("Ближайшие встречи")}</small></span></div><div id="home-event-carousel">${window.NoraEvents?.hero() || ''}</div></section>` : ''}
         ${burrow ? burrowBlock(burrow) : ''}
         ${earlier.map(item => feedPost(item)).join('')}
@@ -245,7 +263,7 @@ window.NoraHome=(()=>{
     while (intro.nextElementSibling) intro.nextElementSibling.remove();
     intro.parentElement.append(...[...nextHome.children].slice(1));
   }
-  return {screen,render,carouselDots,communityLinks};
+  return {screen,render,carouselDots,communityLinks,pokerMeetingDate};
 })();
 
 function profileWizard(index){
