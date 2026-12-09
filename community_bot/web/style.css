@@ -591,12 +591,13 @@ form label{font-size:14px;color:var(--poster-muted)}
 .home-welcome b{font-size:14px}
 .home-welcome small{color:var(--poster-muted);font-size:12px}
 /* Liquid dock: stable hit targets over independently moving optics. */
+:root { --nora-dock-inset:12px; --nora-mini-stack-gap:70px; }
 #nav {
   --nav-tint: var(--nora-control);
   isolation:isolate;
   left:calc(10px + var(--safe-left));
   right:calc(10px + var(--safe-right));
-  bottom:calc(12px + var(--safe-bottom));
+  bottom:calc(var(--nora-dock-inset) + var(--safe-bottom));
   width:auto;
   max-width:440px;
   margin-inline:auto;
@@ -4971,13 +4972,27 @@ body.nora-profile-music :is(#app,#nora-swipe-preview)[data-screen="lk"] .profile
 #nora-mini-player {
   position:fixed; z-index:5; isolation:isolate;
   left:calc(10px + var(--safe-left)); right:calc(10px + var(--safe-right));
-  bottom:calc(82px + var(--safe-bottom)); max-width:656px; margin-inline:auto;
+  bottom:calc(var(--nora-dock-inset) + var(--nora-mini-stack-gap) + var(--safe-bottom)); max-width:656px; margin-inline:auto;
   display:flex; align-items:center; gap:4px; min-height:58px; padding:5px 7px 7px;
   border-radius:20px; overflow:hidden; color:#f5f3f5; background:rgb(35 35 41 / 94%);
   -webkit-backdrop-filter:blur(12px); backdrop-filter:blur(12px);
   box-shadow:0 8px 24px #0005,inset 0 1px 1px #ffffff29,inset 0 0 0 1px #ffffff15;
   font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
   animation:nora-mini-enter .24s cubic-bezier(.22,.72,.25,1);
+}
+/* Follow the dock's scroll state without moving the player within the page flow.
+   The same element can dock inside a dialog; only its body-level position follows the nav. */
+@media(prefers-reduced-motion:no-preference) {
+  body:not(.nora-desktop) > #nora-mini-player {
+    transition:translate .28s cubic-bezier(.18,.75,.30,1),opacity .22s ease-out,visibility 0s;
+  }
+}
+body:not(.nora-desktop,:has(dialog[open])) > #nav[data-scroll-away]:not(:has(:focus-visible)) ~
+  #nora-mini-player:is([data-playing="true"],[data-loading="true"]) { translate:0 var(--nora-mini-stack-gap); }
+body:not(.nora-desktop,:has(dialog[open])) > #nav[data-scroll-away]:not(:has(:focus-visible)) ~
+  #nora-mini-player:not([data-playing="true"],[data-loading="true"]) {
+  translate:0 calc(100% + var(--nora-dock-inset) + var(--nora-mini-stack-gap) + var(--safe-bottom));
+  opacity:0; visibility:hidden; pointer-events:none; transition-delay:0s,0s,.28s;
 }
 #nora-mini-player[hidden],body.intro-playing #nora-mini-player,
 body:has(#nav[inert]) #nora-mini-player,
