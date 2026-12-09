@@ -67,7 +67,7 @@ async def post_emojis(bot):
     for sticker in pack.stickers:
         if sticker.emoji and sticker.custom_emoji_id:
             by_symbol.setdefault(sticker.emoji.replace("\ufe0f", ""), {})[sticker.custom_emoji_id] = sticker.emoji
-    logos = by_symbol.get("🅾", {}) | by_symbol.get("⭕", {})
+    logos = by_symbol.get("🔴", {})
     cookies = by_symbol.get("🍪", {})
     if len(logos) != 1 or len(cookies) != 1:
         logger.info("Nora emoji pack did not identify one logo and one cookie")

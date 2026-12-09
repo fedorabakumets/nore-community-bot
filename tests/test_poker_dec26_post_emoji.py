@@ -18,7 +18,7 @@ def fake_bot(*stickers):
 
 
 async def test_logo_and_cookies_preserve_post_blocks():
-    bot = fake_bot(fake_sticker("🅾️", "123"), fake_sticker("🍪", "456"))
+    bot = fake_bot(fake_sticker("🔴", "123"), fake_sticker("🍪", "456"))
     emojis = await poker.post_emojis(bot)
     plain = poker.post_content(12).blocks
     branded = poker.post_content(12, emojis).blocks
@@ -37,12 +37,12 @@ async def test_logo_and_cookies_preserve_post_blocks():
 async def test_unknown_or_ambiguous_pack_emoji_is_not_guessed():
     assert await poker.post_emojis(fake_bot(fake_sticker("🍪", "5"))) is None
     assert await poker.post_emojis(fake_bot(
-        fake_sticker("🅾️", "1"), fake_sticker("⭕", "2"), fake_sticker("🍪", "3"),
+        fake_sticker("🔴", "1"), fake_sticker("🔴", "2"), fake_sticker("🍪", "3"),
     )) is None
 
 
 async def test_refresh_updates_existing_post_once_even_if_count_is_unchanged():
-    bot = fake_bot(fake_sticker("⭕", "123"), fake_sticker("🍪", "456"))
+    bot = fake_bot(fake_sticker("🔴", "123"), fake_sticker("🍪", "456"))
     state = {poker.POST_KEY + ":count": "12"}
 
     async def save(key, val):
