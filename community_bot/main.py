@@ -681,9 +681,11 @@ async def main() -> None:
         from community_bot.poker_dec26 import run as publish_poker_dec26
 
         await publish_poker_dec26(db, settings, bot)
+        from community_bot.poker_post_button import attach_location_button
         from community_bot.poker_post_button import run as attach_poker_post_button
 
         await attach_poker_post_button(db, settings, bot)
+        await attach_location_button(db, settings, bot)
     from community_bot.updates_feed import publish_incognito_announcement
     from community_bot.updates_feed import run as publish_updates_feed
 

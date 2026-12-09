@@ -89,3 +89,52 @@ async def run(db, settings, bot):
             logger.warning("Nora post 37 edit rejected: %s", exc.message)
         except Exception:
             logger.exception("Nora post 37 edit was not confirmed")
+
+
+LOCATION_POST_ID = 39
+LOCATION_STATE = "owner_post_39:nora_red_button_v1"
+
+
+async def attach_location_button(db, settings, bot):
+    if not is_production() or not settings.community_chat_id:
+        return
+    try:
+        if await db.get_bot_state(LOCATION_STATE):
+            return
+        channel = await bot.get_chat(CHANNEL)
+        if channel.type != "channel" or channel.linked_chat_id != settings.community_chat_id:
+            logger.warning("Nora post 39 unchanged: channel linkage did not match")
+            return
+        keyboard = InlineKeyboardMarkup(
+            inline_keyboard=[[InlineKeyboardButton(text="НОРА", url=APP, style="danger")]],
+        )
+        async with db.connect() as conn:
+            claimed = await conn.execute(
+                "INSERT INTO bot_state(key,value) VALUES (?, 'attempted') ON CONFLICT(key) DO NOTHING",
+                (LOCATION_STATE,),
+            )
+            await conn.commit()
+            if claimed.rowcount != 1:
+                return
+        # Do not supply text, entities or media, even if Telegram rejects the edit.
+        with without_group_close(), bot_publication():
+            edited = await bot.edit_message_reply_markup(
+                chat_id=channel.id, message_id=LOCATION_POST_ID, reply_markup=keyboard,
+            )
+        if (
+            getattr(edited, "message_id", None) != LOCATION_POST_ID
+            or edited.chat.id != channel.id
+            or edited.reply_markup != keyboard
+        ):
+            logger.warning("Nora post 39 reply markup response could not be verified")
+            return
+        await db.set_bot_state(LOCATION_STATE, "confirmed")
+        logger.info("Nora red inline button confirmed on post 39 (rich=%s)", bool(edited.rich_message))
+    except TelegramBadRequest as exc:
+        if "not modified" in exc.message.lower():
+            await db.set_bot_state(LOCATION_STATE, "confirmed")
+            logger.info("Nora red inline button already present on post 39")
+        else:
+            logger.warning("Nora post 39 reply markup rejected: %s", exc.message)
+    except Exception:
+        logger.exception("Nora post 39 reply markup was not confirmed")
