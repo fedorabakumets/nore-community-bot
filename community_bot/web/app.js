@@ -387,8 +387,9 @@ function mountPoker() {
   if (!host || host === pokerHost) return;
   pokerHost = host;
   tg?.expand?.();
-  const code = pokerCode;
-  pokerModule ??= import('/poker-assets/table.js?v=card-audio-2').catch(error => {
+  const tournament = pokerCode === 'dec26-tournament';
+  const code = tournament ? undefined : pokerCode;
+  pokerModule ??= import('/poker-assets/table.js?v=dec26-table-1').catch(error => {
     pokerModule = null;
     throw error;
   });
@@ -398,6 +399,7 @@ function mountPoker() {
     unmountPoker = module.mount(host, {
       api,
       code,
+      tournament,
       playerId: String(tg?.initDataUnsafe?.user?.id ?? data.user.user_id),
       exit: () => goToTab('games'),
       share: url => {
@@ -752,7 +754,28 @@ function openPokerTournament() {
     sheet(title + '<p class="sub">Онлайн и офлайн · Участников: ' + number(info.participants) + '</p>'
       + '<p class="sub">Вход: ' + number(info.price) + ' 🍪 · Твой баланс: ' + number(info.balance) + ' 🍪</p>'
       + '<p role="status">' + status + '</p>' + button
+      + (info.enrolled ? '<button type="button" class="secondary" id="tournament-enter">Открыть турнирный стол</button>' : '')
+      + (info.organizer && info.table_day && info.open
+        ? '<button type="button" class="secondary" id="tournament-start">Начать турнир</button>' : '')
       + '<p class="sub" id="tournament-error" role="alert"></p>');
+    const start = $('#tournament-start');
+    if (start) start.onclick = async () => {
+      start.disabled = true;
+      try {
+        await api('poker/tournament/table/start', {});
+        if (start.isConnected) draw({...info, open: false});
+      } catch (error) {
+        if (start.isConnected) {
+          $('#tournament-error').textContent = error.message;
+          start.disabled = false;
+        }
+      }
+    };
+    const enter = $('#tournament-enter');
+    if (enter) enter.onclick = () => {
+      $('#sheet').close();
+      goToTab('poker', () => { pokerCode = 'dec26-tournament'; });
+    };
     const confirm = $('#tournament-confirm');
     if (!confirm || !allowed) return;
     confirm.onclick = async () => {
@@ -783,6 +806,7 @@ function telegramStartParam() {
 function botReplyRoute() {
   if (history.state?.noraView) return null;
   const param = telegramStartParam();
+  if (param === 'nora_poker_dec26_table') return {view: 'poker', pokerCode: 'dec26-tournament'};
   if (param === 'nora_poker_dec26') return {view: 'home', pokerTournament: true};
   const storyReward = /^nora_story1000_(share|submit)$/.exec(param);
   if (storyReward) return {view: 'home', storyReward: storyReward[1]};
@@ -915,7 +939,7 @@ async function openApp(result, justRegistered = false, previewOnly = false) {
   data = result;
   tab = memberStartTab;
   const requested = NoraI18n.switched ? null : botReplyRoute();
-  const linked = justRegistered && requested?.view !== 'dot' && !requested?.storyReward && !requested?.pokerTournament ? null : requested;
+  const linked = justRegistered && requested?.view !== 'dot' && !requested?.storyReward && !requested?.pokerTournament && requested?.pokerCode !== 'dec26-tournament' ? null : requested;
   let view = linked?.view || (!justRegistered && window.NoraShop?.route()?.view) || memberStartTab;
   const blockedLink = linked && profileTabLocked(view);
   const topupClosed = linked?.category === '__cookies' && !data.cookie_shop?.enabled;

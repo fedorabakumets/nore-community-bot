@@ -13,12 +13,13 @@ export type PokerApi = (path: string, body?: object, signal?: AbortSignal) => Pr
 export interface PokerOptions {
   api: PokerApi;
   code?: string;
+  tournament?: boolean;
   playerId: string;
   exit: () => void;
   share: (url: string) => void;
 }
 
-function Poker({ api, code = "", playerId, exit, share }: PokerOptions) {
+function Poker({ api, code = "", tournament = false, playerId, exit, share }: PokerOptions) {
   const storageKey = "nora-poker-table-" + playerId;
   const [room, setRoom] = useState(code);
   const [saved, setSaved] = useState(() => {
@@ -33,6 +34,7 @@ function Poker({ api, code = "", playerId, exit, share }: PokerOptions) {
     } catch { /* session storage is optional */ }
   }
 
+  if (tournament) return <TableRoom code="DEC26" tournament api={api} share={share} remember={() => {}} lobby={exit} />;
   return room
     ? <TableRoom key={room} code={room} api={api} share={share} remember={remember} lobby={() => setRoom("")} />
     : <Lobby api={api} enter={setRoom} saved={saved} exit={exit} />;

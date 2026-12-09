@@ -25,6 +25,9 @@ export interface PublicPlayer {
 export interface RoomSnapshot {
   friendOnly?: boolean;
   practice?: boolean;
+  tournament?: boolean;
+  tournamentStarted?: boolean;
+  placements?: Array<{ place: number; name: string }>;
   code: string;
   version: number;
   viewerId: string | null;

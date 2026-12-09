@@ -38,6 +38,7 @@ from aiohttp import web
 from community_bot.database import utcnow
 from community_bot.ephemeral import keep_in_chat
 from community_bot.group_message_close import without_group_close
+from community_bot.profile_fields import profile_age
 from community_bot.recipient_errors import expire_error
 from community_bot.reply_rich import bot_publication
 from community_bot.story_reward_announcement import APP, _publication_source
@@ -165,6 +166,13 @@ async def register(db, uid):
         await conn.execute("BEGIN IMMEDIATE")
         if await (await conn.execute("SELECT 1 FROM poker_dec26_entries WHERE user_id=?", (uid,))).fetchone():
             return "Ты уже в списке. Повторного списания нет."
+        if await (await conn.execute(
+            "SELECT 1 FROM bot_state WHERE key='poker_dec26:started' AND value='1'"
+        )).fetchone():
+            return "Регистрация уже закрыта"
+        user = await (await conn.execute("SELECT birth_date,age FROM users WHERE user_id=?", (uid,))).fetchone()
+        if (profile_age(dict(user) if user else {}) or 0) < 18:
+            return "Турнирный покер доступен с 18 лет"
         now = utcnow()
         debit = await conn.execute(
             "UPDATE users SET cookies=cookies-?, updated_at=? WHERE user_id=? AND cookies>=?",
@@ -187,7 +195,8 @@ async def miniapp_status(db, uid):
         """SELECT
                (SELECT count(*) FROM poker_dec26_entries) AS participants,
                EXISTS(SELECT 1 FROM poker_dec26_entries WHERE user_id=?) AS enrolled,
-               (SELECT cookies FROM users WHERE user_id=?) AS balance""",
+               (SELECT cookies FROM users WHERE user_id=?) AS balance,
+               EXISTS(SELECT 1 FROM bot_state WHERE key='poker_dec26:started' AND value='1') AS started""",
         (uid, uid),
     )
     return {
@@ -195,13 +204,16 @@ async def miniapp_status(db, uid):
         "enrolled": bool(row["enrolled"]),
         "balance": row["balance"] or 0,
         "price": ENTRY_COST,
-        "open": registration_open(),
+        "open": registration_open() and not row["started"],
     }
 
 
 async def miniapp_tournament(request):
     db, uid = request.app["db"], request["actor"]["id"]
+    from community_bot.poker_tournament import event_day
+
     headers = {"Cache-Control": "no-store"}
+    controls = {"organizer": request.app["settings"].is_owner(uid), "table_day": event_day()}
     if request.method == "POST":
         body = await request.json()
         if not isinstance(body, dict) or body.get("confirm") is not True:
@@ -220,8 +232,8 @@ async def miniapp_tournament(request):
             except (TelegramBadRequest, TelegramForbiddenError, TelegramNetworkError,
                     TelegramRetryAfter, TelegramServerError):
                 logger.warning("Tournament enrollment saved; Telegram counter refresh did not complete")
-        return web.json_response(state, headers=headers)
-    return web.json_response(await miniapp_status(db, uid), headers=headers)
+        return web.json_response({**state, **controls}, headers=headers)
+    return web.json_response({**await miniapp_status(db, uid), **controls}, headers=headers)
 
 
 async def refresh(db, bot, source):

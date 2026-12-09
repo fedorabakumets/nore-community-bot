@@ -14,18 +14,20 @@ interface Request {
   savedRoom?: RoomState;
   buyIn?: number;
   practice?: boolean;
+  tournament?: boolean;
+  tournamentStartedAt?: number;
   name: string;
   code?: string;
   body?: { commandId: string; expectedVersion: number; command: RoomCommand };
 }
 
-async function dispatch({ action, uid, name, code, body, secret, savedRoom, buyIn, practice }: Request) {
+async function dispatch({ action, uid, name, code, body, secret, savedRoom, buyIn, practice, tournament, tournamentStartedAt }: Request) {
   restoreRoom(savedRoom);
   const token = createHmac("sha256", secret).update(uid).digest("base64url");
   const avatar = Number(BigInt(uid) % 12n);
   if (action === "create") {
     rateLimit(`create:${uid}`, 6, 60);
-    const { room, playerId } = await createRoom(name, avatar, token, { smallBlind: 1, bigBlind: 2, buyIn });
+    const { room, playerId } = await createRoom(name, avatar, token, { smallBlind: tournament ? 10 : 1, bigBlind: tournament ? 20 : 2, buyIn });
     return { snapshot: snapshot(room, playerId), privateRoom: room };
   }
   if (!code || !/^[A-HJ-NP-Z2-9]{8}$/.test(code)) throw new Error("Проверь код стола");
@@ -40,8 +42,13 @@ async function dispatch({ action, uid, name, code, body, secret, savedRoom, buyI
   if (!member) return action === "state"
     ? { snapshot: null, joinable: initial.players.length < 5, buyIn: initial.settings.buyIn }
     : { status: 403, error: "Сначала займи место за столом" };
-  // Durable wallet tables advance only on timeout or an explicit start.
-  const room = member.room.hand?.street === "complete" ? member.room : await advanceRoom(code, member.room.version);
+  // Cash tables advance only on timeout or an explicit start; tournament blinds change between hands.
+  const level = tournament && Number.isSafeInteger(tournamentStartedAt)
+    ? Math.max(0, Math.min(5, Math.floor((Date.now() - tournamentStartedAt!) / 720_000)))
+    : 0;
+  const room = member.room.hand?.street === "complete" && !tournament
+    ? member.room
+    : await advanceRoom(code, member.room.version, tournament ? 10 * (2 ** level) : undefined);
   if (action === "command") {
     if (!body?.command || !["start", "poker", "sitOut", "timeBank", "pause", "transferHost", "chat", "reaction", ...(practice === true ? ["addBot", "removeBot", "rebuy"] : [])].includes(body.command.type)) {
       throw new Error("Неизвестное действие");

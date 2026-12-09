@@ -19,7 +19,7 @@ async def test_tournament_link_requires_explicit_confirmation_and_preserves_old_
     assert await poker_dec26.register(db, 8) == "Ты в списке! Списали 1 000 🍪. Твой стартовый стек — 1 000 фишек."
     monkeypatch.setattr(poker_dec26, "registration_open", lambda: True)
     app = web.Application(middlewares=[protection])
-    app.update(db=db, settings=SimpleNamespace(bot_token="test-only"), bot=None)
+    app.update(db=db, settings=SimpleNamespace(bot_token="test-only", is_owner=lambda _: False), bot=None)
     app.router.add_get("/api/poker/tournament", poker_dec26.miniapp_tournament)
     app.router.add_post("/api/poker/tournament", poker_dec26.miniapp_tournament)
     path = "/api/poker/tournament"
@@ -30,6 +30,8 @@ async def test_tournament_link_requires_explicit_confirmation_and_preserves_old_
     async with TestClient(TestServer(app)) as client:
         assert (await client.get(path)).status == 401
         before = await (await client.get(path, headers=headers(7))).json()
+        assert before.pop("organizer") is False
+        assert type(before.pop("table_day")) is bool
         assert before == {"participants": 1, "enrolled": False, "balance": 2000, "price": 1000, "open": True}
         assert (await client.post(path, headers=headers(7), json={"confirm": "true"})).status == 400
         assert (await db.get_user(7))["cookies"] == 2000

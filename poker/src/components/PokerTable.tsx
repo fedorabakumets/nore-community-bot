@@ -22,12 +22,13 @@ function combination(cards: PokerCard[]) {
   return { name: score.category === 8 && score.kickers[0] === 14 ? copy("Роял-флеш") : HAND_NAMES[score.category], cards: new Set<string>(selected) };
 }
 
-function BetAmount({ amount }: { amount: number }) {
+function BetAmount({ amount, unit }: { amount: number; unit: string }) {
   if (!amount) return null;
-  return <span className={styles.bet}><b>🍪 {amount.toLocaleString()}</b></span>;
+  return <span className={styles.bet}><b>{unit} {amount.toLocaleString()}</b></span>;
 }
 
 export function PokerTable({ state }: { state: RoomSnapshot }) {
+  const unit = state.tournament ? "♦" : "🍪";
   const viewer = state.players.find((player) => player.id === state.viewerId);
   const relative = (seat: number) => viewer ? (seat - viewer.seat + 5) % 5 : seat;
   const openSeats = Array.from({ length: 5 }, (_, seat) => seat).filter((seat) => !state.players.some((player) => player.seat === seat));
@@ -43,7 +44,7 @@ export function PokerTable({ state }: { state: RoomSnapshot }) {
         <div className={styles.rail} />
         <div className={styles.feltTexture} />
         <div className={styles.center}>
-          <div className={styles.pot} data-poker-pot><span>{copy("Банк", true)}</span><strong key={state.pot}>🍪 {state.pot.toLocaleString()}</strong></div>
+          <div className={styles.pot} data-poker-pot><span>{copy("Банк", true)}</span><strong key={state.pot}>{unit} {state.pot.toLocaleString()}</strong></div>
           <div className={styles.board} data-poker-board>
             {Array.from({ length: 5 }, (_, index) => <Card key={`${state.hand?.id ?? "empty"}-${index}`} card={state.hand?.board[index] ?? null} delay={index * 70} placeholder={!state.hand?.board[index]} highlighted={hand.cards.has(state.hand?.board[index] ?? "")} />)}
           </div>
@@ -58,13 +59,13 @@ export function PokerTable({ state }: { state: RoomSnapshot }) {
               <div className={styles.identity} data-poker-seat={relative(player.seat)}>
                 <Avatar index={player.avatar} size={relative(player.seat) === 0 ? "lg" : "md"} />
                 {isActor && state.hand?.deadlineAt ? <span className={styles.timer} style={{ animationDuration: `${Math.max(1, (state.hand.deadlineAt - state.serverTime) / 1000)}s` }} /> : null}
-                <div><span>{player.name}{player.isBot || !player.connected ? <em>{player.isBot ? copy("БОТ") : copy("ОТОШЁЛ")}</em> : null}</span><strong key={player.stack} className={styles.stack}>🍪 {player.stack.toLocaleString()}</strong></div>
+                <div><span>{player.name}{player.isBot || !player.connected ? <em>{player.isBot ? copy("БОТ") : copy("ОТОШЁЛ")}</em> : null}</span><strong key={player.stack} className={styles.stack}>{unit} {player.stack.toLocaleString()}</strong></div>
               </div>
               <div className={styles.hole}>{player.hole.map((card, index) => <Card key={`${state.hand?.id ?? "waiting"}-${index}`} card={card} small={player.id !== state.viewerId} deal delay={index * 85} highlighted={player.id === state.viewerId && hand.cards.has(card ?? "")} />)}</div>
-              {state.hand?.street === "complete" && isWinner ? <span key={`${state.hand.id}-${player.id}`} className={styles.winAmount}>+🍪 {state.hand.winners.filter(winner => winner.playerId === player.id).reduce((sum, winner) => sum + winner.amount, 0).toLocaleString()}</span> : null}
+              {state.hand?.street === "complete" && isWinner ? <span key={`${state.hand.id}-${player.id}`} className={styles.winAmount}>+{unit} {state.hand.winners.filter(winner => winner.playerId === player.id).reduce((sum, winner) => sum + winner.amount, 0).toLocaleString()}</span> : null}
               {player.lastAction ? <span key={`${state.hand?.id}-${player.lastAction}-${player.bet}-${player.committed}`} className={styles.action}>{copy(player.lastAction)}</span> : null}
               {player.sittingOut ? <span className={styles.sitting}>{copy("Пропускает")}</span> : null}
-              <BetAmount key={`${state.hand?.id}-${state.hand?.street}-${player.bet}`} amount={state.hand?.street === "complete" ? 0 : player.bet} />
+              <BetAmount unit={unit} key={`${state.hand?.id}-${state.hand?.street}-${player.bet}`} amount={state.hand?.street === "complete" ? 0 : player.bet} />
               {state.hand?.dealerSeat === player.seat ? <span key={state.hand.id} className={styles.button}>D</span> : null}
             </div>
           );

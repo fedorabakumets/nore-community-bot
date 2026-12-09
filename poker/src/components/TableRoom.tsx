@@ -12,14 +12,16 @@ import { Avatar } from "./Avatar";
 import { PokerTable } from "./PokerTable";
 import styles from "./TableRoom.module.css";
 
-export function TableRoom({ code, api, share, remember, lobby }: {
+export function TableRoom({ code, api, share, remember, lobby, tournament = false }: {
   code: string;
+  tournament?: boolean;
   api: PokerApi;
   share: (url: string) => void;
   remember: (code: string) => void;
   lobby: () => void;
 }) {
-  const endpoint = "poker/rooms/" + code;
+  const unit = tournament ? "♦" : "🍪";
+  const endpoint = tournament ? "poker/tournament/table" : "poker/rooms/" + code;
   const [state, setState] = useState<RoomSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [joinable, setJoinable] = useState(false);
@@ -128,6 +130,7 @@ export function TableRoom({ code, api, share, remember, lobby }: {
   }
 
   async function cashOut() {
+    if (tournament) { lobby(); return; }
     if (pending || !online) return;
     setPending(true);
     try {
@@ -199,15 +202,15 @@ export function TableRoom({ code, api, share, remember, lobby }: {
       <div className={styles.joinBackdrop} />
       <div className={styles.joinCard}>
         <button type="button" className="poker-back" onClick={lobby}>{copy("← Покер")}</button>
-        <h1>{copy("Стол")}{" "}{code}</h1>
-        {joinable && <button className={styles.joinButton} onClick={join} disabled={joining}>{joining ? copy("Занимаем место…") : `${copy("Сесть за стол · 🍪")} ${entryAmount}`}</button>}
+        <h1>{tournament ? "Турнир Норы · 26 декабря" : `${copy("Стол")} ${code}`}</h1>
+        {joinable && <button className={styles.joinButton} onClick={join} disabled={joining}>{joining ? copy("Занимаем место…") : tournament ? "Сесть за стол · вход оплачен" : `${copy("Сесть за стол · 🍪")} ${entryAmount}`}</button>}
         <p role="status">{copy(error) || (joinable ? "" : copy("Все места заняты"))}</p>
       </div>
     </section>
   );
 
   const viewer = state.players.find((player) => player.id === state.viewerId)!;
-  const host = state.hostId === state.viewerId;
+  const host = !tournament && state.hostId === state.viewerId;
   const betweenHands = !state.hand || state.hand.street === "complete";
   const eligible = state.players.filter((player) => !player.sittingOut && player.stack > 0).length;
 
@@ -216,7 +219,7 @@ export function TableRoom({ code, api, share, remember, lobby }: {
       <div className={styles.backdrop} />
       <header className={styles.topbar}>
         <button className="poker-back" onClick={betweenHands || state.practice ? cashOut : lobby} disabled={pending}>← {betweenHands || state.practice ? copy("Выйти") : copy("Покер")}</button>
-        <div className={styles.roomMeta}>{state.practice && <strong>{copy("Тренировка")}</strong>}<span className={online ? styles.online : styles.reconnecting}>{online ? copy("На связи") : copy("Подключаемся")}</span>{!state.practice && !state.friendOnly && state.seatsOpen > 0 && <button onClick={inviteChat} disabled={sharing || invited}>{copy(invited ? "В чате ✓" : "В чат ↗")}</button>}</div>
+        <div className={styles.roomMeta}>{tournament && <strong>Турнир · фишки</strong>}{state.practice && <strong>{copy("Тренировка")}</strong>}<span className={online ? styles.online : styles.reconnecting}>{online ? copy("На связи") : copy("Подключаемся")}</span>{!state.practice && !state.friendOnly && state.seatsOpen > 0 && <button onClick={inviteChat} disabled={sharing || invited}>{copy(invited ? "В чате ✓" : "В чат ↗")}</button>}</div>
         <div className={styles.headerActions}><button className={styles.soundButton} aria-label={copy("Звук")} aria-pressed={sound} onClick={toggleSound}>{sound ? "🔊" : "🔇"}</button><button className={styles.settingsButton} aria-label={copy("Настройки стола")} aria-expanded={drawer} onClick={() => { setDrawerTab("settings"); setDrawer(true); }}>⚙</button></div>
       </header>
       <div className={styles.tableStage}>
@@ -226,14 +229,15 @@ export function TableRoom({ code, api, share, remember, lobby }: {
       <div className={`${styles.controls} ${pending ? styles.processing : ""}`} aria-busy={pending}>
         {state.legal ? <>
           <button className={styles.fold} disabled={pending || !online} onClick={() => command({ type: "poker", action: { type: "fold" } })}>{copy("Сбросить")}</button>
-          <button className={styles.call} disabled={pending || !online} onClick={() => command({ type: "poker", action: state.legal!.canCheck ? { type: "check" } : { type: "call" } })}>{state.legal.canCheck ? copy("Пропустить", true) : `${copy("Уравнять", true) + " 🍪"} ${state.legal.toCall}`}</button>
-          {state.legal.canRaise ? <div className={styles.raise}><div><span>{copy("До")}</span><strong>🍪 {raiseTo.toLocaleString()}</strong></div><input aria-label={copy("Размер повышения")} type="range" min={Math.min(state.legal.minRaiseTo, state.legal.maxRaiseTo)} max={state.legal.maxRaiseTo} step={1} value={raiseTo} onChange={(event) => setRaiseTo(Number(event.target.value))} /><div className={styles.presets}><button onClick={() => setRaiseTo(Math.min(state.legal!.maxRaiseTo, Math.max(state.legal!.minRaiseTo, Math.round(state.pot * .5 / state.settings.bigBlind) * state.settings.bigBlind)))}>{copy("½ банка")}</button><button onClick={() => setRaiseTo(Math.min(state.legal!.maxRaiseTo, Math.max(state.legal!.minRaiseTo, state.pot)))}>{copy("Банк", true)}</button><button onClick={() => setRaiseTo(state.legal!.maxRaiseTo)}>{copy("Всё")}</button>{viewer.timeBankMs > 0 ? <button onClick={() => command({ type: "timeBank" })}>+{viewer.timeBankMs / 1000}s</button> : null}<button className={styles.raiseButton} disabled={pending || !online} onClick={() => command({ type: "poker", action: { type: "raise", amount: raiseTo } })}>{copy("Повысить", true)}</button></div></div> : null}
+          <button className={styles.call} disabled={pending || !online} onClick={() => command({ type: "poker", action: state.legal!.canCheck ? { type: "check" } : { type: "call" } })}>{state.legal.canCheck ? copy("Пропустить", true) : `${copy("Уравнять", true) + " " + unit} ${state.legal.toCall}`}</button>
+          {state.legal.canRaise ? <div className={styles.raise}><div><span>{copy("До")}</span><strong>{unit} {raiseTo.toLocaleString()}</strong></div><input aria-label={copy("Размер повышения")} type="range" min={Math.min(state.legal.minRaiseTo, state.legal.maxRaiseTo)} max={state.legal.maxRaiseTo} step={1} value={raiseTo} onChange={(event) => setRaiseTo(Number(event.target.value))} /><div className={styles.presets}><button onClick={() => setRaiseTo(Math.min(state.legal!.maxRaiseTo, Math.max(state.legal!.minRaiseTo, Math.round(state.pot * .5 / state.settings.bigBlind) * state.settings.bigBlind)))}>{copy("½ банка")}</button><button onClick={() => setRaiseTo(Math.min(state.legal!.maxRaiseTo, Math.max(state.legal!.minRaiseTo, state.pot)))}>{copy("Банк", true)}</button><button onClick={() => setRaiseTo(state.legal!.maxRaiseTo)}>{copy("Всё")}</button>{viewer.timeBankMs > 0 ? <button onClick={() => command({ type: "timeBank" })}>+{viewer.timeBankMs / 1000}s</button> : null}<button className={styles.raiseButton} disabled={pending || !online} onClick={() => command({ type: "poker", action: { type: "raise", amount: raiseTo } })}>{copy("Повысить", true)}</button></div></div> : null}
         </> : <div className={styles.waitingControls}>
           {host && betweenHands && eligible >= 2 ? <button className={styles.deal} disabled={pending || !online} onClick={() => command({ type: "start" })}>{copy("Раздать карты")}</button> : null}
           {host && betweenHands && eligible < 2 && !state.practice ? <span>{copy("Пригласи второго игрока")}</span> : null}
-          {!host && betweenHands ? <span>{copy("Ждём раздачу")}</span> : null}
+          {!host && betweenHands ? <span>{tournament ? (!state.tournamentStarted ? "Ждём организатора" : eligible === 1 ? "Турнир завершён" : "Следующая раздача автоматически") : copy("Ждём раздачу")}</span> : null}
           {!betweenHands ? <span>{state.hand?.actorId === viewer.id ? copy("Твой ход") : `${copy("Ходит")} ${state.players.find((player) => player.id === state.hand?.actorId)?.name ?? copy("игрок")}`}</span> : null}
-          {betweenHands ? <button disabled={pending || !online} onClick={cashOut}>{state.practice ? copy("Завершить тренировку") : `${copy("Забрать 🍪")} ${viewer.stack.toLocaleString()}`}</button> : null}
+          {tournament && state.placements?.length ? <span>{state.placements.map((row) => `${row.place}. ${row.name}`).join(" · ")}</span> : null}
+          {betweenHands && !tournament ? <button disabled={pending || !online} onClick={cashOut}>{state.practice ? copy("Завершить тренировку") : `${copy("Забрать 🍪")} ${viewer.stack.toLocaleString()}`}</button> : null}
         </div>}
       </div>
       {state.chat.filter((item) => item.reaction).slice(-1).map((item) => <div key={item.id} className={styles.reactionBurst}>{item.text}<small>{item.name}</small></div>)}
@@ -245,18 +249,18 @@ export function TableRoom({ code, api, share, remember, lobby }: {
         {drawerTab === "settings" && <>
           <div className={styles.settingsList}>
             <button aria-pressed={sound} onClick={toggleSound}><span>{copy("Звуки игры")}</span><strong className={styles.switch} data-on={sound} aria-hidden="true" /></button>
-            <button disabled={pending || !online} aria-pressed={viewer.sittingOut} onClick={() => command({ type: "sitOut", value: !viewer.sittingOut })}><span>{copy("Пропускать раздачи")}</span><strong className={styles.switch} data-on={viewer.sittingOut} aria-hidden="true" /></button>
+            {!tournament && <button disabled={pending || !online} aria-pressed={viewer.sittingOut} onClick={() => command({ type: "sitOut", value: !viewer.sittingOut })}><span>{copy("Пропускать раздачи")}</span><strong className={styles.switch} data-on={viewer.sittingOut} aria-hidden="true" /></button>}
             {!state.practice && !state.friendOnly && <button disabled={sharing || invited || state.seatsOpen < 1} onClick={inviteChat}>{copy(invited ? "Приглашение отправлено" : "Позвать игроков в чат Норы")} <span>↗</span></button>}
             {!state.practice && !state.friendOnly && <button disabled={sharing} onClick={invite}>{copy("Пригласить друга")} <span>↗</span></button>}
             {host ? <button className={styles.pauseButton} onClick={() => command({ type: "pause", value: !state.paused })}>{state.paused ? copy("Продолжать раздачи") : copy("Пауза после раздачи")}</button> : null}
-            <button className={styles.leaveButton} disabled={(!betweenHands && !state.practice) || pending || !online} onClick={cashOut}>{state.practice ? copy("Завершить тренировку") : copy("Забрать печеньки и выйти")}</button>
+            {!tournament && <button className={styles.leaveButton} disabled={(!betweenHands && !state.practice) || pending || !online} onClick={cashOut}>{state.practice ? copy("Завершить тренировку") : copy("Забрать печеньки и выйти")}</button>}
           </div>
-          {!betweenHands && !state.practice && <p className={styles.settingHint}>{copy("Выйти с печеньками можно после раздачи.")}</p>}
+          {!tournament && !betweenHands && !state.practice && <p className={styles.settingHint}>{copy("Выйти с печеньками можно после раздачи.")}</p>}
         </>}
         {drawerTab === "chat" && <div className={styles.chatPanel}>
         <div className={styles.feed}>{state.chat.filter((item) => !item.reaction).length ? state.chat.filter((item) => !item.reaction).map((item) => <p key={item.id}><b>{item.name}</b>{item.text}</p>) : <div className={styles.empty}>{copy("Сообщений пока нет")}</div>}</div>
         <form onSubmit={(event) => { event.preventDefault(); if (chat.trim()) { void command({ type: "chat", text: chat }); setChat(""); } }}><input value={chat} onChange={(event) => setChat(event.target.value)} maxLength={180} placeholder={copy("Сообщение за стол")} /><button>{copy("Отправить")}</button></form>
-        <div className={styles.history}><span>{copy("Последние раздачи")}</span>{state.history.map((entry) => <p key={entry.id}>{copy(entry.text)}<b>{entry.pot === undefined ? "" : `🍪 ${entry.pot.toLocaleString()}`}</b></p>)}</div>
+        <div className={styles.history}><span>{copy("Последние раздачи")}</span>{state.history.map((entry) => <p key={entry.id}>{copy(entry.text)}<b>{entry.pot === undefined ? "" : `${unit} ${entry.pot.toLocaleString()}`}</b></p>)}</div>
 
         </div>}
         {drawerTab === "players" && <div className={styles.playersPanel}>

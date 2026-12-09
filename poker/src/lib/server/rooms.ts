@@ -174,7 +174,7 @@ export async function commandRoom(roomCode: string, token: string, commandId: st
   });
 }
 
-export async function advanceRoom(roomCode: string, expectedVersion: number): Promise<RoomState> {
+export async function advanceRoom(roomCode: string, expectedVersion: number, nextSmallBlind?: number): Promise<RoomState> {
   return mutateRoom(roomCode, (room) => {
     if (room.version !== expectedVersion) return null;
     const hand = room.hand;
@@ -185,6 +185,10 @@ export async function advanceRoom(roomCode: string, expectedVersion: number): Pr
       return processDeadline(room, now);
     }
     if (hand?.street === "complete" && hand.nextHandAt && now >= hand.nextHandAt && !room.paused && room.players.filter((player) => !player.sittingOut && player.stack > 0).length >= 2) {
+      if (nextSmallBlind !== undefined) {
+        room.settings.smallBlind = nextSmallBlind;
+        room.settings.bigBlind = nextSmallBlind * 2;
+      }
       return processDeadline(room, now);
     }
     return null;
