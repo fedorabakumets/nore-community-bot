@@ -4863,7 +4863,21 @@ body:has(#app[data-screen="lk"]) { transition:background-color .48s ease,--music
   transition:opacity .48s ease;
 }
 .nora-profile-waves.is-playing { opacity:1; }
-.nora-profile-waves canvas[hidden] { display:none; }
+/* Own-profile waves are an actual small canvas anchored to the portrait,
+   not a masked full-screen canvas. It is behind the fading photo. */
+.nora-profile-wave-band {
+  position:absolute; inset:auto 0 -28px; width:100%;
+  height:min(48vh, 250px, calc(64% + 28px));
+  height:min(48dvh, 250px, calc(64% + 28px));
+  pointer-events:none; opacity:0; filter:var(--theme-wave-filter);
+  -webkit-mask-image:linear-gradient(to bottom,transparent,#000 38%,#000 63%,transparent);
+  mask-image:linear-gradient(to bottom,transparent,#000 38%,#000 63%,transparent);
+  transition:opacity .48s ease;
+}
+body.nora-profile-music #app[data-screen="lk"] .nora-profile-wave-band {
+  opacity:calc(.58 + var(--music-beat,0) * .28);
+}
+.nora-profile-waves canvas[hidden],.nora-profile-wave-band[hidden] { display:none; }
 .nora-profile-waves canvas {
   width:100%; height:100%; display:block; opacity:.57; filter:var(--theme-wave-filter);
   -webkit-mask-image:linear-gradient(to bottom,#000 0%,#000 60%,transparent 100%);
@@ -4900,7 +4914,7 @@ body.nora-profile-music :is(#app,#nora-swipe-preview)[data-screen="lk"] :is(.pro
 #sheet.nora-profile-music:has(#person-profile) > #dismiss { background-color:var(--profile-button); border-color:var(--profile-rule); }
 body.nora-profile-music:has(#app[data-screen="lk"])::after { background:var(--music-profile-base); }
 @media(prefers-reduced-motion:reduce) {
-  .nora-profile-waves,body:has(#app[data-screen="lk"]),#sheet:has(#person-profile) {transition:none}
+  .nora-profile-waves,.nora-profile-wave-band,body:has(#app[data-screen="lk"]),#sheet:has(#person-profile) {transition:none}
   :is(#app,#nora-swipe-preview)[data-screen="lk"] :is(.tg-profile-fields,.lk-group,.tg-profile-economy,.tg-profile-action-icon,.profile-track,.profile-track-toggle),
   #sheet #person-profile :is(.tg-profile-fields,.stat,.profile-track,.profile-track-toggle),#sheet #person-profile .person-actions button::before {transition:none}
 }

@@ -98,9 +98,9 @@ const NoraProfileWaves = (() => {
       }
       let oldCols=0,oldRows=0;
       return {
-        draw(time, energy=0, rings=[], beat=0) {
+        draw(time, energy=0, rings=[], beat=0, pixelBudget=420000) {
           const w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h||gl.isContextLost())return;
-          const dpr=Math.min(window.devicePixelRatio||1,1,Math.sqrt(420000/(w*h)));
+          const dpr=Math.min(window.devicePixelRatio||1,1,Math.sqrt(pixelBudget/(w*h)));
           const cw=Math.max(1,Math.round(w*dpr)),ch=Math.max(1,Math.round(h*dpr));
           if(canvas.width!==cw||canvas.height!==ch){canvas.width=cw;canvas.height=ch;}
           const ratio=cw/w,pitch=Math.max(4,Math.round(9*ratio)),cols=Math.ceil(cw/pitch)+1,rows=Math.ceil(ch/pitch)+2;
@@ -129,14 +129,16 @@ const NoraProfileWaves = (() => {
     s.host.classList.remove('nora-profile-music');
     s.element?.style.removeProperty('--music-energy');
     s.energy=0;s.beat=0;
-    s.layer.style.removeProperty('--music-beat');
+    s.wave.style.removeProperty('--music-beat');
     if(scene===s)syncTelegramPalette();
     s.running=false;cancelAnimationFrame(s.raf);s.raf=0;
     s.mediaObserver?.disconnect();
+    s.coverObserver?.disconnect();s.coverWatching=false;
     s.layer.classList.remove('is-playing');
     clearTimeout(s.removeTimer);
     const dispose=()=>{
       s.renderer?.destroy();s.layer.remove();
+      if(s.own)s.canvas.remove();
       if(scene===s)scene=null;
     };
     if(immediate)dispose();else s.removeTimer=setTimeout(dispose,520);
@@ -160,10 +162,14 @@ const NoraProfileWaves = (() => {
     }
     return rings;
   }
+  function canDraw(s) {
+    return s?.running&&!document.hidden&&s.onScreen&&!s.suppressWaves;
+  }
   function tick(s,now) {
     s.raf=0;
-    if(!s.running||s.videoPlaying||document.hidden)return;
-    if(!s.last||now-s.last>=1000/24-1){
+    if(!canDraw(s))return;
+    const frameRate=s.own&&s.videoPlaying?12:24;
+    if(!s.last||now-s.last>=1000/frameRate-1){
       if(s.renderer===undefined){
         try{s.renderer=renderer(s.canvas);}catch{s.renderer=null;}
         s.canvas.hidden=!s.renderer;
@@ -179,14 +185,15 @@ const NoraProfileWaves = (() => {
       s.energy+=(target-s.energy)*(1-Math.exp(-dt/(target>s.energy?.05:.16)));
       s.beat=quiet?0:Math.max(beat,s.beat*Math.exp(-dt/.105));
       if(!quiet)s.time+=dt*(1+s.energy*.32+s.beat*.65);
-      s.renderer?.draw(s.time,quiet?0:s.energy,quiet?[]:musicRings(s.track,seconds),s.beat);
+      const pixels=s.own?(s.videoPlaying?96000:180000):420000;
+      s.renderer?.draw(s.time,quiet?0:s.energy,quiet?[]:musicRings(s.track,seconds),s.beat,pixels);
       s.element?.style.setProperty('--music-energy',Math.max(s.energy*.45,s.beat).toFixed(3));
-      s.layer.style.setProperty('--music-beat',s.beat.toFixed(3));
+      s.wave.style.setProperty('--music-beat',s.beat.toFixed(3));
     }
     if(s.renderer&&!reduced.matches)s.raf=requestAnimationFrame(t=>tick(s,t));
   }
   function wake(s) {
-    if(!s||!s.running||s.videoPlaying||document.hidden||s.raf)return;
+    if(!canDraw(s)||s.raf)return;
     s.last=0;s.raf=requestAnimationFrame(t=>tick(s,t));
   }
   function syncVideo(s) {
@@ -195,18 +202,39 @@ const NoraProfileWaves = (() => {
     const profile=s.element.closest('#person-profile,.lk-screen');
     const video=profile?.querySelector('#profile-photo video[data-avatar-media],.person-photo video[data-avatar-media]');
     const viewer=document.querySelector('.avatar-viewer[open] video');
-    const playing=[video,viewer].some(media=>media&&!media.paused&&!media.ended);
-    if(playing===s.videoPlaying)return;
+    const viewerPlaying=Boolean(viewer&&!viewer.paused&&!viewer.ended);
+    const playing=viewerPlaying||Boolean(video&&!video.paused&&!video.ended);
+    const suppress=viewerPlaying||(!s.own&&playing);
+    if(playing===s.videoPlaying&&suppress===s.suppressWaves)return;
     s.videoPlaying=playing;
-    s.canvas.hidden=playing||!s.renderer;
+    s.suppressWaves=suppress;
+    s.canvas.hidden=suppress||s.renderer===null;
     cancelAnimationFrame(s.raf);s.raf=0;
     s.energy=0;s.beat=0;
-    s.layer.style.removeProperty('--music-beat');
+    s.wave.style.removeProperty('--music-beat');
     s.element.style.removeProperty('--music-energy');
-    if(!playing){
-      wake(s);
-      s.resumeAnalysis?.();
-    }
+    wake(s);
+    if(!playing)s.resumeAnalysis?.();
+  }
+  function bindCover(s, profile) {
+    if(!s.own)return;
+    const cover=profile.querySelector('.lk-photo-wrap');
+    if(cover===s.cover&&s.coverWatching)return;
+    s.cover=cover;
+    s.coverObserver?.disconnect();
+    s.coverWatching=false;
+    cancelAnimationFrame(s.raf);s.raf=0;
+    s.onScreen=false;
+    if(!cover){s.canvas.remove();return;}
+    cover.prepend(s.canvas);
+    s.coverObserver??=new IntersectionObserver(([entry])=>{
+      if(!s.running)return;
+      s.onScreen=entry.isIntersecting;
+      if(s.onScreen)wake(s);
+      else{cancelAnimationFrame(s.raf);s.raf=0;}
+    });
+    s.coverObserver.observe(s.canvas);
+    s.coverWatching=true;
   }
   function sync(element,playing,track=null,resumeAnalysis=null) {
     const person=element?.closest('#person-profile');
@@ -219,11 +247,13 @@ const NoraProfileWaves = (() => {
     if(scene?.host!==host&&scene)stopScene(scene,true);
     if(!scene){
       const layer=document.createElement('div');layer.className='nora-profile-waves';layer.setAttribute('aria-hidden','true');
-      const canvas=document.createElement('canvas');layer.append(canvas);
+      const canvas=document.createElement('canvas');
+      if(own){canvas.className='nora-profile-wave-band';canvas.setAttribute('aria-hidden','true');}
+      else layer.append(canvas);
       host.prepend(layer);
-      canvas.hidden=true;
-      scene={host,layer,canvas,renderer:undefined,raf:0,last:0,time:0,running:false,energy:0,beat:0,
-        element:null,track:null,videoPlaying:false,mediaObserver:null,resumeAnalysis:null};
+      scene={host,layer,canvas,own:Boolean(own),wave:own?canvas:layer,onScreen:!own,
+        renderer:undefined,raf:0,last:0,time:0,running:false,energy:0,beat:0,
+        element:null,track:null,videoPlaying:false,suppressWaves:false,mediaObserver:null,resumeAnalysis:null};
       canvas.addEventListener('webglcontextlost',event=>{
         event.preventDefault();
         if(scene?.layer!==layer)return;
@@ -231,13 +261,14 @@ const NoraProfileWaves = (() => {
       });
       canvas.addEventListener('webglcontextrestored',()=>{
         if(scene?.layer!==layer)return;
-        scene.renderer=undefined;
+        scene.renderer=undefined;scene.canvas.hidden=scene.suppressWaves;
         wake(scene);
       });
     }
     if(scene.element!==element)scene.element?.style.removeProperty('--music-energy');
     if(scene.track!==track){scene.beat=0;scene.energy=0;}
     scene.element=element;scene.track=track;scene.resumeAnalysis=resumeAnalysis;
+    bindCover(scene,own);
     if(scene.running){syncVideo(scene);return;}
     clearTimeout(scene.removeTimer);scene.running=true;host.classList.add('nora-profile-music');
     syncTelegramPalette();
