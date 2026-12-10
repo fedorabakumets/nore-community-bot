@@ -60,6 +60,7 @@ ACTION_LABELS: dict[str, str] = {
     "payment_approved": "Оплата подтверждена",
     "payment_rejected": "Оплата отклонена",
     "ticket_close": "Тикет закрыт",
+    "user_wallet_view": "Просмотр кошелька",
     "user_cookies": "Баланс 🍪",
     "user_add_cookies": "Начисление 🍪",
     "user_remove_cookies": "Списание 🍪",

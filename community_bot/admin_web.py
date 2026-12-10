@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import html
+import re
 import secrets
 import time
 from contextvars import ContextVar
@@ -50,8 +51,8 @@ from community_bot.admin_workspace import (
     member_field_permission,
     permitted,
 )
-from community_bot.helpers import has_permission, role_title, user_permissions
-from community_bot.permissions import PERM_ADMIN_PANEL, PERM_AUDIT
+from community_bot.helpers import can_manage_user, has_permission, role_title, user_permissions
+from community_bot.permissions import PERM_ADMIN_PANEL, PERM_AUDIT, PERM_USERS_COOKIES, PERM_USERS_WALLET_VIEW
 from community_bot.profile_fields import profile_age
 from community_bot.role_prefixes import prefix_for
 
@@ -262,6 +263,28 @@ class AdminBridge:
                 bot.session.middleware.register(item)
             bot._nora_admin_capture = True
 
+    async def wallet_view(self, actor, target_id, before=None):
+        from community_bot.economy import transaction_item
+
+        uid = actor['id']
+        # Recheck on every request, even with an open tab or a previously valid pagination cursor.
+        if (not await self.allowed(uid) or not await has_permission(self.db, self.settings, uid, PERM_USERS_WALLET_VIEW)
+                or not await can_manage_user(self.db, self.settings, uid, target_id)):
+            raise web.HTTPForbidden(text='Просмотр этого кошелька недоступен')
+        target = await self.db.get_user(target_id)
+        if not target:
+            raise web.HTTPNotFound(text='Участник не найден')
+        rows = await self.db.list_transactions(target_id, 21, before=before)
+        # Exclude raw notes/identifiers, other users' names, and payment details.
+        items = [transaction_item({**row, 'details': ''}, ('', '')) for row in rows[:20]]
+        items = [{key: item[key] for key in ('label', 'source', 'amount', 'date')} for item in items]
+        await self.db.log_admin_action(uid, 'user_wallet_view', str(target_id))
+        return {
+            'name': target['profile_name'] or target['telegram_name'] or target['username'] or str(target_id),
+            'balance': int(target['cookies']), 'debt': int(target['cookie_debt']), 'items': items,
+            'next_before': str(rows[19]['id']) if len(rows) == 21 else None,
+        }
+
     async def allowed(self, uid):
         return await miniapp_allowed(self.db, self.settings, uid) and await has_permission(
             self.db, self.settings, uid, PERM_ADMIN_PANEL,
@@ -435,6 +458,8 @@ class AdminBridge:
             tools.append({'section': 'overview', 'id': 'widget-notification-test',
                           'title': 'Отправить себе тестовый HTML Widget',
                           'description': 'Одно уведомление в личном чате с Норой', 'action': action})
+        see_wallet = permitted(session.permissions, (PERM_USERS_WALLET_VIEW,))
+        see_balance = see_wallet or permitted(session.permissions, (PERM_USERS_COOKIES,))
         # Keep role assignment beside the profile it belongs to, including the return path.
         for mid, output in zip(session.visible, cards, strict=True):
             markup = session.cards[mid].get('markup')
@@ -456,9 +481,13 @@ class AdminBridge:
                         'age': profile_age(member),
                         'banned': banned,
                         'ban_until': ban_state.get('until') if banned else None,
-                        **{key: member.get(key) for key in ('username', 'cookies', 'reputation', 'hate_shields',
+                        **{key: member.get(key) for key in ('username', 'reputation', 'hate_shields',
                                                          'warnings', 'moderator_note')},
                     }
+                    if see_balance:
+                        output['member']['cookies'] = member['cookies']
+                    if see_wallet:
+                        output['member']['wallet_view'] = True
                     actions = [('remove_cookies', 'Списать печеньки', '')]
                     if self.settings.community_chat_id and uid != session.uid and not self.settings.is_owner(uid):
                         actions.extend((key, label, 'danger' if key == 'ban' else '')
@@ -490,7 +519,7 @@ class AdminBridge:
                 form_target = {
                     'id': target_id,
                     'name': target['profile_name'] or target['telegram_name'] or target['username'] or str(target_id),
-                    'cookies': target['cookies'],
+                    **({'cookies': target['cookies']} if see_balance else {}),
                     'reputation': target['reputation'],
                     'warnings': target['warnings'],
                 }
@@ -781,6 +810,15 @@ async def handle(request, operation):
 
 async def panel(request):
     return await handle(request, lambda bridge: bridge.open(request['actor']))
+
+
+async def wallet_view(request):
+    target_id = int(request.match_info['user_id'])
+    before_raw = request.query.get('before')
+    if before_raw is not None and (not re.fullmatch(r'[1-9][0-9]{0,17}', before_raw)):
+        return web.json_response({'error': 'Некорректная страница истории'}, status=400)
+    before = int(before_raw) if before_raw is not None else None
+    return await handle(request, lambda bridge: bridge.wallet_view(request['actor'], target_id, before))
 
 
 async def audit_view(request):

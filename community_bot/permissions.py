@@ -10,6 +10,7 @@ PERM_TICKETS = "tickets"
 PERM_ROLES_ASSIGN = "roles.assign"
 PERM_ROLES_EDIT = "roles.edit"
 PERM_USERS_EDIT = "users.edit"
+PERM_USERS_WALLET_VIEW = "users.wallet.view"
 PERM_USERS_COOKIES = "users.cookies"
 PERM_MUTE = "mod.mute"
 PERM_WARN = "mod.warn"
@@ -41,6 +42,7 @@ PERMISSIONS: tuple[tuple[str, str], ...] = (
     (PERM_ROLES_ASSIGN, "Назначать роли людям"),
     (PERM_ROLES_EDIT, "Создавать и править роли"),
     (PERM_USERS_EDIT, "Править профили"),
+    (PERM_USERS_WALLET_VIEW, "Просмотр кошельков"),
     (PERM_USERS_COOKIES, "Начислять 🍪"),
     (PERM_MUTE, "Мут"),
     (PERM_WARN, "Варны"),

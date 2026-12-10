@@ -60,7 +60,7 @@
 }
 .nora-bank-inline { justify-content:flex-start }
 .nora-bank .nora-bank-link { color:var(--bank-text);flex-shrink:0 }
-:is(#app,#nora-swipe-preview) .nora-bank-day h3 {
+:is(#app,#nora-swipe-preview,#sheet) .nora-bank-day h3 {
   margin:0;font:650 12px/1.4 system-ui,sans-serif;color:var(--bank-muted);padding:11px 0 2px;
 }
 .nora-bank-day ul { list-style:none;margin:0;padding:0 }

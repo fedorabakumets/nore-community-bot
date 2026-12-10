@@ -816,6 +816,7 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
             await app['admin_bridge'].dispatcher.storage.close()
         app.on_cleanup.append(close_admin)
     app.router.add_get('/api/admin', admin_web.panel)
+    app.router.add_get(r'/api/admin/wallet/{user_id:[1-9][0-9]{0,17}}', admin_web.wallet_view)
     app.router.add_post('/api/admin/audit/view', admin_web.audit_view)
     app.router.add_post('/api/admin/reset', admin_web.reset)
     app.router.add_post('/api/admin/action', admin_web.action)

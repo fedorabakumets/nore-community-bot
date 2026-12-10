@@ -1920,7 +1920,8 @@ async def admin_manage_user(callback: CallbackQuery, db: Database, settings: Set
     actor_role = await _admin_callback(callback, db, settings)
     if not callback.data or not callback.message or not actor_role:
         return
-    if not permitted(await user_permissions(db, settings, callback.from_user.id), MEMBER_PERMISSIONS):
+    permissions = await user_permissions(db, settings, callback.from_user.id)
+    if not permitted(permissions, MEMBER_PERMISSIONS):
         await callback.answer("Недостаточно прав.", show_alert=True)
         return
     user_id = int(callback.data.rsplit(":", 1)[1])
@@ -1932,14 +1933,19 @@ async def admin_manage_user(callback: CallbackQuery, db: Database, settings: Set
         await callback.answer("Нельзя редактировать пользователя с равной или более высокой ролью.", show_alert=True)
         return
     name = user["profile_name"] or user["telegram_name"] or user["username"] or f"ID {user_id}"
+    from community_bot.permissions import PERM_USERS_COOKIES, PERM_USERS_WALLET_VIEW
+
     note = str(user.get("moderator_note") or "").strip() or "нет"
+    balance = f"Баланс: <b>{user['cookies']} 🍪</b>\n" if permitted(
+        permissions, (PERM_USERS_COOKIES, PERM_USERS_WALLET_VIEW),
+    ) else ""
     await callback.answer()
     await callback.message.edit_text(
         f"👤 <b>{html.escape(str(name))}</b> · <code>{user_id}</code>\n"
         f"Роль: {html.escape(await role_title(db, str(user['role'])))}\n"
         f"Репутация: <b>{user['reputation']}</b> · щиты {int(user.get('hate_shields') or 0)}\n"
         f"Возраст: {profile_age(user) or 'не указан'}\n"
-        f"Баланс: <b>{user['cookies']} 🍪</b>\n"
+        f"{balance}"
         f"Предупреждения: <b>{user['warnings']}</b>\n"
         f"Заметка: {html.escape(note)}\n\n"
         "Что изменить?",

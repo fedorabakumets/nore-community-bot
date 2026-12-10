@@ -303,5 +303,5 @@ window.NoraCabinet=(()=>{
     finally{pending=false}
   });
   function refreshCurrent(){if(tab==='notices')loadNotices()}
-  return {profileScreen,transferForm,reloadNotices:loadNotices,refreshCurrent,syncHistory,header,walletScreen,historyScreen,noticesScreen,parent,showHelp};
+  return {profileScreen,transferForm,reloadNotices:loadNotices,refreshCurrent,syncHistory,header,walletScreen,historyScreen,noticesScreen,parent,showHelp,walletTransactions:transactionList};
 })();

@@ -863,3 +863,98 @@ async def test_journal_permission_does_not_grant_moderation_and_rsvp_returns_inl
     assert view['workspace']['screen'] == 'admin:system'
     assert view['workspace']['rsvp_stake']['value'] == '12'
     assert (await env.db.recent_admin_actions(1))[0]['action'] == 'rsvp_stake'
+
+
+async def test_wallet_view_endpoint_checks_granular_access_and_redacts_details(env):
+    from aiohttp.test_utils import TestClient, TestServer
+
+    from community_bot.admin_web import wallet_view
+    from community_bot.miniapp import protection
+    from community_bot.permissions import PERM_ADMIN_PANEL, PERM_USERS_COOKIES, PERM_USERS_WALLET_VIEW
+    from tests.test_chess_open import auth
+
+    env.settings.bot_token = 'test-token'
+    for uid, role in ((8, 'admin'), (9, 'moderator'), (10, 'member'), (11, 'member'), (12, 'member')):
+        await env.db.ensure_user(uid, telegram_name=f'Тест {uid}')
+        await env.db.set_role(uid, role)
+    for uid in (7, 8, 9, 10, 11, 12):
+        await env.db.update_profile(uid, 'profile_name', f'Тест {uid}')
+        await env.db.update_profile(uid, 'birth_date', '2000-01-01')
+    await env.db.create_staff_role('wallet_read_fixture', 'Наблюдатель', 39, [PERM_ADMIN_PANEL, PERM_USERS_WALLET_VIEW])
+    await env.db.set_role(11, 'wallet_read_fixture')
+    await env.db.create_staff_role('wallet_write_fixture', 'Кассир', 39, [PERM_ADMIN_PANEL, PERM_USERS_COOKIES])
+    await env.db.set_role(12, 'wallet_write_fixture')
+
+    for _ in range(22):
+        await env.db.add_cookies(10, 17, 'transfer', 'from:87654321')
+    await env.db.execute('UPDATE users SET cookie_debt=29 WHERE user_id=10')
+    await env.db.execute('UPDATE users SET profile_private=1 WHERE user_id=10')
+
+    app = web.Application(middlewares=[protection])
+    app['settings'], app['db'], app['admin_bridge'] = env.settings, env.db, env.bridge
+    app.router.add_get(r'/api/admin/wallet/{user_id:[1-9][0-9]{0,17}}', wallet_view)
+    async with TestClient(TestServer(app)) as client:
+        url = '/api/admin/wallet/10'
+        assert (await client.get(url)).status == 401
+        for uid in (9, 10, 12):
+            assert (await client.get(url, headers=auth(uid))).status == 403
+        assert (await client.get('/api/admin/wallet/7', headers=auth(8))).status == 403
+        assert (await client.get('/api/admin/wallet/8', headers=auth(7))).status == 200
+        assert (await client.get(url, headers=auth(11))).status == 200
+        response = await client.get(url, headers=auth(8))
+        assert response.status == 200 and response.headers['Cache-Control'] == 'no-store'
+        wallet = await response.json()
+        assert wallet['balance'] == 374 and wallet['debt'] == 29
+        assert len(wallet['items']) == 20
+        assert all(item['amount'] == 17 and item['label'] == 'Перевод получен' for item in wallet['items'])
+        assert '87654321' not in json.dumps(wallet) and 'from:' not in json.dumps(wallet)
+        next_url = url + '?before=' + wallet['next_before']
+        page = await (await client.get(next_url, headers=auth(8))).json()
+        assert len(page['items']) == 2 and page['next_before'] is None
+        assert (await client.get(url + '?before=-1', headers=auth(8))).status == 400
+        assert (await client.post(url, json={'amount': 100}, headers=auth(8))).status == 405
+        await env.db.set_role(8, 'moderator')
+        assert (await client.get(next_url, headers=auth(8))).status == 403
+
+    assert (await env.db.get_user(10))['cookies'] == 374
+    assert len(await env.db.list_transactions(10, 100)) == 22
+    audit = await env.db.fetchall(
+        'SELECT actor_id,target,details FROM admin_audit_log WHERE action=?', ('user_wallet_view',),
+    )
+    assert {row['actor_id'] for row in audit} == {7, 8, 11}
+    assert all(not row['details'] for row in audit)
+    assert not env.telegram.calls
+
+
+async def test_wallet_view_permission_reaches_member_card_without_granting_edit(env):
+    from community_bot.permissions import PERM_ADMIN_PANEL, PERM_USERS_WALLET_VIEW
+
+    await env.db.set_role(8, 'moderator')
+    await env.db.create_staff_role('wallet_read_fixture', 'Наблюдатель', 39, [PERM_ADMIN_PANEL, PERM_USERS_WALLET_VIEW])
+    await env.db.ensure_user(10, telegram_name='Проверяющий')
+    await env.db.set_role(10, 'wallet_read_fixture')
+
+    for uid, expected in ((7, True), (8, False), (10, True)):
+        actor = {'id': uid, 'first_name': 'Тест'}
+        root = await env.bridge.open(actor)
+        people = next(item for item in root['workspace']['navigation'] if item['id'] == 'people')
+        view = await env.bridge.action(actor, {'action': people['action'], 'version': root['version']})
+        tool = next(item for item in view['workspace']['tools'] if item['id'] == 'directory')
+        view = await env.bridge.action(actor, {'action': tool['action'], 'version': view['version']})
+        view = await env.bridge.action(actor, button(view, 'Участник 9'))
+        card = view['cards'][0]
+        assert bool(card['member'].get('wallet_view')) is expected
+        assert ('cookies' in card['member']) is expected
+        assert ('Баланс:' in card['html']) is expected
+        edits = [b for row in card['buttons'] for b in row if b['group'] == 'wallet']
+        assert bool(edits) is (uid == 7)
+
+async def test_wallet_view_is_a_separate_toggle_in_role_editor(env):
+    view = await click(env, await env.bridge.open(env.actor), 'Люди')
+    for label in ('Права', 'Список ролей', 'Тестер'):
+        view = await click(env, view, label)
+    view = await click(env, view, 'Просмотр кошельков')
+    permissions = (await env.db.get_staff_role('tester'))['permissions']
+    assert 'users.wallet.view' in permissions and 'users.cookies' not in permissions
+    await click(env, view, 'Просмотр кошельков')
+    assert 'users.wallet.view' not in (await env.db.get_staff_role('tester'))['permissions']

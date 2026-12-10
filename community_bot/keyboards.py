@@ -202,7 +202,7 @@ def admin_people_keyboard(permissions: list[str]) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
     if _allow(permissions, "roles.assign") or _allow(permissions, "roles.edit"):
         rows.append([ibtn("👥 Права", "admin:roles")])
-    if _allow(permissions, "users.edit") or _allow(permissions, "users.cookies"):
+    if any(_allow(permissions, key) for key in ("users.edit", "users.cookies", "users.wallet.view")):
         rows.append([ibtn("👤 Профили и 🍪", "admin:users", STYLE_FUN)])
         rows.append([ibtn("🔎 Найти человека", "admin:search")])
     rows.append([ibtn("💤 Инактив", "admin:inactive")])

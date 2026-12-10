@@ -149,10 +149,15 @@ window.NoraAdmin = (() => {
         <small>ID ${esc(member.id)}${member.age ? ` · ${number(member.age)} ${plural(member.age,NoraI18n.t("год"),NoraI18n.t("года"),NoraI18n.t("лет"))}` : ''}</small>${status}
       </div></div>
       <div class="adm-member-metrics">
-        <section><h3>${NoraI18n.html("Печеньки")}</h3><strong>${number(member.cookies)}</strong>
+        ${member.cookies != null || wallet.length || member.wallet_view ? `<section>
+          <h3>${NoraI18n.html("Печеньки")}</h3>
+          ${member.cookies != null ? `<strong>${number(member.cookies)}</strong>` : ''}
           ${['cookies', 'add_cookies', 'remove_cookies'].includes(kind) ? editor :
-            !editing && wallet.length ? `<div class="adm-member-buttons">${wallet.map(button).join('')}</div>` : ''}
-        </section>
+            !editing && (wallet.length || member.wallet_view) ? `<div class="adm-member-buttons">
+              ${member.wallet_view ? `<button type="button" class="adm-quiet" data-adm-wallet="${esc(member.id)}" ${disabled()}>
+                ${NoraI18n.html("Открыть кошелёк")}</button>` : ''}
+              ${wallet.map(button).join('')}</div>` : ''}
+        </section>` : ''}
         <section><h3>${NoraI18n.html("Репутация")}</h3><strong>${number(member.reputation)}</strong>
           <small>${NoraI18n.html("Щиты:")} ${number(member.hate_shields)}</small>
           ${kind === 'rep' ? editor :
@@ -165,6 +170,48 @@ window.NoraAdmin = (() => {
           !editing && moderation.length ? `<div class="adm-member-buttons">${moderation.map(button).join('')}</div>` : ''}
         ${member.moderator_note ? `<p class="adm-member-note"><b>${NoraI18n.html("Заметка модератора")}</b>${esc(member.moderator_note)}</p>` : ''}
       </section></section>${editing ? '' : controls(tools)}`;
+  }
+  function openMemberWallet(id) {
+    if (tab !== 'admin' || !/^\d+$/.test(id)) return;
+    sheet(`<div class="nora-bank" data-adm-wallet-sheet><span class="eyebrow">${NoraI18n.html("Только просмотр")}</span>
+      <h2>${NoraI18n.html("Кошелёк")}</h2><p class="nora-bank-note" role="status">${NoraI18n.html("Загружаем операции…")}</p></div>`);
+    const host = $('[data-adm-wallet-sheet]'), dialog = $('#sheet');
+    const active = () => dialog.open && host.isConnected && tab === 'admin';
+    dialog.addEventListener('close', () => { if (!dialog.open) host.remove(); }, {once:true});
+    const rows = [];
+    async function read(before) {
+      try {
+        const {name, balance, debt, items, next_before: next} = await api('admin/wallet/' + id + (before ? '?before=' + before : ''));
+        if (!active()) return;
+        rows.push(...items);
+        host.innerHTML = `<span class="eyebrow">${NoraI18n.html("Только просмотр")}</span>
+          <h2>${NoraI18n.html("Кошелёк")} · ${esc(name)}</h2>
+          <div class="nora-bank-balance"><span>${NoraI18n.html("Доступно")}</span><strong>${number(balance)} 🍪</strong></div>
+          ${debt ? `<p class="nora-bank-debt">${NoraI18n.html("Просроченный долг ·")} ${number(debt)} 🍪</p>` : ''}
+          <div class="nora-bank-panel nora-bank-ledger" aria-label="${NoraI18n.html("Операции кошелька")}">
+            ${rows.length ? NoraCabinet.walletTransactions(rows) : `<p class="nora-bank-empty">${NoraI18n.html("Операций пока нет.")}</p>`}
+          </div>${next ? `<button type="button" class="secondary nora-bank-more" data-adm-wallet-more>
+            ${NoraI18n.html("Показать ещё")}</button>` : ''}`;
+        const more = host.querySelector('[data-adm-wallet-more]');
+        if (more) more.onclick = () => { more.disabled = true; void read(next); };
+      } catch (e) {
+        if (!active()) return;
+        // Don't leave previously fetched private data visible if access has been revoked.
+        if ([401,403,404].includes(e.status) || !before) {
+          rows.length = 0;
+          host.replaceChildren();
+        }
+        const warning = document.createElement('p');
+        warning.className = 'nora-bank-note';
+        warning.setAttribute('role','alert');
+        warning.textContent = e.message;
+        host.querySelector('[role="alert"]')?.remove();
+        host.append(warning);
+        const more = host.querySelector('[data-adm-wallet-more]');
+        if (more) more.disabled = false;
+      }
+    }
+    void read(null);
   }
   function card(c) {
     if (c.member) return `<div class="adm-card">${memberCard(c.member, c.buttons)}</div>`;
@@ -470,6 +517,7 @@ window.NoraAdmin = (() => {
   });
   document.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.admWallet) { openMemberWallet(b.dataset.admWallet); return; }
     if (b.dataset.admIdentity) {
       const id = b.dataset.admIdentity, open = !expandedPeople.has(id);
       if (open) expandedPeople.add(id); else expandedPeople.delete(id);
