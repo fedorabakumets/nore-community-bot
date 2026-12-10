@@ -2,6 +2,9 @@
 window.NoraPet = (() => {
   let seenPet;
   let seenStage;
+  let selectedTab = 'care';
+  const petTabs = ['care', 'abilities', 'development'];
+  const petLabel = (ru, en) => esc(NoraI18n.language === 'en' ? en : ru);
   const status = {locked: NoraI18n.t("Заблокировано"), open: NoraI18n.t("Открыто"), available: NoraI18n.t("Доступно"), received: NoraI18n.t("Получено")};
   const species = new Set(['cat', 'dog', 'dragon', 'fox', 'raccoon']);
 
@@ -55,7 +58,7 @@ window.NoraPet = (() => {
   }
 
   function meter(label, value, key) {
-    return '<div class="pet2-meter"><div><span>' + label + '</span>' + question(key, label)
+    return '<div class="pet2-meter" data-pet-meter="' + key + '" data-low="' + (key !== 'mood' && value < (data.pet.min_needs || 50)) + '"><div><span>' + label + '</span>' + question(key, label)
       + '<b>' + number(value) + '</b></div><progress max="100" value="' + value + '" aria-label="' + label
       + '"></progress></div>';
   }
@@ -162,41 +165,66 @@ window.NoraPet = (() => {
       const item = products[sku];
       return item?.buyable && item.price ? number(item.price) + ' 🍪' : NoraI18n.t("Магазин");
     }
-    return '<h1 class="desktop-page-title">' + NoraI18n.html("Питомец") + '</h1><div class="pet2"><section class="card pet2-profile">'
-      + '<div class="pet2-identity"><div class="pet2-art">' + art + '</div><div class="pet2-name">'
-      + '<p>' + esc(NoraI18n.t(p.species_label)) + ' · ' + age + (" " + NoraI18n.html("дн. вместе") + "</p><h2>")
-      + NoraPrefix(p.prefix) + esc(p.name) + '</h2><p>' + (away ? NoraI18n.t("В походе") : p.sleeping ? NoraI18n.t("Спит") : careLocked ? NoraI18n.t("Нужен уход") : NoraI18n.t("Бодрствует"))
-      + '</p></div><button class="text-btn" id="rename-pet"' + (p.enabled && !careLocked ? '' : ' disabled')
-      + (">" + NoraI18n.html("Имя") + "</button></div><div class=\"pet2-rank\"><strong>") + esc(NoraI18n.t(d.level_name)) + NoraI18n.t(" · ур. ") + d.level
-      + '</strong>' + question('levels', NoraI18n.t("Основные уровни")) + ("<span>" + NoraI18n.html("Этап") + " ") + d.stage + ' / ' + d.stages.length
-      + '</span></div><div class="pet2-meters">' + meter(NoraI18n.t("Сытость"), p.hunger, 'hunger') + meter(NoraI18n.t("Вода"), p.thirst, 'thirst')
-      + meter(NoraI18n.t("Настроение"), p.mood, 'mood') + '</div></section>'
-      + (!p.enabled ? ("<p class=\"sub\">" + NoraI18n.html("Функции питомца временно выключены администрацией.") + "</p>") : '')
-      + (careLocked ? ("<p class=\"sub pet2-note\" role=\"status\">" + NoraI18n.html("🔒 Питомцу нужен уход: сытость и вода должны быть от") + " ")
-        + number(p.min_needs || 50) + (NoraI18n.html(". Доступ к походам, поглаживанию, Норе ИИ и загрузкам восстановится после кормления.") + "</p>") : '')
-      + '<section class="card pet2-panel pet2-care"><div class="pet2-heading">' + section(NoraI18n.t("Уход"), 'care')
-      + ("<button class=\"text-btn\" data-open-pet-shop>" + NoraI18n.html("Магазин") + "</button></div><div class=\"pet2-actions\">")
-      + action('food', NoraI18n.t("Покормить"), NoraI18n.t("+20 · порций ") + number(p.food_units), !p.enabled || !p.food_units || p.hunger >= 100)
-      + action('water', NoraI18n.t("Напоить"), NoraI18n.t("+20 · порций ") + number(p.water_units), !p.enabled || !p.water_units || p.thirst >= 100)
-      + petGameButton(NoraI18n.t("Погладить"), !p.enabled || careLocked || away)
+    const L = petLabel;
+    const min = p.min_needs || 50;
+    const headline = !p.enabled ? L('Функции временно отключены', 'Pet features temporarily disabled')
+      : away ? L('Питомец в походе', 'Your pet is away')
+      : p.hunger < min && p.thirst < min ? L('Нужны еда и вода', 'Needs food and water')
+      : p.hunger < min ? L('Питомец голоден', 'Your pet is hungry')
+      : p.thirst < min ? L('Питомец хочет пить', 'Your pet is thirsty')
+      : careLocked ? L('Питомцу нужен уход', 'Your pet needs care')
+      : p.mood >= 100 ? L('Питомец счастлив', 'Your pet is happy')
+      : L('С питомцем всё хорошо', 'Your pet is doing well');
+    const hint = !p.enabled ? L('Функции отключены администрацией.', 'Disabled by the administration.')
+      : away ? trip : careLocked ? L('Восстанови сытость и воду до ', 'Restore food and water to ') + number(min) + '%'
+      : L('Заботься о питомце каждый день', 'Take care of your pet every day');
+    const tabs = [
+      ['care', L('Уход', 'Care')],
+      ['abilities', L('Способности', 'Abilities')],
+      ['development', L('Развитие', 'Progress')],
+    ];
+    const tabBar = '<div class="pet2-tabs" role="group" aria-label="' + L('Разделы питомца', 'Pet sections') + '">'
+      + tabs.map(([key,label]) => '<button type="button" data-pet-tab="' + key + '" aria-pressed="' + (selectedTab === key) + '">' + label + '</button>').join('') + '</div>';
+    const panel = (key, content) => '<div class="pet2-tab-panel" data-pet-panel="' + key + '"' + (selectedTab === key ? '' : ' hidden') + '>' + content + '</div>';
+    const quick = (kind, emoji, label, detail, disabled) => '<button type="button" class="secondary pet2-quick" data-pet-action="' + kind + '"' + (disabled ? ' disabled' : '') + '><span class="pet2-quick-icon" aria-hidden="true">' + emoji + '</span><strong>' + label + '</strong><small>' + detail + '</small></button>';
+    const quickSupply = (kind, emoji, label, units, value, sku) => {
+      if (p.enabled && value < 100 && !units) return '<button type="button" class="secondary pet2-quick" data-product="' + sku + '"><span class="pet2-quick-icon" aria-hidden="true">' + emoji + '</span><strong>' + label + '</strong><small>' + supplyPrice(sku) + '</small></button>';
+      return quick(kind, emoji, label, value >= 100 ? L('Полный запас', 'Full') : '+20 · ' + number(units) + ' ' + L('порций', 'servings'), !p.enabled || !units || value >= 100);
+    };
+    const stroke = '<button type="button" class="secondary pet2-quick" data-play-with-pet' + (!p.enabled || careLocked || away || p.mood >= 100 ? ' disabled' : '') + '><span class="pet2-quick-icon" aria-hidden="true">❤️</span><strong>' + L('Погладить', 'Pet') + '</strong><small>' + (p.mood >= 100 ? L('Счастлив', 'Happy') : L('В Норе ↗', 'In Nora ↗')) + '</small></button>';
+    const care = '<section class="card pet2-panel pet2-care"><div class="pet2-heading">' + section(NoraI18n.t("Уход"), 'care')
+      + '<button class="text-btn" data-open-pet-shop>' + NoraI18n.html("Магазин") + '</button></div><div class="pet2-quick-actions">'
+      + quickSupply('food','🍖',L('Покормить','Feed'),p.food_units,p.hunger,'pet_meal')
+      + quickSupply('water','💧',L('Напоить','Give water'),p.water_units,p.thirst,'pet_drink') + stroke + '</div>'
+      + '<div class="pet2-shop"><button class="text-btn" data-product="pet_meal">' + NoraI18n.html("Обед ·") + ' ' + supplyPrice('pet_meal')
+      + '</button><button class="text-btn" data-product="pet_drink">' + NoraI18n.html("Поилка ·") + ' ' + supplyPrice('pet_drink') + '</button></div></section>'
+      + '<section class="card pet2-panel pet2-trip"><div class="pet2-heading">' + section(L('Поход','Expedition'), 'expedition') + '</div>'
       + (away ? action('return', NoraI18n.t("Вернуть из похода"), NoraI18n.t("Без награды · ") + trip, false)
         : action('expedition', NoraI18n.t("В поход"), trip, !p.enabled || careLocked))
-      + ("</div><div class=\"pet2-shop\"><button class=\"text-btn\" data-product=\"pet_meal\">" + NoraI18n.html("Обед ·") + " ") + supplyPrice('pet_meal')
-      + ("</button><button class=\"text-btn\" data-product=\"pet_drink\">" + NoraI18n.html("Поилка ·") + " ") + supplyPrice('pet_drink') + '</button></div>'
-      + (p.last_find ? ("<p class=\"sub pet2-note\">" + NoraI18n.html("Последняя находка ·") + " ") + esc(NoraI18n.server(p.last_find)) + '</p>' : '') + '</section>'
-      + '<section class="card pet2-panel pet2-development"><div class="pet2-heading">' + section(NoraI18n.t("Путь развития"), 'stage')
+      + (p.last_find ? '<p class="sub pet2-note">' + NoraI18n.html("Последняя находка ·") + ' ' + esc(NoraI18n.server(p.last_find)) + '</p>' : '') + '</section>';
+    const ability = (icon,title,desc,topic,level) => '<button type="button" class="pet2-ability" data-pet-help="' + topic + '"><span class="pet2-ability-icon" aria-hidden="true">' + icon + '</span><span class="pet2-ability-copy"><strong>' + title + '</strong><small>' + desc + '</small></span><span class="pet2-ability-state">' + (d.level < level ? L('Уровень ', 'Level ') + level + ' · 🔒' : !p.enabled || careLocked || (away && level > 1) ? L('Недоступно','Unavailable') : L('Доступно','Available')) + ' ›</span></button>';
+    const abilities = '<section class="card pet2-panel"><div class="pet2-heading"><h2>' + L('Способности','Abilities') + '</h2></div><div class="pet2-ability-list">'
+      + ability('✦',L('Нора ИИ','Nora AI'),L('Общение и ответы на вопросы','Chat and answers'),'ai',2)
+      + ability('◉',L('Голосовые и кружки','Voice and video messages'),L('Распознавание и перевод','Transcription and translation'),'speech',2)
+      + ability('↓',L('Загрузчик видео','Video downloader'),L('Видео по ссылке','Download by link'),'video',3)
+      + '</div></section><section class="card pet2-panel"><div class="pet2-heading">' + section(L('Уровни питомца','Pet levels'),'levels') + '</div>' + levelCards(d) + '</section>';
+    const progress = '<section class="card pet2-panel pet2-development"><div class="pet2-heading">' + section(NoraI18n.t("Путь развития"), 'stage')
       + '<span>' + (next ? d.xp + '/' + d.rules.stage_xp + ' XP' : NoraI18n.t("Максимум")) + question('xp', NoraI18n.t("Опыт")) + '</span></div>'
-      + ("<ol class=\"pet2-route\" aria-label=\"" + NoraI18n.html("Этапы развития") + "\">") + path(d) + '</ol><p class="sub pet2-note">'
+      + (next ? '<progress max="' + d.rules.stage_xp + '" value="' + d.xp + '" aria-label="XP"></progress>' : '')
+      + '<ol class="pet2-route" aria-label="' + NoraI18n.html("Этапы развития") + '">' + path(d) + '</ol><p class="sub pet2-note">'
       + (next ? NoraI18n.t("Следующая награда · ") + esc(NoraI18n.t(next.label)) : NoraI18n.t("Все уровни открыты")) + '</p>'
-      + levelCards(d)
-      + (saved.length ? '<div class="pet2-rewards">' + saved.map(s => '<div><span>' + esc(NoraI18n.t(s.label))
-        + '</span>' + rewardButton(s, p) + '</div>').join('') + '</div>' : '') + '</section>'
+      + (saved.length ? '<div class="pet2-rewards">' + saved.map(s => '<div><span>' + esc(NoraI18n.t(s.label)) + '</span>' + rewardButton(s, p) + '</div>').join('') + '</div>' : '') + '</section>'
       + (next ? '<section class="card pet2-panel"><div class="pet2-heading">' + section(NoraI18n.t("Задания на сегодня"), 'quests') + '</div>'
-      + '<ul class="pet2-quests">' + quests(d) + '</ul><div class="pet2-daily"><strong>' + d.daily_xp + '/'
-      + d.rules.daily_xp + ' XP</strong><span data-pet-reset="' + esc(d.reset_at) + '"></span></div>'
-      + ("<details class=\"pet2-milestones\"><summary>" + NoraI18n.html("Многодневная активность") + "</summary><p>" + NoraI18n.html("Сообщения ·") + " ")
-      + milestones + '</p></details></section>' : '') + '<button class="secondary pet2-guide" data-pet-help="all">'
-      + (NoraI18n.html("Справка о питомце") + " <span aria-hidden=\"true\">?</span></button></div>");
+      + '<ul class="pet2-quests">' + quests(d) + '</ul><div class="pet2-daily"><strong>' + d.daily_xp + '/' + d.rules.daily_xp + ' XP</strong><span data-pet-reset="' + esc(d.reset_at) + '"></span></div>'
+      + '<details class="pet2-milestones"><summary>' + NoraI18n.html("Многодневная активность") + '</summary><p>' + NoraI18n.html("Сообщения ·") + ' ' + milestones + '</p></details></section>' : '');
+    return '<h1 class="desktop-page-title">' + NoraI18n.html("Питомец") + '</h1><div class="pet2 pet2-refresh"><section class="card pet2-profile">'
+      + '<div class="pet2-identity"><div class="pet2-name"><p>' + esc(NoraI18n.t(p.species_label)) + ' · ' + age + ' ' + NoraI18n.html("дн. вместе") + '</p><h2>' + NoraPrefix(p.prefix) + esc(p.name) + '</h2></div>'
+      + '<button type="button" class="text-btn" id="rename-pet"' + (p.enabled && !careLocked ? '' : ' disabled') + '>' + NoraI18n.html("Имя") + '</button></div>'
+      + '<div class="pet2-hero"><div class="pet2-art">' + art + '</div><div class="pet2-rank"><strong>' + esc(NoraI18n.t(d.level_name)) + ' · ' + L('ур.','lvl.') + ' ' + d.level + '</strong>' + question('levels', NoraI18n.t("Основные уровни")) + '</div></div>'
+      + '<div class="pet2-status" data-needs-care="' + careLocked + '" role="status"><strong>' + headline + '</strong><small>' + hint + '</small></div>'
+      + '<div class="pet2-meters">' + meter(NoraI18n.t("Сытость"), p.hunger, 'hunger') + meter(NoraI18n.t("Вода"), p.thirst, 'thirst') + meter(NoraI18n.t("Настроение"), p.mood, 'mood') + '</div></section>'
+      + tabBar + panel('care',care) + panel('abilities',abilities) + panel('development',progress)
+      + '<button class="secondary pet2-guide" data-pet-help="all">' + NoraI18n.html("Справка о питомце") + ' <span aria-hidden="true">?</span></button></div>';
   }
 
   function sheetHead(title) {
@@ -245,6 +273,17 @@ window.NoraPet = (() => {
   }
 
   document.addEventListener('click', event => {
+    const tabButton = event.target.closest('[data-pet-tab]');
+    if (tabButton && petTabs.includes(tabButton.dataset.petTab)) {
+      selectedTab = tabButton.dataset.petTab;
+      const root = tabButton.closest('.pet2-refresh');
+      if (root) {
+        root.querySelectorAll('[data-pet-tab]').forEach(el => el.setAttribute('aria-pressed', String(el.dataset.petTab === selectedTab)));
+        root.querySelectorAll('[data-pet-panel]').forEach(el => { el.hidden = el.dataset.petPanel !== selectedTab; });
+        clock();
+      }
+      return;
+    }
     const button = event.target.closest('[data-pet-help],[data-pet-stage]');
     if (!button || !data?.pet?.development) return;
     if (button.dataset.petHelp) showHelp(data.pet, button.dataset.petHelp);
