@@ -1,0 +1,67 @@
+.diorama {
+  --diorama-ink: #3e3046;
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  box-sizing: border-box;
+  width: min(100%, 520px);
+  max-width: 100%;
+  max-height: 100dvh;
+  padding: 0;
+  border: 0;
+  border-radius: 24px;
+  color: var(--diorama-ink);
+  background: #fff3e7;
+  font: 500 14px/1.35 system-ui, sans-serif;
+  color-scheme: light;
+}
+.diorama::backdrop { background: #291a35b8; }
+.diorama-inner { padding: 18px 18px max(16px, env(safe-area-inset-bottom)); }
+.diorama-header { display: flex; align-items: center; gap: 12px; }
+.diorama-header h1 { margin: 0; font: 800 clamp(18px, 5vw, 25px)/1.1 system-ui, sans-serif; letter-spacing: -.035em; color: inherit; }
+.diorama-settings { display: flex; gap: 4px; margin-left: auto; }
+.diorama button { border: 0; border-radius: 13px; font: inherit; cursor: pointer; touch-action: manipulation; color: inherit; }
+.diorama button:focus-visible { outline: 2px solid #714588; outline-offset: 3px; }
+.diorama-header button { min-width: 44px; height: 44px; padding: 0; font-size: 22px; background: #f0dfda; }
+.diorama-header button[aria-pressed="false"] { opacity: .48; }
+.diorama-fight {
+  position: relative;
+  margin-top: 15px;
+  overflow: hidden;
+  border-radius: 22px;
+  background: radial-gradient(ellipse at 40% 32%, #fff0c9, #f3c9c0 65%, #d7acc9);
+}
+.diorama-stage {
+  display: block;
+  width: 100%;
+  height: clamp(245px, 49dvh, 430px);
+  padding: 0;
+  background: transparent;
+  -webkit-tap-highlight-color: transparent;
+}
+.diorama-stage canvas { display: block; }
+.diorama-stage-fallback::after { content: '🍄'; font-size: 95px; }
+.diorama-enemy { position: absolute; z-index: 1; inset: 12px 0 auto; display: grid; justify-items: center; gap: 3px; pointer-events: none; }
+.diorama-enemy progress { width: 42%; height: 9px; appearance: none; border: 0; border-radius: 12px; overflow: hidden; background: #f9e4dc; }
+.diorama-enemy progress::-webkit-progress-bar { background: #f9e4dc; }
+.diorama-enemy progress::-webkit-progress-value { background: #ae4c77; }
+.diorama-enemy progress::-moz-progress-bar { background: #ae4c77; }
+.diorama-hint { position: absolute; inset: auto 0 10px; text-align: center; margin: 0; color: #60445a; pointer-events: none; }
+.diorama-hit { position: absolute; left: 60%; top: 34%; opacity: 0; font-size: 26px; font-weight: 900; color: #522846; pointer-events: none; }
+.diorama-stats { display: flex; justify-content: space-between; padding: 12px 0 9px; }
+.diorama-skills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+.diorama-controls button { min-height: 46px; background: #ecd8ec; padding: 7px; font-weight: 750; }
+.diorama-controls button small { display: block; font-size: 11px; }
+.diorama-controls button:disabled { opacity: .55; cursor: default; }
+.diorama-controls > button { display: block; width: 100%; margin-top: 7px; }
+.diorama-controls [data-action="upgrade"] { background: #f4d293; }
+.diorama-controls [data-action="farm"] { background: #d7eadb; }
+.diorama-status { min-height: 1.3em; margin: 6px 0 0; font-size: 12px; }
+@media (max-width: 520px) {
+  .diorama { width: 100%; border-radius: 0; min-height: 100dvh; }
+  .diorama-inner { padding-top: max(14px, env(safe-area-inset-top)); }
+}
+@media (max-height: 620px) {
+  .diorama-stage { height: clamp(235px, 44dvh, 275px); }
+  .diorama-fight { margin-top: 9px; }
+}

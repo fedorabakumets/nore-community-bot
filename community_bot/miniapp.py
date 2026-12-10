@@ -1052,6 +1052,7 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
                  'nora-burrow.js', 'nora-burrow-models.js', 'nora-burrow-items.json',
                  'nora-burrow-trail.js', 'nora-burrow-trail.json',
                  'nora-world.js', 'nora-records.js', 'nora-game.js', 'people.js', 'profile-track.js',
+                 'nora-diorama.js', 'nora-diorama-scene.js', 'nora-diorama.css',
                  'nora-observatory.js', 'nora-observatory.json', 'nora-chat.js', 'nora-cinema.js', 'nora-cinema.json',
                  'community.js', 'staff-chat-delivery.js', 'staff-chat.js', 'avatars.js', 'commands.js',
                  'events.js', 'sea.js', 'durak.js', 'durak.css', 'dot-core.js', 'dot.js',

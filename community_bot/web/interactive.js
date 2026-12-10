@@ -269,6 +269,7 @@ window.NoraInteractive = (() => {
       <div class="games-catalog">
         <div class="game-shortcuts" role="group" aria-label="${NoraI18n.html("Выбор игры")}">${gameShortcuts(false, false)}</div>
         ${noraGameCard()}
+        <button type="button" class="secondary" id="games-diorama">${NoraI18n.html("Грибная поляна")}</button>
       </div>
       <section class="game-lobbies" aria-labelledby="game-lobbies-title">
         <div class="game-lobbies-head"><h2 id="game-lobbies-title">${NoraI18n.html("Лобби")}</h2>
@@ -1041,6 +1042,18 @@ window.NoraInteractive = (() => {
     if (!b) return;
     if (b.id === "games-create") chooseMatch();
     if (b.id === "games-refresh") reloadLobbies();
+    if (b.id === "games-diorama") {
+      b.disabled = true;
+      try {
+        const { openDiorama } = await import("/nora-diorama.js");
+        if (b.isConnected) openDiorama({ profile: window.Telegram?.WebApp?.initDataUnsafe?.user?.id });
+      } catch {
+        b.textContent = NoraI18n.t("Не удалось открыть. Попробовать снова");
+      } finally {
+        b.disabled = false;
+      }
+      return;
+    }
     if (b.id === "games-show-all") {
       showAllLobbies = !showAllLobbies;
       patchLobbies();
