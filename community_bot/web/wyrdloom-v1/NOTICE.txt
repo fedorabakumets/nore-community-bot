@@ -1,4 +1,0 @@
-Wyrdloom v1.0.0, Copyright (c) Wyrdloom contributors.
-Source: https://github.com/Ryvos/wyrdloom
-Integration changes for Nora: touch HUD, checkpoint restore, and a level every ten kills.
-Original art is drawn procedurally. See LICENSE.txt and DEPENDENCIES.txt.
