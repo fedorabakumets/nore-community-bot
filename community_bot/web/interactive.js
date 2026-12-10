@@ -1045,7 +1045,7 @@ window.NoraInteractive = (() => {
     if (b.id === "games-diorama") {
       b.disabled = true;
       try {
-        const { openDiorama } = await import("/nora-diorama.js");
+        const { openDiorama } = await import("/nora-diorama.js?v=3");
         if (b.isConnected) openDiorama({ profile: window.Telegram?.WebApp?.initDataUnsafe?.user?.id });
       } catch {
         b.textContent = NoraI18n.t("Не удалось открыть. Попробовать снова");

@@ -1,5 +1,5 @@
-import { score } from './nora-score.js';
-import { makeArena } from './nora-diorama-scene.js';
+import { score } from './nora-score.js?v=3';
+import { makeArena } from './nora-diorama-scene.js?v=3';
 
 const key = 'nora-diorama-v1';
 const fmt = new Intl.NumberFormat('ru', { notation: 'compact', maximumFractionDigits: 1 });
@@ -7,10 +7,10 @@ const maxHP = wave => Math.round((23 + wave * 2) * 1.18 ** (wave - 1) * (wave % 
 const loot = wave => Math.round(6 * 1.22 ** (wave - 1));
 const price = level => Math.round(14 * 1.24 ** (level - 1));
 const damage = level => Math.round(4 * 1.24 ** (level - 1));
-const skills = [
-  { title: 'Вспышка', charge: 25, power: 4 },
-  { title: 'Разлом', charge: 50, power: 9 },
-  { title: 'Метеор', charge: 100, power: 20 },
+const relics = [
+  { title: 'Клык', description: 'Усиливает каждый пятый удар' },
+  { title: 'Искра', description: 'Усиливает выброс и ускоряет заряд' },
+  { title: 'Эхо', description: 'Усиливает атаки спутника, пока ты отдыхаешь' },
 ];
 const sounds = {
   tap: [[0, 245, 128, .075, .047, 'sine']],
@@ -25,7 +25,7 @@ export function openDiorama(options = {}) {
   const saveKey = key + ':' + profile;
   const previous = document.querySelector('.diorama');
   if (previous?.open) return;
-  const state = { wave: 1, best: 0, gold: 0, weapon: 1, charge: 0, hp: maxHP(1), music: true, sound: true, haptic: true, farm: false };
+  const state = { wave: 1, best: 0, gold: 0, weapon: 1, charge: 0, hp: maxHP(1), relics: [0,0,0], relicPoints: 0, music: true, sound: true, haptic: true, farm: false };
   try { Object.assign(state, JSON.parse(storage.getItem(saveKey))); } catch { /* Storage may be unavailable. */ }
   const offline = state.best && state.saved
     ? Math.floor(Math.min(14400, Math.max(0, (Date.now() - state.saved) / 1000)) * loot(state.best) / 25)
@@ -37,28 +37,36 @@ export function openDiorama(options = {}) {
   dialog.setAttribute('aria-labelledby', 'diorama-title');
   dialog.innerHTML = `
     <div class="diorama-inner">
+      <button type="button" class="diorama-stage" aria-label="Атаковать"></button>
       <header class="diorama-header">
         <button type="button" data-action="close" aria-label="Назад">‹</button>
-        <h1 id="diorama-title">Грибная поляна</h1>
-        <div class="diorama-settings">
-          <button type="button" data-action="music" aria-label="Музыка">♫</button>
-          <button type="button" data-action="sound" aria-label="Звуки боя">♪</button>
-          <button type="button" data-action="haptic" aria-label="Вибрация">≋</button>
-        </div>
+        <div><h1 id="diorama-title">Грибная поляна</h1><small class="diorama-wave"></small></div>
+        <button type="button" data-action="settings" aria-label="Настройки">⚙</button>
       </header>
-      <section class="diorama-fight" aria-label="Бой">
-        <div class="diorama-enemy"><strong></strong><progress class="diorama-hp" aria-label="Здоровье врага"></progress><small></small></div>
-        <button type="button" class="diorama-stage" aria-label="Атаковать"></button>
-        <output class="diorama-hit" aria-hidden="true"></output>
-        <p class="diorama-hint">Коснись арены, чтобы ударить</p>
-      </section>
-      <section class="diorama-controls" aria-label="Улучшения и навыки">
-        <div class="diorama-stats"><span>Заряд <strong class="diorama-charge"></strong></span><span>Янтарь <strong class="diorama-gold"></strong></span></div>
-        <div class="diorama-skills">${skills.map((skill, i) => `<button type="button" data-skill="${i}">${skill.title}<small>${skill.charge} ⚡</small></button>`).join('')}</div>
-        <button type="button" data-action="upgrade"></button>
-        <button type="button" data-action="farm"></button>
-        <p class="diorama-status" role="status">${offline ? 'Питомец принёс янтарь: +' + fmt.format(offline) : ''}</p>
-      </section>
+      <div class="diorama-enemy"><strong></strong><progress class="diorama-hp" aria-label="Здоровье врага"></progress><small></small></div>
+      <output class="diorama-hit" aria-hidden="true"></output>
+      <p class="diorama-status" role="status"></p>
+      <footer class="diorama-controls">
+        <button type="button" data-action="satchel" aria-label="Реликвии"><span>◇</span><small>Реликвии</small></button>
+        <button type="button" data-action="burst" aria-label="Выброс"><span>✦</span><small>Выброс</small></button>
+        <span class="diorama-wallet"><span>◆</span><small class="diorama-gold"></small></span>
+      </footer>
+      <div class="diorama-overlay" hidden>
+        <section class="diorama-sheet" aria-labelledby="diorama-sheet-title">
+          <div class="diorama-sheet-header"><h2 id="diorama-sheet-title"></h2><button type="button" data-action="resume" aria-label="Продолжить бой">×</button></div>
+          <div class="diorama-inventory">
+            <p class="diorama-points"></p>
+            <div class="diorama-relics">${relics.map((relic,i)=>`<button type="button" data-relic="${i}"><strong>${relic.title}</strong><small>${relic.description}</small><b></b></button>`).join('')}</div>
+            <button type="button" data-action="upgrade"></button>
+            <button type="button" data-action="farm"></button>
+          </div>
+          <div class="diorama-settings">
+            <button type="button" data-action="music" aria-label="Музыка">Музыка</button>
+            <button type="button" data-action="sound" aria-label="Звуки боя">Звуки боя</button>
+            <button type="button" data-action="haptic" aria-label="Вибрация">Вибрация</button>
+          </div>
+        </section>
+      </div>
     </div>`;
   document.body.append(dialog);
 
@@ -72,9 +80,52 @@ export function openDiorama(options = {}) {
   try { arena = makeArena(stage); } catch { stage.classList.add('diorama-stage-fallback'); }
 
   let audio;
+  let musicBus;
   let beat = 0;
-  let poison = 0;
-  let guardUntil = 0;
+  let combo = 0;
+  let panelStarted = null;
+  let noticeTimeout;
+  let gesture;
+  let burstGesture = false;
+  const overlay = get('.diorama-overlay');
+  const requestedFullscreen = !telegram?.isFullscreen && Boolean(telegram?.requestFullscreen);
+  function safeInsets() {
+    const inset = telegram?.contentSafeAreaInset;
+    dialog.style.setProperty('--diorama-safe-top', `${inset?.top || 0}px`);
+    dialog.style.setProperty('--diorama-safe-bottom', `${inset?.bottom || 0}px`);
+  }
+  try {
+    telegram?.expand?.();
+    if (requestedFullscreen) telegram.requestFullscreen();
+    telegram?.onEvent?.('contentSafeAreaChanged',safeInsets);
+    safeInsets();
+  } catch { /* Older clients can still use the full viewport. */ }
+  function announce(message) {
+    status.textContent = message;
+    clearTimeout(noticeTimeout);
+    noticeTimeout = setTimeout(() => { status.textContent = ''; }, 2000);
+  }
+  function panel(mode) {
+    if (mode) {
+      panelStarted = Date.now();
+      overlay.hidden = false;
+      stage.inert = true;
+      get('.diorama-header').inert = true;
+      get('.diorama-controls').inert = true;
+      get('.diorama-inventory').hidden = mode === 'settings';
+      get('.diorama-settings').hidden = mode !== 'settings';
+      get('#diorama-sheet-title').textContent = mode === 'settings' ? 'Настройки' : 'Реликвии';
+      action('resume').focus({preventScroll:true});
+    } else {
+      bossStarted += Date.now() - panelStarted;
+      panelStarted = null;
+      overlay.hidden = true;
+      stage.inert = false;
+      get('.diorama-header').inert = false;
+      get('.diorama-controls').inert = false;
+      stage.focus({preventScroll:true});
+    }
+  }
   let parried = -1;
   let resolved = -1;
   const biome = () => Math.floor((state.wave - 1) / 5) % 3;
@@ -83,7 +134,12 @@ export function openDiorama(options = {}) {
     const Audio = window.AudioContext || window.webkitAudioContext;
     if (!Audio || !(state.sound || state.music)) return;
     try {
-      audio ??= new Audio();
+      if (!audio) {
+        audio = new Audio();
+        musicBus = audio.createGain();
+        musicBus.gain.value = state.music ? .75 : 0;
+        musicBus.connect(audio.destination);
+      }
       if (audio.state !== 'running') void audio.resume().catch(() => {});
     } catch { /* Audio may be unavailable. */ }
   }
@@ -129,12 +185,16 @@ export function openDiorama(options = {}) {
     action('music').setAttribute('aria-pressed',state.music);
     hp.max = maxHP(state.wave);
     hp.value = state.hp;
-    get('.diorama-enemy small').textContent = `Волна ${state.wave}` +
-      (boss ? ` · ${Math.max(0, 25 - Math.floor((Date.now() - bossStarted) / 1000))} с` : '');
-    get('.diorama-charge').textContent = state.charge + '%';
+    get('.diorama-wave').textContent = `Волна ${state.wave}`;
+    get('.diorama-enemy small').textContent = boss ? `${Math.max(0, 25 - Math.floor((Date.now() - bossStarted) / 1000))} с` : '';
     get('.diorama-gold').textContent = fmt.format(state.gold);
-    dialog.querySelectorAll('[data-skill]').forEach((button, i) => {
-      button.disabled = state.charge < skills[i].charge;
+    action('burst').disabled = state.charge < 100;
+    action('burst').style.setProperty('--charge',state.charge+'%');
+    action('satchel').classList.toggle('has-loot',state.relicPoints > 0);
+    get('.diorama-points').textContent = `Осколки стражей · ${fmt.format(state.relicPoints)}`;
+    dialog.querySelectorAll('[data-relic]').forEach((button,i)=>{
+      button.disabled = state.relicPoints === 0;
+      button.querySelector('b').textContent = 'Ур. '+state.relics[i];
     });
     action('upgrade').disabled = state.gold < price(state.weapon);
     action('upgrade').textContent = `Оружие · ур. ${state.weapon}  ↑  ${fmt.format(price(state.weapon))}`;
@@ -146,9 +206,9 @@ export function openDiorama(options = {}) {
   }
   function resetEncounter() {
     bossStarted = Date.now();
-    poison = 0;
+    combo = 0;
     parried = resolved = -1;
-    guardUntil = 0;
+
     updateCue();
   }
   function rhythm() {
@@ -161,12 +221,13 @@ export function openDiorama(options = {}) {
     const incoming = boss && parried !== cycle && phase >= 2400 && phase < 3900;
     const ready = incoming && phase >= 3100;
     dialog.dataset.cue = ready ? 'parry' : incoming ? 'windup' : '';
-    get('.diorama-hint').textContent = ready ? 'Сейчас! Тап для парирования' : incoming ? 'Страж замахивается…' : boss ? 'Следи за замахом стража' : 'Тап — удар и заряд навыков';
+    arena?.cue(dialog.dataset.cue);
     if (boss && phase >= 3900 && resolved !== cycle) {
       resolved = cycle;
       if (parried !== cycle) {
         state.charge = Math.max(0,state.charge-15);
-        status.textContent = 'Удар стража · −15 заряда';
+        combo = 0;
+        arena?.hit('enemy');
         render();
         save();
       }
@@ -189,7 +250,8 @@ export function openDiorama(options = {}) {
       state.gold += loot(state.wave) * (boss ? 3 : 1);
       if (!state.farm) {
         if (boss) {
-          status.textContent = 'Страж побеждён. Путь открыт!';
+          state.relicPoints++;
+          announce('+1 осколок стража');
           if (manual) feedback('victory');
         }
         state.best = Math.max(state.best, state.wave);
@@ -202,36 +264,64 @@ export function openDiorama(options = {}) {
     render();
   }
 
-  stage.addEventListener('click', () => {
-    const {cycle,phase} = rhythm();
-    if (state.wave%5 === 0 && parried !== cycle && phase >= 2400 && phase < 3900) {
-      if (phase < 3100) guardUntil = Date.now()+600;
-      else if (Date.now() >= guardUntil) {
-        parried = cycle;
-        state.charge = Math.min(100,state.charge+25);
-        status.textContent = 'Парирование · +25 заряда';
-        attack('critical',damage(state.weapon)*4);
-        updateCue();
-        return;
-      }
+  function burst() {
+    if (state.charge < 100) return;
+    state.charge = 0;
+    attack('skill', damage(state.weapon) * (12 + 3*state.relics[1]));
+  }
+  stage.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    unlockAudio();
+    burstGesture = false;
+    gesture = {id:event.pointerId, y:event.clientY, start:performance.now()};
+  });
+  stage.addEventListener('pointercancel', () => { gesture = null; });
+  stage.addEventListener('pointerup', event => {
+    if (gesture?.id !== event.pointerId) return;
+    const chargedGesture = gesture.y-event.clientY > 38 || performance.now()-gesture.start > 420;
+    gesture = null;
+    if (chargedGesture && state.charge === 100) {
+      burstGesture = true;
+      burst();
     }
-    const critical = Math.random() < .14;
-    state.charge = Math.min(100, state.charge + 5);
-    attack(critical ? 'critical' : 'tap', damage(state.weapon) * (critical ? 2 : 1));
+  });
+  stage.addEventListener('click', event => {
+    if (event.detail > 0 && burstGesture) return;
+    const {cycle,phase} = rhythm();
+    if (state.wave%5 === 0 && parried !== cycle && phase >= 3100 && phase < 3900) {
+      parried = cycle;
+      state.charge = Math.min(100,state.charge+35);
+      announce('Парирование');
+      attack('critical',damage(state.weapon)*5);
+      updateCue();
+      return;
+    }
+    const critical = ++combo % 5 === 0;
+    state.charge = Math.min(100,state.charge+7+Math.min(8,state.relics[1]));
+    attack(critical ? 'critical' : 'tap', damage(state.weapon) * (critical ? 2+state.relics[0] : 1));
   });
   dialog.addEventListener('click', event => {
     const button = event.target.closest('button');
     if (!button) return;
-    const skill = skills[button.dataset.skill];
-    if (skill && state.charge >= skill.charge) {
-      state.charge -= skill.charge;
-      if (button.dataset.skill === '1') poison = 4;
-      attack('skill', damage(state.weapon) * skill.power);
-      status.textContent = ['Вспышка · быстрый удар','Разлом · ещё четыре тика урона','Метеор · мощный удар'][button.dataset.skill];
+    if (button.hasAttribute('data-relic') && state.relicPoints > 0) {
+      state.relicPoints--;
+      state.relics[Number(button.dataset.relic)]++;
+      feedback('skill');
+      save();
+      render();
+      return;
     }
     switch (button.dataset.action) {
+      case 'burst': burst(); return;
+      case 'settings': panel('settings'); return;
+      case 'satchel': panel('satchel'); return;
+      case 'resume': panel(null); return;
       case 'close': dialog.close(); return;
-      case 'music': state.music = !state.music; unlockAudio(); break;
+      case 'music':
+        state.music = !state.music;
+        unlockAudio();
+        musicBus?.gain.setTargetAtTime(state.music ? .75 : 0,audio.currentTime,.045);
+        break;
       case 'sound': state.sound = !state.sound; break;
       case 'haptic': state.haptic = !state.haptic; break;
       case 'upgrade':
@@ -259,7 +349,7 @@ export function openDiorama(options = {}) {
       save();
     } else if (hiddenAt !== null) {
       const elapsed = Date.now() - hiddenAt;
-      bossStarted += elapsed;
+      if (panelStarted === null) bossStarted += elapsed;
       const haul = state.best ? Math.floor(Math.min(14400, elapsed / 1000) * loot(state.best) / 25) : 0;
       state.gold += haul;
       if (haul) status.textContent = 'Питомец принёс янтарь: +' + fmt.format(haul);
@@ -270,27 +360,29 @@ export function openDiorama(options = {}) {
   }, { signal: lifecycle.signal });
   const pulse = setInterval(() => {
     if (document.hidden) return;
-    updateCue();
-    if (state.music && audio?.state === 'running') score(audio,beat++,biome(),state.wave%5 === 0);
+    if (panelStarted === null) updateCue();
+    if (state.music && audio?.state === 'running') score(audio,musicBus,beat++,biome(),state.wave%5 === 0);
   }, 225);
   const timer = setInterval(() => {
-    if (document.hidden) return;
+    if (document.hidden || panelStarted !== null) return;
     if (!state.farm && state.wave % 5 === 0 && Date.now() - bossStarted >= 25000) {
       state.farm = true;
       state.wave = Math.max(1, state.best);
       state.hp = maxHP(state.wave);
-      status.textContent = 'Питомец фармит предыдущую волну. Улучши оружие и попробуй снова.';
+      resetEncounter();
+      announce('Спутник собирает янтарь');
       save();
       render();
       return;
     }
-    const burn = poison > 0 ? damage(state.weapon) : 0;
-    poison = Math.max(0,poison-1);
-    attack('auto', burn + Math.max(1, Math.floor(damage(state.weapon) / 2)));
+    attack('auto', Math.max(1, Math.floor(damage(state.weapon) * (.5 + state.relics[2]*.3))));
   }, 1250);
   dialog.addEventListener('close', () => {
     clearInterval(timer);
     clearInterval(pulse);
+    clearTimeout(noticeTimeout);
+    telegram?.offEvent?.('contentSafeAreaChanged',safeInsets);
+    try { if (requestedFullscreen && telegram?.isFullscreen) telegram.exitFullscreen?.(); } catch { /* Host handles closing. */ }
     lifecycle.abort();
     arena?.dispose();
     if (audio) void audio.close().catch(() => {});
@@ -300,4 +392,5 @@ export function openDiorama(options = {}) {
   render();
   save();
   dialog.showModal();
+  if (offline) announce('+'+fmt.format(offline)+' янтаря за время отдыха');
 }

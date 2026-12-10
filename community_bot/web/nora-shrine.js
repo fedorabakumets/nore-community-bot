@@ -51,6 +51,16 @@ export function buildShrine(scene) {
     const a=i*2.399;
     put(shard,crystal,2.12*Math.cos(a),.13,1.49*Math.sin(a),.11,.22+i%3*.065,.12,.17*Math.cos(a));
   }
+  const satellites = [];
+  for (const [x,y,z,scale] of [[-3.1,-.8,-1.7,.58],[2.9,-1.4,-1.2,.65],[2.7,.35,-2.9,.45],[-2.8,-1.7,.6,.36]]) {
+    const rock = put(stone,basalt,x,y,z,scale,.65*scale,scale);
+    satellites.push({rock,y});
+  }
+  for (let i=0;i<8;i++) {
+    const a = i * .73;
+    const x = 1.88*Math.cos(a), z = 1.46*Math.sin(a);
+    put(shard,i%2 ? leaves : grass,x,-.55,z,.11,.47+(i%3)*.14,.11,.18*Math.cos(a));
+  }
   const streams = [];
   for(let i=0;i<4;i++) streams.push(put(beam,i%2 ? crystal : foam,.3+i*.085,-.7,1.65,.085,1.42,.09));
   const pos=new Float32Array(48*3);
@@ -66,7 +76,14 @@ export function buildShrine(scene) {
   const palettes=[[0x478e83,0xce5785,0xffad81,0x58efe0],[0x596ea5,0x885ec7,0xf3a4da,0xa9aaff],[0x897358,0xde7139,0xffc553,0xff9760]];
   return {
     palette(i){ const p=palettes[i]; [grass,leaves,tips,crystal].forEach((m,j)=>m.color.set(p[j])); crystal.emissive.set(p[3]); },
-    tick(t){rune.rotation.y=t; rune.position.y=.95+.08*Math.sin(t*2); dust.rotation.y=.09*Math.sin(t*.3); dust.position.y=.12*Math.sin(t); streams.forEach((s,i)=>s.scale.y=1.42+.18*Math.sin(t*4+i));},
+    tick(t){
+      rune.rotation.y=t;
+      rune.position.y=.95+.08*Math.sin(t*2);
+      dust.rotation.y=.09*Math.sin(t*.3);
+      dust.position.y=.12*Math.sin(t);
+      streams.forEach((s,i)=>s.scale.y=1.42+.18*Math.sin(t*4+i));
+      satellites.forEach(({rock,y},i)=>{ rock.position.y=y+.13*Math.sin(t*.8+i); rock.rotation.y=t*.13+i; });
+    },
     dispose(){shapes.forEach(g=>g.dispose());paints.forEach(m=>m.dispose());}
   };
 }

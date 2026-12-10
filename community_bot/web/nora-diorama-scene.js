@@ -1,4 +1,4 @@
-import { buildShrine } from './nora-shrine.js';
+import { buildShrine } from './nora-shrine.js?v=3';
 import * as T from '/vendor/three.module.js';
 
 export function makeArena(host) {
@@ -11,8 +11,8 @@ export function makeArena(host) {
   host.append(renderer.domElement);
   const scene = new T.Scene();
   const camera = new T.OrthographicCamera();
-  camera.position.set(6, 6, 9);
-  camera.lookAt(0, .35, 0);
+  camera.position.set(4.5, 5.3, 10);
+  camera.lookAt(0, .55, 0);
   scene.add(new T.HemisphereLight(0xffefd7, 0x876b9b, 2));
   const sun = new T.DirectionalLight(0xffe6bc, 3.2);
   sun.position.set(-3, 7, 4);
@@ -20,6 +20,9 @@ export function makeArena(host) {
   sun.shadow.mapSize.set(1024, 1024);
   sun.shadow.normalBias = .025;
   scene.add(sun);
+  const rim = new T.DirectionalLight(0xff8984, 2.4);
+  rim.position.set(2, 2, -4);
+  scene.add(rim);
 
   const cube = new T.BoxGeometry(1, 1, 1);
   const ball = new T.SphereGeometry(.5, 20, 14);
@@ -96,6 +99,14 @@ export function makeArena(host) {
   const arc = new T.Mesh(arcGeometry,arcMaterial);
   arc.position.set(.56,.68,.2);
   scene.add(arc);
+  const ringGeometry = new T.RingGeometry(.65,.69,64);
+  const ringMaterial = new T.MeshBasicMaterial({ color:0xff9a76,transparent:true,side:T.DoubleSide,depthWrite:false });
+  const ring = new T.Mesh(ringGeometry,ringMaterial);
+  ring.rotation.x = -Math.PI/2;
+  ring.position.set(.91,.065,-.22);
+  scene.add(ring);
+  let cue = '';
+  let impactKind = '';
   let impact = -Infinity;
   let frame;
   let boss = false;
@@ -104,13 +115,20 @@ export function makeArena(host) {
     shrine.tick(t);
     const age = (now - impact) / 370;
     const recoil = Math.max(0, 1 - age);
-    arc.visible = age < 1;
+    ring.visible = Boolean(cue);
+    if (ring.visible) {
+      ringMaterial.color.set(cue === 'parry' ? 0x9dffe2 : 0xff9a76);
+      ringMaterial.opacity = .64 + .24*Math.sin(t*12);
+      ring.scale.setScalar(1.16+.1*Math.sin(t*7));
+    }
+    arc.visible = age < 1 && impactKind !== 'auto';
     if (arc.visible) {
       arc.rotation.set(.4,.55,age*4);
-      arc.scale.setScalar(.52+age*.65);
+      arc.scale.setScalar((.52+age*.65) * (impactKind === 'skill' ? 2.6 : 1));
       arcMaterial.opacity = recoil;
     }
     const scale = boss ? 1.38 : 1;
+    enemy.rotation.z = cue === 'windup' ? -.17 : recoil*.13;
     enemy.scale.set(scale * (1 + recoil * .13), scale * (1 + .035 * Math.sin(t * 3) - recoil * .18), scale);
     hero.position.x = -1.12 + recoil * .42;
     wand.rotation.z = -.48 - recoil * 1.2;
@@ -127,7 +145,7 @@ export function makeArena(host) {
   const resize = new ResizeObserver(() => {
     const { clientWidth: w, clientHeight: h } = host;
     if (!w || !h) return;
-    const width = Math.max(6.7, 4.7 * w / h);
+    const width = Math.max(5.85, 5.6 * w / h);
     const height = width * h / w;
     Object.assign(camera, { left: -width / 2, right: width / 2, top: height / 2, bottom: -height / 2, near: .1, far: 100 });
     camera.updateProjectionMatrix();
@@ -138,8 +156,10 @@ export function makeArena(host) {
   return {
     hit(kind) {
       impact = performance.now();
+      impactKind = kind;
       arcMaterial.color.set(kind === 'skill' ? 0x92ffff : kind === 'critical' ? 0xff9572 : 0xffe5b3);
     },
+    cue(value) { cue = value; },
     wave(number, weapon) {
       shrine.palette(Math.floor((number-1)/5)%3);
       boss = number % 5 === 0;
@@ -155,6 +175,8 @@ export function makeArena(host) {
       shrine.dispose();
       arcMaterial.dispose();
       arcGeometry.dispose();
+      ringGeometry.dispose();
+      ringMaterial.dispose();
       facets.dispose();
       cube.dispose();
       ball.dispose();
