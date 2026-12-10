@@ -1,3 +1,4 @@
+import { score } from './nora-score.js';
 import { makeArena } from './nora-diorama-scene.js';
 
 const key = 'nora-diorama-v1';
@@ -24,7 +25,7 @@ export function openDiorama(options = {}) {
   const saveKey = key + ':' + profile;
   const previous = document.querySelector('.diorama');
   if (previous?.open) return;
-  const state = { wave: 1, best: 0, gold: 0, weapon: 1, charge: 0, hp: maxHP(1), sound: true, haptic: true, farm: false };
+  const state = { wave: 1, best: 0, gold: 0, weapon: 1, charge: 0, hp: maxHP(1), music: true, sound: true, haptic: true, farm: false };
   try { Object.assign(state, JSON.parse(storage.getItem(saveKey))); } catch { /* Storage may be unavailable. */ }
   const offline = state.best && state.saved
     ? Math.floor(Math.min(14400, Math.max(0, (Date.now() - state.saved) / 1000)) * loot(state.best) / 25)
@@ -40,7 +41,8 @@ export function openDiorama(options = {}) {
         <button type="button" data-action="close" aria-label="Назад">‹</button>
         <h1 id="diorama-title">Грибная поляна</h1>
         <div class="diorama-settings">
-          <button type="button" data-action="sound" aria-label="Звук">♫</button>
+          <button type="button" data-action="music" aria-label="Музыка">♫</button>
+          <button type="button" data-action="sound" aria-label="Звуки боя">♪</button>
           <button type="button" data-action="haptic" aria-label="Вибрация">≋</button>
         </div>
       </header>
@@ -70,6 +72,22 @@ export function openDiorama(options = {}) {
   try { arena = makeArena(stage); } catch { stage.classList.add('diorama-stage-fallback'); }
 
   let audio;
+  let beat = 0;
+  let poison = 0;
+  let guardUntil = 0;
+  let parried = -1;
+  let resolved = -1;
+  const biome = () => Math.floor((state.wave - 1) / 5) % 3;
+  const names = ['Янтарная роща','Лунный перевал','Сад углей'];
+  function unlockAudio() {
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio || !(state.sound || state.music)) return;
+    try {
+      audio ??= new Audio();
+      if (audio.state !== 'running') void audio.resume().catch(() => {});
+    } catch { /* Audio may be unavailable. */ }
+  }
+  dialog.addEventListener('click', unlockAudio, true);
   let hitAnimation;
   let bossStarted = Date.now();
   let hiddenAt = null;
@@ -105,7 +123,10 @@ export function openDiorama(options = {}) {
   }
   function render() {
     const boss = state.wave % 5 === 0;
-    get('.diorama-enemy strong').textContent = boss ? 'Грибной страж' : 'Лесной слизень';
+    get('#diorama-title').textContent = names[biome()];
+    dialog.dataset.biome = biome();
+    get('.diorama-enemy strong').textContent = boss ? ['Грибной страж','Лунный хранитель','Угольный король'][biome()] : ['Мятный слизень','Дух тумана','Огневик'][biome()];
+    action('music').setAttribute('aria-pressed',state.music);
     hp.max = maxHP(state.wave);
     hp.value = state.hp;
     get('.diorama-enemy small').textContent = `Волна ${state.wave}` +
@@ -123,6 +144,34 @@ export function openDiorama(options = {}) {
     action('haptic').setAttribute('aria-pressed', state.haptic);
     arena?.wave(state.wave, state.weapon);
   }
+  function resetEncounter() {
+    bossStarted = Date.now();
+    poison = 0;
+    parried = resolved = -1;
+    guardUntil = 0;
+    updateCue();
+  }
+  function rhythm() {
+    const elapsed = Math.max(0,Date.now()-bossStarted);
+    return { cycle:Math.floor(elapsed/4800), phase:elapsed%4800 };
+  }
+  function updateCue() {
+    const {cycle,phase} = rhythm();
+    const boss = state.wave%5 === 0;
+    const incoming = boss && parried !== cycle && phase >= 2400 && phase < 3900;
+    const ready = incoming && phase >= 3100;
+    dialog.dataset.cue = ready ? 'parry' : incoming ? 'windup' : '';
+    get('.diorama-hint').textContent = ready ? 'Сейчас! Тап для парирования' : incoming ? 'Страж замахивается…' : boss ? 'Следи за замахом стража' : 'Тап — удар и заряд навыков';
+    if (boss && phase >= 3900 && resolved !== cycle) {
+      resolved = cycle;
+      if (parried !== cycle) {
+        state.charge = Math.max(0,state.charge-15);
+        status.textContent = 'Удар стража · −15 заряда';
+        render();
+        save();
+      }
+    }
+  }
   function attack(kind, power) {
     const manual = kind !== 'auto';
     if (manual) {
@@ -133,7 +182,7 @@ export function openDiorama(options = {}) {
         hitAnimation = hit.animate([{ opacity: 1, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(-28px)' }], 400);
       }
     }
-    arena?.hit();
+    arena?.hit(kind);
     state.hp -= power;
     if (state.hp <= 0) {
       const boss = state.wave % 5 === 0;
@@ -147,13 +196,25 @@ export function openDiorama(options = {}) {
         state.wave++;
       }
       state.hp = maxHP(state.wave);
-      bossStarted = Date.now();
+      resetEncounter();
     }
     save();
     render();
   }
 
   stage.addEventListener('click', () => {
+    const {cycle,phase} = rhythm();
+    if (state.wave%5 === 0 && parried !== cycle && phase >= 2400 && phase < 3900) {
+      if (phase < 3100) guardUntil = Date.now()+600;
+      else if (Date.now() >= guardUntil) {
+        parried = cycle;
+        state.charge = Math.min(100,state.charge+25);
+        status.textContent = 'Парирование · +25 заряда';
+        attack('critical',damage(state.weapon)*4);
+        updateCue();
+        return;
+      }
+    }
     const critical = Math.random() < .14;
     state.charge = Math.min(100, state.charge + 5);
     attack(critical ? 'critical' : 'tap', damage(state.weapon) * (critical ? 2 : 1));
@@ -164,10 +225,13 @@ export function openDiorama(options = {}) {
     const skill = skills[button.dataset.skill];
     if (skill && state.charge >= skill.charge) {
       state.charge -= skill.charge;
+      if (button.dataset.skill === '1') poison = 4;
       attack('skill', damage(state.weapon) * skill.power);
+      status.textContent = ['Вспышка · быстрый удар','Разлом · ещё четыре тика урона','Метеор · мощный удар'][button.dataset.skill];
     }
     switch (button.dataset.action) {
       case 'close': dialog.close(); return;
+      case 'music': state.music = !state.music; unlockAudio(); break;
       case 'sound': state.sound = !state.sound; break;
       case 'haptic': state.haptic = !state.haptic; break;
       case 'upgrade':
@@ -180,7 +244,7 @@ export function openDiorama(options = {}) {
         state.farm = !state.farm;
         state.wave = state.farm ? Math.max(1, state.best - (state.best % 5 === 0 ? 1 : 0)) : state.best + 1;
         state.hp = maxHP(state.wave);
-        bossStarted = Date.now();
+        resetEncounter();
         status.textContent = '';
         break;
       default: return;
@@ -204,6 +268,11 @@ export function openDiorama(options = {}) {
       render();
     }
   }, { signal: lifecycle.signal });
+  const pulse = setInterval(() => {
+    if (document.hidden) return;
+    updateCue();
+    if (state.music && audio?.state === 'running') score(audio,beat++,biome(),state.wave%5 === 0);
+  }, 225);
   const timer = setInterval(() => {
     if (document.hidden) return;
     if (!state.farm && state.wave % 5 === 0 && Date.now() - bossStarted >= 25000) {
@@ -215,10 +284,13 @@ export function openDiorama(options = {}) {
       render();
       return;
     }
-    attack('auto', Math.max(1, Math.floor(damage(state.weapon) / 2)));
+    const burn = poison > 0 ? damage(state.weapon) : 0;
+    poison = Math.max(0,poison-1);
+    attack('auto', burn + Math.max(1, Math.floor(damage(state.weapon) / 2)));
   }, 1250);
   dialog.addEventListener('close', () => {
     clearInterval(timer);
+    clearInterval(pulse);
     lifecycle.abort();
     arena?.dispose();
     if (audio) void audio.close().catch(() => {});

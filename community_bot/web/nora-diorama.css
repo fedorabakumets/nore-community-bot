@@ -65,3 +65,16 @@
   .diorama-stage { height: clamp(235px, 44dvh, 275px); }
   .diorama-fight { margin-top: 9px; }
 }
+.diorama { background:#151b29; color:#fff1d2; }
+.diorama-header button,.diorama-controls button { background:#364056; color:#fff0d6; }
+.diorama-settings { gap:2px; }
+.diorama-fight { background:radial-gradient(ellipse at 48% 47%,#c79c88 0,#82748c 41%,#3e4865 72%,#263148); box-shadow:inset 0 0 0 1px #ffdaaa40; }
+.diorama[data-biome="1"] .diorama-fight { background:radial-gradient(ellipse,#978ec5,#525883 55%,#29243f); }
+.diorama[data-biome="2"] .diorama-fight { background:radial-gradient(ellipse,#e6a56c,#935d65 55%,#48344c); }
+.diorama-enemy { text-shadow:0 2px 6px #232136; }
+.diorama-hint { color:#fff4d7; text-shadow:0 1px 5px #292232; }
+.diorama-controls [data-action="upgrade"] { color:#3e2a21; }
+.diorama-controls [data-action="farm"] { color:#25483f; }
+.diorama[data-cue="windup"] .diorama-fight { box-shadow:inset 0 0 28px #ff864d; }
+.diorama[data-cue="parry"] .diorama-fight { box-shadow:inset 0 0 35px #7af9db; }
+.diorama[data-cue="parry"] .diorama-hint { color:#baffea; font-weight:800; }

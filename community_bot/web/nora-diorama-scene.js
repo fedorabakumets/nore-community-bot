@@ -1,3 +1,4 @@
+import { buildShrine } from './nora-shrine.js';
 import * as T from '/vendor/three.module.js';
 
 export function makeArena(host) {
@@ -33,15 +34,7 @@ export function makeArena(host) {
     return mesh;
   }
 
-  part(scene, 0xb67767, 0, -.54, 0, 5, .47, 3.8);
-  part(scene, 0xe9a17c, 0, -.26, 0, 5.12, .17, 3.92);
-  for (let x = 0; x < 8; x++) {
-    for (let z = 0; z < 6; z++) {
-      const path = z === 2 || z === 3;
-      const palette = path ? [0xf8ce92, 0xffdc9e, 0xf3bd89] : [0x64b19a, 0x71be9d, 0x88c99d];
-      part(scene, palette[(x * 7 + z * 5) % 3], (x - 3.5) * .63, -.13, (z - 2.5) * .64, .619, .15, .628);
-    }
-  }
+  const shrine = buildShrine(scene);
   for (const [x, z, size, color] of [
     [-2, -1.2, 1.5, 0xe95970], [-1.4, -1.42, .75, 0xff9073],
     [1.95, -1.35, 1.25, 0x9670cb], [2, 1.23, .7, 0xff916f],
@@ -80,6 +73,17 @@ export function makeArena(host) {
   scene.add(enemy);
   const body = part(enemy, 0x55c5ae, 0, .49, 0, 1.36, 1.03, 1.08, ball);
   const shell = body.material = body.material.clone();
+  const facets = new T.OctahedronGeometry(1);
+  const crests = new T.Group();
+  const wings = new T.Group();
+  enemy.add(crests,wings);
+  for (const side of [-1,1]) {
+    part(crests,0xffbb65,side*.44,.92,-.05,.17,.45,.2,facets).rotation.z = -side*.36;
+    part(wings,0xa899db,side*.73,.62,-.13,.37,.15,.28,facets).rotation.z = side*.36;
+    part(crests,0x80688e,side*.58,.43,.01,.25,.28,.32,facets);
+  }
+  const mantle = part(hero,0x444580,0,.37,-.24,.54,.52,.11);
+  mantle.rotation.x = -.24;
   for (const side of [-1, 1]) {
     part(enemy, 0x382a43, side * .23, .55, .46, .098, .13, .07, ball);
     part(enemy, 0xffabac, side * .35, .4, .44, .17, .09, .07, ball);
@@ -87,13 +91,25 @@ export function makeArena(host) {
   const crown = part(enemy, 0xffc460, 0, 1.05, 0, .36, .29, .36);
   crown.rotation.y = Math.PI / 4;
   const sparks = Array.from({ length: 10 }, () => part(scene, 0xffde81, 0, 0, 0, .08, .08, .08));
+  const arcGeometry = new T.TorusGeometry(.8,.046,6,36,Math.PI*1.6);
+  const arcMaterial = new T.MeshBasicMaterial({color:0xffe5b3,transparent:true});
+  const arc = new T.Mesh(arcGeometry,arcMaterial);
+  arc.position.set(.56,.68,.2);
+  scene.add(arc);
   let impact = -Infinity;
   let frame;
   let boss = false;
   function draw(now) {
     const t = now / 1000;
+    shrine.tick(t);
     const age = (now - impact) / 370;
     const recoil = Math.max(0, 1 - age);
+    arc.visible = age < 1;
+    if (arc.visible) {
+      arc.rotation.set(.4,.55,age*4);
+      arc.scale.setScalar(.52+age*.65);
+      arcMaterial.opacity = recoil;
+    }
     const scale = boss ? 1.38 : 1;
     enemy.scale.set(scale * (1 + recoil * .13), scale * (1 + .035 * Math.sin(t * 3) - recoil * .18), scale);
     hero.position.x = -1.12 + recoil * .42;
@@ -120,9 +136,15 @@ export function makeArena(host) {
   resize.observe(host);
   frame = requestAnimationFrame(draw);
   return {
-    hit() { impact = performance.now(); },
+    hit(kind) {
+      impact = performance.now();
+      arcMaterial.color.set(kind === 'skill' ? 0x92ffff : kind === 'critical' ? 0xff9572 : 0xffe5b3);
+    },
     wave(number, weapon) {
+      shrine.palette(Math.floor((number-1)/5)%3);
       boss = number % 5 === 0;
+      crests.visible = boss || Math.floor((number-1)/5)%3 === 2;
+      wings.visible = boss || Math.floor((number-1)/5)%3 === 1;
       crown.visible = boss;
       shell.color.set(boss ? 0xbc72cb : [0x55c5ae, 0x83bce3, 0xf18890][Math.floor((number - 1) / 5) % 3]);
       gem.material = materials.get([0xfcc264, 0x58cbc0, 0x9670cb][Math.floor((weapon - 1) / 3) % 3]);
@@ -130,6 +152,10 @@ export function makeArena(host) {
     dispose() {
       cancelAnimationFrame(frame);
       resize.disconnect();
+      shrine.dispose();
+      arcMaterial.dispose();
+      arcGeometry.dispose();
+      facets.dispose();
       cube.dispose();
       ball.dispose();
       shell.dispose();
