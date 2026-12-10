@@ -127,60 +127,94 @@ window.NoraCabinet=(()=>{
     }
   });
   function settingsSheet(){sheet(`${sheetHeading(NoraI18n.t("Настройки профиля"))}${themePicker()}<div class="lk-settings-actions"><button class="secondary" id="edit-profile">${NoraI18n.html("Редактировать профиль")}</button><button class="secondary" data-lk-avatar>${data.has_avatar?NoraI18n.t("Заменить"):NoraI18n.t("Установить")} ${NoraI18n.html("фото")}</button><button class="secondary" data-presence-settings>${NoraI18n.html("Приватность и активность")}</button><button class="secondary" data-music-library>${NoraI18n.html("Мои треки и публичность")}</button><button class="secondary" data-lk-notices>${NoraI18n.html("Уведомления")}</button></div><p class="footer-note">${NoraI18n.html("Фото до")} ${AVATAR_MAX_MB} ${NoraI18n.html("МБ. Подойдут и оригиналы с камеры.")}<br>${NoraI18n.html("Профиль общий с ботом.")}</p>`);window.NoraWinter?.refreshTheme()}
+  const bankPaths = {
+    plus:'M12 5v14M5 12h14', send:'M5 19 19 5M8 5h11v11', incoming:'M19 5 5 19M5 8v11h11',
+    back:'m14 5-7 7 7 7M7 12h13', next:'m9 6 6 6-6 6', history:'M6 3h12v18l-3-2-3 2-3-2-3 2z M9 8h6 M9 12h6',
+    cookie:'M20 13a8 8 0 1 1-9-9 4 4 0 0 0 5 4 4 4 0 0 0 4 5z M8 10h.01 M13 15h.01 M8 16h.01',
+    box:'M4 8h16v12H4z M3 5h18v3H3z M9 12h6', neutral:'M6 12h12',
+  };
+  const bankIcon = kind => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
+    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${bankPaths[kind]}"/></svg>`;
+  // The generic English dictionary treats «Перевод» as language translation.
+  const bankTransfer = (ru, en) => NoraI18n.language === 'en' ? en : ru;
+  const bankBack = (tabName, label) => `<button type="button" class="nora-bank-back" data-tab="${tabName}">
+    ${bankIcon('back')}${NoraI18n.html(label)}</button>`;
+
   function walletScreen() {
     const w = data.wallet, u = data.user;
-    return `<button class="text-btn" data-tab="lk">${NoraI18n.html("← Личный кабинет")}</button>
-      <h1><em>${NoraI18n.html("Кошелёк")}</em></h1>
-      <div class="wallet-overview">
-      <div class="balance"><small>${NoraI18n.html("Доступно")}</small><strong>${number(u.cookies)} 🍪</strong>
-        ${u.cookie_debt ? `<p class="sub">${NoraI18n.html("Просроченный долг ·")} ${number(u.cookie_debt)} 🍪</p>` : ''}
-      </div>
-      <div class="wallet-actions">
-        <button class="primary" id="wallet-topup">${NoraI18n.html("Пополнить")}</button>
-        <button class="secondary" id="wallet-transfer">${NoraI18n.html("Перевести")} ${icon('send')}</button>
-      </div>
-      </div>
-      <div class="wallet-content">
-      <section class="wallet-recent" aria-labelledby="wallet-recent-title">
-        <h2 id="wallet-recent-title">${NoraI18n.html("Последние операции")}</h2>
-        ${data.history.length ? transactionList(data.history) : ("<p class=\"sub\">" + NoraI18n.html("Операций пока нет.") + "</p>")}
-        <button class="secondary" data-tab="history">${NoraI18n.html("Вся история")} ${icon('history')}</button>
+    const debt = u.cookie_debt > 0;
+    return `<div class="nora-bank">
+      ${bankBack('lk','Личный кабинет')}
+      <h1 class="nora-bank-title">${NoraI18n.html("Кошелёк")}</h1>
+      <section class="nora-bank-account" aria-label="${NoraI18n.html("Баланс")}">
+        <div class="nora-bank-account-head">
+          <span>${NoraI18n.html("Доступно")}</span><span class="nora-bank-coin" aria-hidden="true">${bankIcon('cookie')}</span>
+        </div>
+        <div class="nora-bank-balance"><strong>${number(u.cookies)}</strong><span>${NoraI18n.html("Печеньки")}</span></div>
+        ${debt ? `<p class="nora-bank-account-debt">${NoraI18n.html("Просроченный долг ·")} ${number(u.cookie_debt)} 🍪</p>` : ''}
+        <div class="nora-bank-actions">
+          <button type="button" id="wallet-topup">${bankIcon('plus')}<span>${NoraI18n.html("Пополнить")}</span></button>
+          <button type="button" id="wallet-transfer">${bankIcon('send')}<span>${bankTransfer("Перевести", "Transfer")}</span></button>
+        </div>
       </section>
-      <section class="card starter-card">
-        <h2>${NoraI18n.html("Стартер-пак")} ${q('starter')}</h2>
-        ${w.active ? `<p>${NoraI18n.html("К возврату")} <b>${number(w.active.due_amount)} 🍪</b></p>
-          <p class="sub">${NoraI18n.html("До")} ${esc(new Date(w.active.due_at).toLocaleString(NoraI18n.locale))}</p>
-          <button class="primary" id="wallet-repay">${NoraI18n.html("Вернуть стартер-пак")}</button>`
-          : u.cookie_debt ? ("<button class=\"primary\" id=\"wallet-repay\">" + NoraI18n.html("Погасить долг") + "</button>")
-          : `<p class="sub">${number(w.principal)} ${NoraI18n.html("🍪 на")} ${number(w.days)} ${plural(w.days,NoraI18n.t("день"),NoraI18n.t("дня"),NoraI18n.t("дней"))} ${NoraI18n.html("· комиссия")} ${number(w.interest_percent)}%<br>
-            ${NoraI18n.html("К возврату")} <b>${number(w.repay_amount)} 🍪</b></p>
-            <button class="secondary" id="wallet-starter">${NoraI18n.html("Получить с возвратом")}</button>`}
-      </section></div>`;
+      <div class="nora-bank-stack">
+        <section class="nora-bank-panel" aria-labelledby="nora-bank-recent">
+          <div class="nora-bank-panel-head">
+            <h2 id="nora-bank-recent">${NoraI18n.html("Последние операции")}</h2>
+            <button type="button" class="nora-bank-link" data-tab="history">
+              ${NoraI18n.html("История")}${bankIcon('next')}</button>
+          </div>
+          ${data.history.length ? transactionList(data.history.slice(0, 5))
+            : `<p class="nora-bank-empty">${bankIcon('history')}${NoraI18n.html("Операций пока нет.")}</p>`}
+        </section>
+        <section class="nora-bank-panel nora-bank-starter" aria-labelledby="nora-bank-starter-heading">
+          <div class="nora-bank-panel-head">
+            <div class="nora-bank-inline"><span class="nora-bank-badge" aria-hidden="true">${bankIcon('box')}</span>
+              <h2 id="nora-bank-starter-heading">${NoraI18n.html("Стартер-пак")}</h2></div>
+            ${q('starter')}
+          </div>
+          ${w.active ? `<p>${NoraI18n.html("К возврату")} <b>${number(w.active.due_amount)} 🍪</b></p>
+            <p class="nora-bank-note">${NoraI18n.html("До")} ${esc(new Date(w.active.due_at).toLocaleString(NoraI18n.locale))}</p>
+            <button type="button" class="secondary" id="wallet-repay">${NoraI18n.html("Вернуть стартер-пак")}</button>`
+            : debt ? `<p class="nora-bank-debt">${NoraI18n.html("Просроченный долг ·")} <b>${number(u.cookie_debt)} 🍪</b></p>
+            <button type="button" class="secondary" id="wallet-repay">${NoraI18n.html("Погасить долг")}</button>`
+            : `<p class="nora-bank-note">${number(w.principal)} ${NoraI18n.html("🍪 на")} ${number(w.days)}
+              ${plural(w.days,NoraI18n.t("день"),NoraI18n.t("дня"),NoraI18n.t("дней"))}
+              ${NoraI18n.html("· комиссия")} ${number(w.interest_percent)}%</p>
+            <p>${NoraI18n.html("К возврату")} <b>${number(w.repay_amount)} 🍪</b></p>
+            <button type="button" class="secondary" id="wallet-starter">${NoraI18n.html("Получить с возвратом")}</button>`}
+        </section>
+      </div>
+    </div>`;
   }
-  const historyFilters = {all:NoraI18n.t("Все"), incoming:NoraI18n.t("Поступления"), outgoing:NoraI18n.t("Списания"), transfers:NoraI18n.t("Переводы")};
+  const historyFilters = {all:NoraI18n.t("Все"), incoming:NoraI18n.t("Поступления"), outgoing:NoraI18n.t("Списания"), transfers:bankTransfer("Переводы", "Transfers")};
 
   function transactionList(items) {
     const options = {timeZone: data.profile.timezone};
     const dayFormat = new Intl.DateTimeFormat(NoraI18n.locale, {...options, day:'numeric', month:'long', year:'numeric'});
     const timeFormat = new Intl.DateTimeFormat(NoraI18n.locale, {...options, hour:'2-digit', minute:'2-digit'});
-    let previousDay;
-    return items.map(item => {
+    const groups = [];
+    for (const item of items) {
       const stamp = new Date(item.date);
-      const validDate = Number.isFinite(stamp.getTime());
+      const validDate = Boolean(item.date) && Number.isFinite(stamp.getTime());
       const day = validDate ? dayFormat.format(stamp) : NoraI18n.t("Дата неизвестна");
-      const heading = day === previousDay ? '' : `<h3 class="wallet-date">${esc(day)}</h3>`;
-      previousDay = day;
+      if (groups.at(-1)?.day !== day) groups.push({day, items:[]});
       const sign = item.amount > 0 ? '+' : item.amount < 0 ? '−' : '';
-      return `${heading}<div class="transaction wallet-transaction">
-        <span class="tx-icon" aria-hidden="true">${item.amount > 0 ? '↙' : item.amount < 0 ? '↗' : '·'}</span>
-        <div class="tx-info">
+      const tone = item.amount > 0 ? 'incoming' : item.amount < 0 ? 'outgoing' : 'neutral';
+      groups.at(-1).items.push(`<li class="nora-bank-tx" data-flow="${tone}">
+        <span class="nora-bank-badge">${bankIcon(tone === 'outgoing' ? 'send' : tone)}</span>
+        <div class="nora-bank-tx-body">
           <b>${esc(NoraI18n.t(item.label))}</b>
-          <span class="wallet-source">${esc(NoraI18n.server(item.source))}</span>
+          <span>${esc(NoraI18n.server(item.source))}</span>
+        </div>
+        <div class="nora-bank-tx-value">
+          <strong>${sign}${number(Math.abs(item.amount))} <span>🍪</span></strong>
           ${validDate ? `<time datetime="${esc(item.date)}">${esc(timeFormat.format(stamp))}</time>` : ''}
         </div>
-        <strong class="${item.amount > 0 ? 'wallet-incoming' : ''}">${sign}${number(Math.abs(item.amount))} 🍪</strong>
-      </div>`;
-    }).join('');
+      </li>`);
+    }
+    return groups.map(group => `<div class="nora-bank-day">
+      <h3>${esc(group.day)}</h3><ul>${group.items.join('')}</ul></div>`).join('');
   }
 
   function newHistory(direction) {
@@ -192,19 +226,23 @@ window.NoraCabinet=(()=>{
   function historyScreen() {
     if (!history) newHistory('all');
     const {direction, items, next, loading, error} = history;
-    return `<button class="text-btn" data-tab="wallet">${NoraI18n.html("← Кошелёк")}</button>
-      <h1><em>${NoraI18n.html("История операций")}</em></h1>
-      <div class="wallet-filters" role="group" aria-label="${NoraI18n.html("Фильтр операций")}">
+    return `<div class="nora-bank">
+      ${bankBack('wallet','Кошелёк')}
+      <h1 class="nora-bank-title">${NoraI18n.html("История операций")}</h1>
+      <div class="nora-bank-filters" role="group" aria-label="${NoraI18n.html("Фильтр операций")}">
         ${Object.entries(historyFilters).map(([key,label]) => `
-          <button class="secondary" data-history-filter="${key}" aria-pressed="${key === direction}">${label}</button>
-        `).join('')}
+          <button type="button" data-history-filter="${key}" aria-pressed="${key === direction}">${label}</button>`
+        ).join('')}
       </div>
-      <section aria-busy="${loading}" aria-label="${NoraI18n.html("Операции кошелька")}">
-        ${items.length ? transactionList(items) : !loading && !error ? ("<p class=\"empty\">" + NoraI18n.html("В этой категории пока нет операций.") + "</p>") : ''}
-      </section>
-      ${loading ? ("<p class=\"sub\" role=\"status\">" + NoraI18n.html("Загружаем операции…") + "</p>") : ''}
-      ${error ? `<p class="sub" role="alert">${esc(error)}</p>` : ''}
-      ${next || error ? `<button class="secondary wallet-more" id="history-more" ${loading ? 'disabled' : ''}>${error ? NoraI18n.t("Повторить") : NoraI18n.t("Показать ещё")}</button>` : ''}`;
+      <div class="nora-bank-panel nora-bank-ledger" aria-busy="${loading}" role="region" aria-label="${NoraI18n.html("Операции кошелька")}">
+        ${items.length ? transactionList(items) : !loading && !error
+          ? `<p class="nora-bank-empty">${bankIcon('history')}${NoraI18n.html("В этой категории пока нет операций.")}</p>` : ''}
+        ${loading ? `<p class="nora-bank-note" role="status">${NoraI18n.html("Загружаем операции…")}</p>` : ''}
+        ${error ? `<p class="nora-bank-note" role="alert">${esc(error)}</p>` : ''}
+      </div>
+      ${next || error ? `<button type="button" class="secondary nora-bank-more" id="history-more"
+        ${loading ? 'disabled' : ''}>${error ? NoraI18n.t("Повторить") : NoraI18n.t("Показать ещё")}</button>` : ''}
+    </div>`;
   }
 
   async function loadHistory(state) {

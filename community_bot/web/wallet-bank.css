@@ -1,0 +1,121 @@
+.nora-bank {
+  --bank-surface:var(--nora-surface,var(--panel));
+  --bank-control:var(--nora-control,var(--panel));
+  --bank-line:var(--nora-line,var(--line));
+  --bank-muted:var(--nora-secondary,var(--muted));
+  --bank-text:var(--nora-text,var(--white));
+  --bank-in:#73dca7;
+  display:grid; gap:14px; min-width:0; color:var(--bank-text);
+}
+.nora-bank svg { width:21px;height:21px;flex:none }
+.nora-bank button:focus-visible { outline:2px solid currentColor;outline-offset:3px }
+.nora-bank .nora-bank-back,.nora-bank .nora-bank-link {
+  display:inline-flex;align-items:center;gap:7px;min-height:44px;width:max-content;max-width:100%;
+  margin:0;padding:0 2px;background:none;border:0;border-radius:6px;color:var(--bank-muted);
+  font:650 13px/1.2 system-ui,sans-serif;box-shadow:none;
+}
+.nora-bank .nora-bank-back svg,.nora-bank .nora-bank-link svg { width:16px;height:16px }
+:is(#app,#nora-swipe-preview)[data-screen] .nora-bank h1.nora-bank-title {
+  color:var(--bank-text); font:760 clamp(25px,7vw,34px)/1.08 system-ui,sans-serif;
+  letter-spacing:-.05em; text-transform:none; margin:-5px 0 3px; overflow-wrap:anywhere;
+}
+.nora-bank-account {
+  display:grid; gap:6px; min-width:0; padding:clamp(15px,4.5vw,25px);
+  border:1px solid #633342; border-radius:22px; background:#271820;
+  background:linear-gradient(112deg,#321b27,#21161d 84%); color:#fff6f8;
+}
+.nora-bank-account-head,.nora-bank-panel-head,.nora-bank-inline {
+  display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;
+}
+.nora-bank-account-head { color:#e7c1ce;font:650 13px/1.3 system-ui,sans-serif }
+.nora-bank-coin,.nora-bank-badge {
+  flex:none;display:grid;place-items:center;width:39px;height:39px;border-radius:12px;
+}
+.nora-bank-coin { background:#ffffff0b;border:1px solid #ffffff24;color:#ff9ebe }
+.nora-bank-coin svg { width:25px;height:25px }
+.nora-bank-balance { display:flex;gap:3px;flex-direction:column;min-width:0 }
+.nora-bank-balance strong {
+  font:760 clamp(30px,11vw,56px)/1 system-ui,sans-serif;letter-spacing:-.055em;font-variant-numeric:tabular-nums;
+  overflow-wrap:anywhere;
+}
+.nora-bank-balance span { color:#e7c1ce;font:550 13px/1.4 system-ui,sans-serif }
+.nora-bank-actions { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px }
+.nora-bank-actions > button {
+  display:flex;align-items:center;justify-content:center;gap:6px;width:100%;margin:0;padding:10px 6px;
+  min-height:46px;color:#fff4f8;border:1px solid #654553;border-radius:12px;background:#48313e;
+  font:700 13px/1.2 system-ui,sans-serif;box-shadow:none;
+}
+.nora-bank-actions > button:first-child { color:#2e0d19;background:#ff85ac;border-color:transparent }
+.nora-bank-actions > button:active { opacity:.84 }
+.nora-bank-actions > button > span { min-width:0;overflow-wrap:anywhere }
+.nora-bank-stack { display:grid;gap:13px;min-width:0 }
+.nora-bank-panel {
+  background:var(--bank-surface); border:1px solid var(--bank-line);border-radius:18px;
+  padding:0 clamp(11px,3.8vw,20px) 7px;min-width:0;
+}
+.nora-bank-panel-head { min-height:54px }
+:is(#app,#nora-swipe-preview) .nora-bank-panel-head h2 {
+  margin:0; color:var(--bank-text);font:730 16px/1.2 system-ui,sans-serif; letter-spacing:-.015em;
+  overflow-wrap:anywhere;
+}
+.nora-bank-inline { justify-content:flex-start }
+.nora-bank .nora-bank-link { color:var(--bank-text);flex-shrink:0 }
+:is(#app,#nora-swipe-preview) .nora-bank-day h3 {
+  margin:0;font:650 12px/1.4 system-ui,sans-serif;color:var(--bank-muted);padding:11px 0 2px;
+}
+.nora-bank-day ul { list-style:none;margin:0;padding:0 }
+.nora-bank-tx {
+  display:grid; grid-template-columns:auto minmax(0,1fr) minmax(45px,auto);gap:10px;align-items:center;min-height:61px;
+  padding:9px 0;border-bottom:1px solid var(--bank-line);
+}
+.nora-bank-day:last-child .nora-bank-tx:last-child { border-bottom:0 }
+.nora-bank-badge { background:var(--bank-control);color:var(--bank-muted);border:1px solid var(--bank-line) }
+.nora-bank-tx[data-flow="incoming"] .nora-bank-badge { color:var(--bank-in);background:#173629;border-color:#264c39 }
+.nora-bank-tx-body,.nora-bank-tx-value { display:grid;gap:3px;min-width:0 }
+.nora-bank-tx-body b,.nora-bank-tx-value strong { font:670 13px/1.25 system-ui,sans-serif;overflow-wrap:anywhere }
+.nora-bank-tx-body > span,.nora-bank-tx-value time { color:var(--bank-muted);font:500 11px/1.3 system-ui,sans-serif;overflow-wrap:anywhere }
+.nora-bank-tx-value { max-width:min(28vw,150px);text-align:right;font-variant-numeric:tabular-nums }
+.nora-bank-tx[data-flow="incoming"] .nora-bank-tx-value strong { color:var(--bank-in) }
+.nora-bank-starter { padding-bottom:14px }
+.nora-bank-starter .nora-bank-panel-head .nora-bank-badge { width:34px;height:34px }
+.nora-bank-starter .stat-help { width:30px;min-height:30px;margin:0 }
+.nora-bank-starter p,.nora-bank .nora-bank-note { margin:5px 0;font:550 13px/1.5 system-ui,sans-serif }
+.nora-bank .nora-bank-note { color:var(--bank-muted) }
+.nora-bank .nora-bank-debt { color:#ff9ebe }
+.nora-bank-starter > button.secondary { width:100%;margin:8px 0 0;min-height:44px }
+.nora-bank-empty {
+  display:flex;align-items:center;gap:8px;margin:3px 0 8px;padding:12px 0;color:var(--bank-muted);
+  font:550 13px/1.35 system-ui,sans-serif;
+}
+.nora-bank .nora-bank-filters {
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:0; padding:4px;
+  background:var(--bank-surface);border:1px solid var(--bank-line);border-radius:13px;
+}
+.nora-bank-filters button {
+  min-height:44px;width:100%;margin:0;padding:5px 2px;font:650 12px/1.16 system-ui,sans-serif;
+  background:none;border:1px solid transparent;border-radius:9px;color:var(--bank-muted);
+  overflow-wrap:anywhere;box-shadow:none;
+}
+.nora-bank-filters button[aria-pressed="true"] { background:var(--bank-control);border-color:var(--bank-line);color:var(--bank-text) }
+.nora-bank .nora-bank-more { margin:0;min-height:44px }
+.nora-bank-ledger { padding-top:5px }
+@media (max-width:360px) {
+  .nora-bank-tx { gap:7px }
+  .nora-bank-tx .nora-bank-badge { width:32px;height:32px }
+  .nora-bank-filters button { font-size:11px }
+}
+@media (min-width:820px) {
+  .nora-bank-stack { grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);align-items:start }
+  .nora-bank-account { grid-template-columns:minmax(0,1fr) minmax(0,.82fr);align-items:end;column-gap:24px }
+  .nora-bank-account-head { grid-column:1/-1 }
+  .nora-bank-actions { margin-top:0 }
+}
+[data-app-theme="light"] .nora-bank { --bank-in:#11623a }
+[data-app-theme="light"] .nora-bank-tx[data-flow="incoming"] .nora-bank-badge { background:#e2f5e9;border-color:#b9dfc9 }
+.nora-bank-account-debt {
+  margin:2px 0;color:#ffb1c8;font:650 12px/1.35 system-ui,sans-serif;
+}
+@media (min-width:820px) {
+  .nora-bank-account-debt { grid-column:1;grid-row:3 }
+  .nora-bank-actions { grid-column:2;grid-row:2 / span 2 }
+}
