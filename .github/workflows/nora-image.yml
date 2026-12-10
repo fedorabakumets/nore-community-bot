@@ -1,0 +1,36 @@
+name: Build NORA image
+
+on:
+  push:
+    branches: [cursor/nora-2-update-d133]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nora-production-image
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare shell scripts
+        run: sed -i 's/\r$//' docker-entrypoint.sh uno-renderer/build.sh
+      - name: Build image
+        run: docker build --tag 127.0.0.1:15000/nora:${GITHUB_SHA} .
+      - name: Open registry tunnel
+        env:
+          REGISTRY_KEY: ${{ secrets.NORA_REGISTRY_SSH_KEY }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$REGISTRY_KEY" > ~/.ssh/nora-registry
+          chmod 600 ~/.ssh/nora-registry
+          printf '%s\n' '2.26.2.167 ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBD3SX40SxNaE9idBHXiayePPmqrOZRj6Mwwrij+2VNB62UP4HMPA+S8ZJfIaZtu9UFzRTpVWK1Xc5+0kQEWEFvo=' > ~/.ssh/known_hosts
+          ssh -f -N -i ~/.ssh/nora-registry -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ExitOnForwardFailure=yes -L 15000:127.0.0.1:15000 nora-registry-ci@2.26.2.167
+          curl --fail --retry 5 --retry-delay 2 http://127.0.0.1:15000/v2/
+      - name: Publish image for this commit
+        run: docker push 127.0.0.1:15000/nora:${GITHUB_SHA}
