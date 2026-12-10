@@ -58,7 +58,7 @@ window.NoraPet = (() => {
 
   function meter(label, value, key) {
     return '<div class="pet2-meter" data-pet-meter="' + key + '" data-low="' + (key !== 'mood' && value < (data.pet.min_needs || 50)) + '"><div><span>' + label + '</span>' + question(key, label)
-      + '<b>' + number(value) + '</b></div><progress max="100" value="' + value + '" aria-label="' + label
+      + '<b>' + number(value) + '%</b></div><progress max="100" value="' + value + '" aria-label="' + label
       + '"></progress></div>';
   }
 
@@ -176,6 +176,33 @@ window.NoraPet = (() => {
     return L('Отдыхает', 'Relaxing');
   }
 
+  function backdrop(trip) {
+    return trip ? `<svg class="pc-backdrop" viewBox="0 0 640 340" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <path class="pc-sky" d="M0 0h640v340H0z"/>
+      <circle class="pc-sun" cx="430" cy="79" r="29"/>
+      <path fill="#455856" d="M0 176 91 103l66 50 85-65 118 92 105-53 175 66v147H0z"/>
+      <path fill="#293d38" d="M0 190q89-43 174 8 103 44 227-15 131-52 239 12v145H0z"/>
+      <path fill="#755e4a" d="M267 340q-10-63 116-102l-12-10q-173 27-198 112z"/>
+      <path fill="#152824" d="m43 52 43 84H68l41 70H52v52H37v-52H-20l38-70H4zM584 90l39 76h-14l39 66h-52v41h-17v-41h-52l38-66h-16z"/>
+    </svg>` : `<svg class="pc-backdrop" viewBox="0 0 640 340" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <path class="pc-wall" d="M0 0h640v340H0z"/>
+      <path class="pc-floor" d="M0 227h640v113H0z"/>
+      <path class="pc-wood" d="M0 226h640M0 258h640M0 299h640M85 227l-31 31m117 0-23 41m390-72 38 31m-109 0 19 41m-123 0 8 41"/>
+      <path fill="#20191c" d="M75 41h151v123H75z"/>
+      <path class="pc-window" d="M83 48h135v108H83z"/>
+      <circle class="pc-sun" cx="178" cy="74" r="14"/>
+      <path class="pc-hills" d="M83 123l36-35 33 32 29-20 37 26v30H83z"/>
+      <path class="pc-window-frame" d="M150 48v108M83 105h135"/>
+      <path fill="#795c54" d="M69 155h163v8H69z"/>
+      <path fill="#21191b" d="M438 81h68v78h-68z"/>
+      <path fill="#b08b73" d="M442 85h60v70h-60z"/>
+      <path fill="#775044" d="m451 116 21-14 21 14v24h-16v-14h-10v14h-16z"/>
+      <ellipse fill="#241a1e" fill-opacity=".52" cx="319" cy="289" rx="131" ry="25"/>
+      <ellipse fill="#805354" cx="319" cy="284" rx="131" ry="25"/>
+      <ellipse fill="none" stroke="#ab7470" stroke-width="2" cx="319" cy="284" rx="113" ry="18"/>
+    </svg>`;
+  }
+
   function scene(p, {room = false, trip = false} = {}) {
     const [time, timeLabel] = lighting();
     const equipped = {...p.room?.equipped};
@@ -186,14 +213,16 @@ window.NoraPet = (() => {
       ? '<img class="pc-prop pc-' + slot + '" src="' + artPath(esc(equipped[slot])) + '" alt="" aria-hidden="true">'
       : '';
     return `<div class="pc-scene ${trip ? 'pc-outdoors' : ''}" data-pet-light="${time}" data-pet-pose="${pose}" data-pet-away="${!showPet}">
-      <div class="pc-window" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-      <div class="pc-floor" aria-hidden="true"></div><div class="pc-rug" aria-hidden="true"></div>
+      ${backdrop(trip)}
       <div class="pc-world" aria-hidden="true">
         ${trip ? '' : prop('decor') + prop('furniture')}
-        ${showPet && species.has(p.species) ? `<div class="pc-character"><img width="384" height="384" decoding="async" src="${artPath(p.species + '-' + pose)}" alt="">
-          ${trip ? '' : prop('accessory')}</div>` : ''}
+        ${showPet ? `<div class="pc-character"><div class="pc-body">
+          ${species.has(p.species) ? `<img width="240" height="240" decoding="async" src="/pet-art/original/${p.species}.webp" alt="">` : `<span class="pc-pet-emoji">${esc(p.emoji)}</span>`}
+          ${trip ? '' : prop('accessory')}
+        </div></div>` : ''}
       </div>
       <span class="pc-scene-tag">${trip ? icon('trip') + L('Лесная тропа', 'Woodland trail') : icon('room') + timeLabel}</span>
+      ${showPet && pose === 'sleep' ? '<span class="pc-sleep" aria-hidden="true">z Z</span>' : ''}
       ${showPet ? '' : `<div class="pc-scene-empty">${icon('trip')}<span>${L('Питомец в походе', 'Your pet is away')}</span></div>`}
     </div>`;
   }
@@ -241,11 +270,13 @@ window.NoraPet = (() => {
           ${supply('food', p.hunger, p.food_units, 'pet_meal', L('Покормить', 'Feed'))}
           ${supply('water', p.thirst, p.water_units, 'pet_drink', L('Напоить', 'Give water'))}
           ${quick('heart', 'data-play-with-pet', L('Погладить', 'Pet'), p.mood >= 100 ? L('Счастлив', 'Happy') : L('В игре ↗', 'In game ↗'), !p.enabled || away || p.needs_care || p.mood >= 100)}
-          ${quick('trip', 'data-pet-tab="trips"', L('В поход', 'Trips'), away ? L('Уже в пути', 'On the trail') : p.development.rules.expedition_hours + L(' ч', ' h'))}
         </div>
-        <button type="button" class="primary pc-bulk" data-pet-action="all" ${bulk ? '' : 'disabled'}>${icon('heart')}${L('Позаботиться обо всём', 'Take care of everything')}</button>
+        <button type="button" class="pc-cta pc-bulk" data-pet-action="all" ${bulk ? '' : 'disabled'}>${icon('heart')}${L('Позаботиться обо всём', 'Take care of everything')}</button>
         <p class="pc-hint">${L('Использует еду и воду из запасов. Погладить питомца можно в игре.', 'Uses food and water from your supplies. Pet your companion in the game.')}</p>
         ${bonus(p)}
+      </section><section class="pc-card pc-links" aria-label="${L('Возможности питомца', 'Pet activities')}">
+        ${quick('spark', 'data-pet-tab="abilities"', L('Способности', 'Abilities'), icon('arrow'))}
+        ${quick('trip', 'data-pet-tab="trips"', L('Походы', 'Expeditions'), (away ? L('В пути', 'Away') : '') + icon('arrow'))}
       </section></div>`;
   }
 
@@ -258,7 +289,7 @@ window.NoraPet = (() => {
       <section class="pc-main"><div class="pc-identity"><div><p>${L('У питомца дома', 'At home')}</p><h1>${L('Комната', 'Room')}</h1></div></div>
         ${scene(p, {room: true})}
         ${previewItem ? `<div class="pc-preview"><div><small>${L('Предпросмотр', 'Preview')}</small><strong>${name(previewItem)}</strong></div>
-          <button type="button" class="secondary" data-pet-preview-clear>${L('Закрыть', 'Close')}</button>
+          <button type="button" class="text-btn" data-pet-preview-clear>${L('Закрыть', 'Close')}</button>
           ${p.enabled ? previewButton(previewItem, room.equipped[previewItem.slot] === previewItem.id) : ''}</div>` : ''}
       </section>
       <section class="pc-card"><div class="pc-heading"><h2>${L('Обстановка', 'Furnishings')}</h2></div>
@@ -272,9 +303,9 @@ window.NoraPet = (() => {
   }
 
   function previewButton(item, equipped) {
-    if (equipped) return `<button type="button" class="primary" data-pet-room="remove">${L('Убрать', 'Remove')}</button>`;
-    if (item.owned) return `<button type="button" class="primary" data-pet-room="equip">${L('Поставить', 'Equip')}</button>`;
-    return `<button type="button" class="primary" data-pet-room="prepare">${L('Купить', 'Buy')} · ${number(item.price)} ${icon('cookie')}</button>`;
+    if (equipped) return `<button type="button" class="pc-cta" data-pet-room="remove">${L('Убрать', 'Remove')}</button>`;
+    if (item.owned) return `<button type="button" class="pc-cta" data-pet-room="equip">${L('Поставить', 'Equip')}</button>`;
+    return `<button type="button" class="pc-cta" data-pet-room="prepare">${L('Купить', 'Buy')} · ${number(item.price)} ${icon('cookie')}</button>`;
   }
 
   function abilitiesPanel(p) {
@@ -330,7 +361,7 @@ window.NoraPet = (() => {
         ${scene(p, {trip: true})}
         <div class="pc-trip-action"><div><strong>${feeling(p)}</strong><p>${away ? `<time data-pet-trip-until="${esc(p.expedition_until)}">${L('В пути', 'On the trail')}</time>`
           : hours + L(' ч · сытость и вода от ', ' h · food and water at least ') + p.min_needs + '%'}</p></div>
-          <button type="button" class="primary" ${away ? 'data-pet-early-return' : 'data-pet-action="expedition"'} ${away || (p.enabled && !p.needs_care) ? '' : 'disabled'}>${away ? L('Вернуть досрочно', 'Return early') : L('Отправить в поход', 'Start a trip')}</button></div>
+          <button type="button" class="pc-cta" ${away ? 'data-pet-early-return' : 'data-pet-action="expedition"'} ${away || (p.enabled && !p.needs_care) ? '' : 'disabled'}>${away ? L('Вернуть досрочно', 'Return early') : L('Отправить в поход', 'Start a trip')}</button></div>
       </section>
       <section class="pc-card"><div class="pc-heading"><h2>${L('Находки', 'Finds')}</h2></div>
         ${p.last_find && !history.length ? `<p class="pc-hint">${L('Последняя находка · ', 'Last find · ')}${esc(NoraI18n.server(p.last_find))}</p>` : ''}
@@ -346,9 +377,12 @@ window.NoraPet = (() => {
 
   const panels = {care: carePanel, room: roomPanel, abilities: abilitiesPanel, development: developmentPanel, trips: tripPanel};
   const tabs = [
-    ['care', 'home', 'Дом', 'Home'], ['room', 'room', 'Комната', 'Room'], ['abilities', 'spark', 'Способности', 'Abilities'],
+    ['care', 'home', 'Питомец', 'Pet'], ['room', 'room', 'Комната', 'Room'], ['abilities', 'spark', 'Способности', 'Abilities'],
     ['development', 'progress', 'Развитие', 'Progress'], ['trips', 'trip', 'Походы', 'Trips'],
   ];
+
+  const topTabs = tabs.filter(([key]) => !['abilities', 'trips'].includes(key));
+  const topTab = () => ['abilities', 'trips'].includes(selectedTab) ? 'care' : selectedTab;
 
   function screen() {
     const p = data.pet;
@@ -357,10 +391,10 @@ window.NoraPet = (() => {
     if (!p.development) return '<h1>' + L('Питомец', 'Pet') + '</h1><p>' + L('Обновляем данные питомца…', 'Loading your pet…') + '</p>';
     previewItem = p.room?.catalog.find(item => item.id === previewItem?.id) || null;
     trackStage(p);
-    queueMicrotask(() => { clock(); playReaction(); });
+    queueMicrotask(() => { clock(); observeScene(); playReaction(); });
     return `<div class="pc">
-      <div class="pc-tabs" role="group" aria-label="${L('Разделы питомца', 'Pet sections')}">${tabs.map(([key, glyph, ru, en]) =>
-        `<button type="button" data-pet-tab="${key}" aria-pressed="${selectedTab === key}">${icon(glyph)}<span>${L(ru, en)}</span></button>`).join('')}</div>
+      <div class="pc-tabs" role="group" aria-label="${L('Разделы питомца', 'Pet sections')}">${topTabs.map(([key, glyph, ru, en]) =>
+        `<button type="button" data-pet-tab="${key}" aria-pressed="${topTab() === key}">${icon(glyph)}<span>${L(ru, en)}</span></button>`).join('')}</div>
       <div class="pc-panel">${panels[selectedTab](p)}</div>
       <button class="text-btn pc-guide" data-pet-help="all">${L('Справка о питомце', 'Pet handbook')}</button>
     </div>`;
@@ -370,6 +404,7 @@ window.NoraPet = (() => {
     const panel = document.querySelector('.pc-panel');
     if (!panel) return;
     panel.innerHTML = panels[selectedTab](p);
+    observeScene();
     clock();
   }
 
@@ -490,9 +525,20 @@ window.NoraPet = (() => {
     }
   }
 
+  let sceneObserver;
+  function observeScene() {
+    sceneObserver?.disconnect();
+    const scene = document.querySelector('#app[data-screen="pet"] .pc-scene');
+    if (!scene || !window.IntersectionObserver) return;
+    sceneObserver ||= new IntersectionObserver(entries => {
+      for (const entry of entries) entry.target.dataset.petVisible = String(entry.isIntersecting);
+    });
+    sceneObserver.observe(scene);
+  }
+
   function playReaction() {
     const character = document.querySelector('#app .pc-character');
-    if (!character || document.hidden || !reaction || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (!character?.animate || document.hidden || !reaction || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const p = data.pet;
     if (reaction.pet !== p.created_at || Date.now() - reaction.at > 7000) {
       reaction = null;
@@ -511,18 +557,23 @@ window.NoraPet = (() => {
   }
 
   document.addEventListener('click', event => {
-    const button = event.target.closest('button');
+    const button = event.target.closest?.('button');
     const p = data?.pet;
     if (!button || !p?.development) return;
     if (tabs.some(([key]) => key === button.dataset.petTab)) {
       selectedTab = button.dataset.petTab;
       previewItem = null;
       const root = button.closest('.pc');
+      if (!root) return;
       root.querySelectorAll('.pc-tabs [data-pet-tab]').forEach(el => {
-        el.setAttribute('aria-pressed', String(el.dataset.petTab === selectedTab));
+        el.setAttribute('aria-pressed', String(el.dataset.petTab === topTab()));
       });
       refreshPanel(p);
-      if (!button.closest('.pc-tabs')) root.querySelector('.pc-tabs [aria-pressed="true"]')?.focus();
+      if (!button.closest('.pc-tabs')) {
+        const heading = root.querySelector('.pc-panel h1');
+        heading?.setAttribute('tabindex', '-1');
+        heading?.focus();
+      }
       return;
     }
     if (button.dataset.petPreview || button.hasAttribute('data-pet-preview-clear')) {
@@ -557,7 +608,10 @@ window.NoraPet = (() => {
       reaction = {pet: created_at, at: Date.now(), hunger, thirst, mood};
     }
   });
-  document.addEventListener('visibilitychange', clock);
+  document.addEventListener('visibilitychange', () => {
+    document.documentElement.classList.toggle('pc-page-hidden', document.hidden);
+    clock();
+  });
   setInterval(clock, 15000);
   return {screen};
 })();
