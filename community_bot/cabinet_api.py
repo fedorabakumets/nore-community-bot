@@ -17,6 +17,7 @@ from community_bot.economy import (
 )
 from community_bot.miniapp import actor
 from community_bot.pet_care import MIN_PET_NEEDS, care_error, needs_care
+from community_bot.pet_companion import change_room, prepare_room
 from community_bot.pet_progress import CONSUMABLES, dashboard, redeem
 from community_bot.pets_talk import SPECIES
 from community_bot.rsvp import event_lock
@@ -94,8 +95,10 @@ async def pet_prepare(request):
     user, db = await actor(request), request.app["db"]
     body = await request.json()
     action = body.get("action") if isinstance(body, dict) else None
-    actions = {"food", "water", "expedition", "return", "rename"} | {f"reward:{kind}" for kind in CONSUMABLES}
-    if action not in actions or (action != "return" and not await db.feature_enabled("tamagotchi")):
+    actions = {"food", "water", "all", "expedition", "return", "rename"} | {f"reward:{kind}" for kind in CONSUMABLES}
+    if not isinstance(action, str) or action not in actions:
+        raise ValueError("Это действие питомца сейчас недоступно")
+    if action != "return" and not await db.feature_enabled("tamagotchi"):
         raise ValueError("Это действие питомца сейчас недоступно")
     pet = await db.get_pet(user["user_id"])
     if not pet:
@@ -145,7 +148,7 @@ async def pet_action(request):
 
                 await unlock(db, user["user_id"], "expedition")
             return result(ok, "Питомец отправился в поход на 24 часа!" if ok else message)
-        if action in {"food", "water"}:
+        if action in {"food", "water", "all"}:
             ok, message, _ = await db.use_pet_supply(user["user_id"], action, intent_id=token)
             return result(ok, "Питомец доволен!" if ok else message)
         if action == "rename":
@@ -174,6 +177,26 @@ async def pet_action(request):
                 await connection.commit()
             return result(True, "Имя питомца обновлено в боте и миниапке")
     return result(False, "Неизвестное действие")
+
+
+async def pet_room(request):
+    user, db = await actor(request), request.app["db"]
+    body = await request.json()
+    if not isinstance(body, dict) or not isinstance(body.get("action"), str):
+        raise ValueError("Выбери действие в комнате")
+    uid = user["user_id"]
+    action = body["action"]
+    if action == "prepare":
+        if not await db.feature_enabled("tamagotchi") or not await db.get_pet(uid, settle=False):
+            return result(False, "Комната питомца сейчас недоступна")
+        return web.json_response(await prepare_room(db, uid, body.get("item")))
+    if action == "buy" and not isinstance(body.get("token"), str):
+        raise ValueError("Сначала подтверди покупку")
+    if action == "remove" and not isinstance(body.get("slot"), str):
+        raise ValueError("Выбери предмет в комнате")
+    return result(*(await change_room(
+        db, uid, action, item_id=body.get("item"), slot=body.get("slot"), token=body.get("token"),
+    )))
 
 
 async def wallet_prepare(request):

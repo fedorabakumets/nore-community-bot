@@ -3353,6 +3353,7 @@ class Database:
 
     async def settle_pet(self, user_id: int) -> dict[str, Any] | None:
         from community_bot.expedition import parse_loot, roll_expedition_loot
+        from community_bot.pet_companion import finish_trip
 
         now_dt = datetime.now(UTC)
         now = now_dt.isoformat()
@@ -3403,6 +3404,7 @@ class Database:
                 )
             if expedition_due:
                 loot = parse_loot(str(pet.get("expedition_loot") or "")) or roll_expedition_loot()
+                await finish_trip(db, user_id, expedition_until, now, loot=loot)
                 loot_payload = loot.to_json()
                 reward = int(loot.amount) if loot.kind == "cookies" else 0
                 if reward:
@@ -3453,11 +3455,10 @@ class Database:
     ) -> tuple[bool, str, dict[str, Any] | None]:
         from community_bot.pet_progress import record
 
-        if kind not in {"food", "water"}:
+        if kind not in {"food", "water", "all"}:
             return False, "Неизвестный припас.", None
         await self.settle_pet(user_id)
-        column = "food_units" if kind == "food" else "water_units"
-        stat = "hunger" if kind == "food" else "thirst"
+        supplies = (("food", "hunger"), ("water", "thirst"))
         now = utcnow()
         async with self.connect() as db:
             await db.execute("BEGIN IMMEDIATE")
@@ -3466,15 +3467,31 @@ class Database:
                 await db.rollback()
                 return False, error, None
 
-            cursor = await db.execute(
-                f"UPDATE pets SET {column} = {column} - 1, {stat} = MIN(100, {stat} + 20), "
-                "sleeping = 0, updated_at = ? WHERE user_id = ? AND " + column + " > 0 AND " + stat + " < 100",
-                (now, user_id),
-            )
-            if cursor.rowcount != 1:
+            if kind == "all":
+                enabled = await (await db.execute(
+                    "SELECT 1 FROM feature_flags WHERE key='tamagotchi' AND enabled=1"
+                )).fetchone()
+                if not enabled:
+                    return False, "Уход сейчас недоступен.", None
+            changed = False
+            for supply, stat in supplies:
+                if kind not in {supply, "all"}:
+                    continue
+                column = f"{supply}_units"
+                # SQLite evaluates every right-hand side using the original row.
+                servings = f"MIN({column}, (119 - {stat}) / 20)" if kind == "all" else "1"
+                cursor = await db.execute(
+                    f"UPDATE pets SET {column}={column}-({servings}), "
+                    f"{stat}=MIN(100, {stat}+20*({servings})), sleeping=0, updated_at=? "
+                    f"WHERE user_id=? AND {column}>0 AND {stat}<100",
+                    (now, user_id),
+                )
+                if cursor.rowcount == 1:
+                    await record(db, user_id, supply)
+                    changed = True
+            if not changed:
                 await db.rollback()
                 return False, "Нет подходящих припасов. Их дают за каждые 120 сообщений.", None
-            await record(db, user_id, kind)
             await db.commit()
         return True, "ok", await self.get_pet(user_id, settle=False)
 
@@ -4912,6 +4929,8 @@ class Database:
     async def cancel_expedition(
         self, user_id: int, expected_until: str, *, intent_id: str | None = None,
     ) -> tuple[bool, str]:
+        from community_bot.pet_companion import finish_trip
+
         async with self.connect() as db:
             await db.execute("BEGIN IMMEDIATE")
             error = await self._consume_wallet_intent(db, intent_id, user_id, "pet_action", 1, user_id)
@@ -4930,6 +4949,7 @@ class Database:
             if cursor.rowcount != 1:
                 await db.rollback()
                 return False, "Этот поход уже закончился. Откройте карточку питомца заново."
+            await finish_trip(db, user_id, expected_until, now)
             await db.commit()
         return True, "Питомец вернулся из похода без награды."
 

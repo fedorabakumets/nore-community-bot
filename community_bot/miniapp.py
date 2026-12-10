@@ -300,6 +300,7 @@ async def overview(request):
 
     from community_bot.burrow_feed import MAX_LENGTH, PRICE, page
     from community_bot.cabinet_api import pet_data, wallet_data
+    from community_bot.pet_companion import companion_data
     from community_bot.shop_api import shop_data
 
     user = await actor(request)
@@ -316,6 +317,8 @@ async def overview(request):
         return _app_preview(user, community_entry)
     pet = await pet_data(db, user, development=True)
     user = await db.get_user(user['user_id'])
+    if pet:
+        pet.update(await companion_data(db, settings, user, pet, private_access=can_request_entry))
     shop = await shop_data(db, user, settings)
     from community_bot.events_api import allowed, public_events
     from community_bot.poker_dec26 import meeting_announcement
@@ -1021,6 +1024,7 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
 
     app.router.add_post('/api/pet/prepare', cabinet_api.pet_prepare)
     app.router.add_post('/api/pet/action', cabinet_api.pet_action)
+    app.router.add_post('/api/pet/room', cabinet_api.pet_room)
     app.router.add_post('/api/wallet/prepare', cabinet_api.wallet_prepare)
     app.router.add_post('/api/wallet/confirm', cabinet_api.wallet_confirm)
     app.router.add_get('/api/wallet/history', cabinet_api.wallet_history)
@@ -1047,7 +1051,7 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
     for name in (
         'i18n-en.js', 'i18n.js', 'intro.js', 'city-picker.js', 'app.js', 'home-screen.js', 'home-stories.js',
         'home.js', 'shop.js',
-        'cabinet.js', 'pet.js', 'admin.js',
+        'cabinet.js', 'pet.js', 'pet-companion.css', 'admin.js',
                  'interactive.js', 'nora-voxel.js', 'nora-wings.js', 'nora-scenery.js', 'nora-companion.js',
                  'nora-burrow.js', 'nora-burrow-models.js', 'nora-burrow-items.json',
                  'nora-burrow-trail.js', 'nora-burrow-trail.json',

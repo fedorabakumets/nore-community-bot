@@ -14,15 +14,9 @@ from community_bot.domain import reputation_tier
 from community_bot.pet_progress import VIDEO_DAILY_LIMIT, moscow_now
 
 
-async def profile_limits(db, settings, user: dict) -> list[tuple[str, str]]:
-    # Import lazily to avoid a group_profile -> routers -> group_profile startup cycle.
-    from community_bot.routers.song_requests import DAILY_LIMIT as SONG_DAILY_LIMIT
-
+async def pet_daily_usage(db, settings, user: dict, local_date, moscow_day):
     user_id = int(user["user_id"])
     tier = reputation_tier(int(user["reputation"]), settings.restricted_reputation_threshold)
-    local_date = datetime.now(ZoneInfo(getattr(settings, "timezone", "Europe/Moscow"))).date()
-    day = moscow_now().date().isoformat()
-
     ai_record = await db.get_bot_state(f"nora_ai_daily:{user_id}")
     try:
         ai_data = json.loads(ai_record) if ai_record else {}
@@ -32,9 +26,19 @@ async def profile_limits(db, settings, user: dict) -> list[tuple[str, str]]:
 
     row = await db.fetchone(
         "SELECT COUNT(*) AS total FROM pet_video_deliveries WHERE user_id=? AND day=?",
-        (user_id, day),
+        (user_id, moscow_day),
     )
-    video_used = int(row["total"]) if row else 0
+    return tier, ai_used, int(row["total"]) if row else 0
+
+
+async def profile_limits(db, settings, user: dict) -> list[tuple[str, str]]:
+    # Import lazily to avoid a group_profile -> routers -> group_profile startup cycle.
+    from community_bot.routers.song_requests import DAILY_LIMIT as SONG_DAILY_LIMIT
+
+    user_id = int(user["user_id"])
+    local_date = datetime.now(ZoneInfo(getattr(settings, "timezone", "Europe/Moscow"))).date()
+    day = moscow_now().date().isoformat()
+    tier, ai_used, video_used = await pet_daily_usage(db, settings, user, local_date, day)
     music_used = int(await db.get_bot_state(f"song:daily:{user_id}:{day}") or 0)
     reputation_used = await db.reputation_actions_today(user_id, local_date)
 

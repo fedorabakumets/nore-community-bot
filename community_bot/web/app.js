@@ -666,7 +666,7 @@ async function perform(path,payload,b=$('#pay')){
   busy=true;if(b)b.disabled=true;
   try{
     const r=await api(path,payload);
-    $('#sheet').close();toast(r.message||NoraI18n.t("Готово"));tg?.HapticFeedback?.notificationOccurred('success');
+    $('#sheet').close();toast(r.message||NoraI18n.t("Готово"));tg?.HapticFeedback?.notificationOccurred?.('success');
     try{data=await api('me');render();loadAvatar()}catch{toast((r.message||NoraI18n.t("Готово"))+NoraI18n.t(" Данные обновятся при следующем открытии."))}
   }catch(e){toast(e.message);if(b)b.disabled=false}
   finally{busy=false}
