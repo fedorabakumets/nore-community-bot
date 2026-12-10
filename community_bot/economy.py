@@ -59,6 +59,11 @@ TRANSACTION_LABELS = {
     "lottery": "Розыгрыш",
     "lottery_win": "Выигрыш розыгрыша",
     "contest_win": "Приз конкурса",
+    "poker_entry": "Взнос за турнир по покеру",
+    "poker_buyin": "Покер · покупка фишек",
+    "poker_cashout": "Покер · обмен фишек на печеньки",
+    "poker_expiry": "Покер · возврат фишек при закрытии стола",
+    "story_reward": "Награда за сторис",
 }
 
 HISTORY_FILTERS = {"all": "Все", "incoming": "Поступления", "outgoing": "Списания", "transfers": "Переводы"}
@@ -108,6 +113,11 @@ TRANSACTION_SOURCES = {
     "lottery": "Розыгрыш Норы",
     "lottery_win": "Розыгрыш Норы",
     "contest_win": "Конкурс Норы",
+    "poker_entry": "Турнир Норы по покеру",
+    "poker_buyin": "Покер",
+    "poker_cashout": "Покер",
+    "poker_expiry": "Покер",
+    "story_reward": "Нора · сторис",
 }
 
 
@@ -165,8 +175,25 @@ def _transaction_party(row: dict) -> tuple[str, int | None]:
     return "", None
 
 
-async def describe_transactions(db, rows: list[dict]) -> list[dict]:
+async def describe_transactions(db, rows: list[dict], *, staff: bool = False) -> list[dict]:
     parties = [_transaction_party(row) for row in rows]
+    orders = {
+        order_id for row in rows if row["kind"] == "sbp_payment"
+        if (order_id := _transaction_reference(row.get("details") or "", "order:")) is not None
+    }
+    if orders:
+        placeholders = ",".join("?" for _ in orders)
+        payments = await db.fetchall(
+            "SELECT id, user_id, reviewer_id FROM cookie_orders WHERE status = 'approved' "
+            f"AND id IN ({placeholders})", tuple(orders),
+        )
+        reviewers = {(payment["id"], payment["user_id"]): payment["reviewer_id"] for payment in payments}
+        parties = [
+            ("СБП · подтвердил", reviewers.get((
+                _transaction_reference(row.get("details") or "", "order:"), row.get("user_id"),
+            ))) if row["kind"] == "sbp_payment" else party
+            for row, party in zip(rows, parties, strict=True)
+        ]
     user_ids = sorted({user_id for _, user_id in parties if user_id is not None})
     names = {}
     if user_ids:
@@ -179,14 +206,24 @@ async def describe_transactions(db, rows: list[dict]) -> list[dict]:
         for person in people:
             name = (person["profile_name"] or person["telegram_name"] or "").strip()[:120]
             handle = f"@{person['username']}" if person["username"] else f"ID {person['user_id']}"
-            names[person["user_id"]] = f"{name} ({handle})" if name and name.casefold() != handle.casefold() else handle
+            if staff:
+                names[person["user_id"]] = name or (handle if person["username"] else "")
+            else:
+                names[person["user_id"]] = (
+                    f"{name} ({handle})" if name and name.casefold() != handle.casefold() else handle
+                )
     return [
-        transaction_item(row, (role, names.get(user_id) or (f"ID {user_id}" if user_id else "нет данных")))
+        transaction_item(
+            row, (role, names.get(user_id) or (f"ID {user_id}" if user_id and not staff else "нет данных")),
+            show_seasonal_title=not staff,
+        )
         for row, (role, user_id) in zip(rows, parties, strict=True)
     ]
 
 
-def transaction_item(row: dict, party: tuple[str, str] | None = None) -> dict:
+def transaction_item(
+    row: dict, party: tuple[str, str] | None = None, *, show_seasonal_title: bool = True,
+) -> dict:
     from community_bot.shop_catalog import ITEM_LABELS
 
     kind = str(row["kind"])
@@ -199,10 +236,14 @@ def transaction_item(row: dict, party: tuple[str, str] | None = None) -> dict:
         label = ITEM_LABELS.get(sku, extra_labels.get(sku, label))
         if target.isdigit():
             label = "Подарок: " + label
-    elif kind in {"seasonal_purchase", "seasonal_entry"} and details:
+    elif kind in {"seasonal_purchase", "seasonal_entry"} and details and show_seasonal_title:
         label += ": " + details
     elif kind == "transfer":
         label = "Перевод отправлен" if amount < 0 else "Перевод получен"
+    elif kind == "admin":
+        label = "Списание администратором" if amount < 0 else label
+    elif kind == "poker_entry" and re.fullmatch(r"\d{4}-\d{2}-\d{2}", details):
+        label += " · " + ".".join(reversed(details.split("-")))
     elif kind == "wallet_reset" and amount > 0:
         label = "Восстановление бонуса профиля при сбросе"
     elif kind == "loan_repay" and ";debt:" in details:

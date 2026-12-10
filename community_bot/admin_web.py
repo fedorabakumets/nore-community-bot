@@ -264,7 +264,7 @@ class AdminBridge:
             bot._nora_admin_capture = True
 
     async def wallet_view(self, actor, target_id, before=None):
-        from community_bot.economy import transaction_item
+        from community_bot.economy import describe_transactions
 
         uid = actor['id']
         # Recheck on every request, even with an open tab or a previously valid pagination cursor.
@@ -275,8 +275,7 @@ class AdminBridge:
         if not target:
             raise web.HTTPNotFound(text='Участник не найден')
         rows = await self.db.list_transactions(target_id, 21, before=before)
-        # Exclude raw notes/identifiers, other users' names, and payment details.
-        items = [transaction_item({**row, 'details': ''}, ('', '')) for row in rows[:20]]
+        items = await describe_transactions(self.db, rows[:20], staff=True)
         items = [{key: item[key] for key in ('label', 'source', 'amount', 'date')} for item in items]
         await self.db.log_admin_action(uid, 'user_wallet_view', str(target_id))
         return {

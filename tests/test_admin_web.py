@@ -926,6 +926,29 @@ async def test_wallet_view_endpoint_checks_granular_access_and_redacts_details(e
     assert not env.telegram.calls
 
 
+async def test_wallet_history_explains_transfers_tournament_and_top_up(env):
+    from community_bot.economy import describe_transactions
+
+    await env.db.ensure_user(8, telegram_name="Даня")
+    await env.db.ensure_user(9, telegram_name="Саша")
+    await env.db.add_cookies(8, 1200, "admin", "by:9")
+    await env.db.add_cookies(8, -1000, "poker_entry", "2026-12-26")
+    await env.db.add_cookies(8, -150, "transfer", "to:9")
+    await env.db.add_cookies(8, 135, "transfer", "from:9")
+    await env.db.add_cookies(8, 8, "admin_set", "by:9")
+    order_id = await env.db.create_cookie_order(8, 100, 25, "photo", "private-receipt")
+    await env.db.review_cookie_order(order_id, 9, True)
+
+    items = await describe_transactions(env.db, await env.db.list_transactions(8), staff=True)
+    assert [item["source"] for item in items] == [
+        "СБП · подтвердил: Саша", "Администратор: Саша", "От кого: Саша",
+        "Кому: Саша", "Турнир Норы по покеру", "Администратор: Саша",
+    ]
+    assert items[-2]["label"] == "Взнос за турнир по покеру · 26.12.2026"
+    assert "private-receipt" not in repr(items)
+
+
+@pytest.mark.asyncio
 async def test_wallet_view_permission_reaches_member_card_without_granting_edit(env):
     from community_bot.permissions import PERM_ADMIN_PANEL, PERM_USERS_WALLET_VIEW
 
