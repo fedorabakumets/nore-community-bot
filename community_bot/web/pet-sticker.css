@@ -76,3 +76,24 @@ html.pc-page-hidden .pc-sticker > svg *{animation-play-state:paused}
   transform:rotate(45deg);
 }
 .pc :is(.pc-fold,.pc-care-more)[open]>summary::after { transform:rotate(225deg); vertical-align:0; }
+
+/* Only the tiny visiting sticker swaps in moving feet. */
+.ps-gait-paws { display:none; }
+.pc-sticker.pet-roam {
+  position:fixed; z-index:12; inset:0; width:auto; height:auto; margin:0;
+  pointer-events:none; user-select:none; overflow:hidden; contain:strict;
+}
+.pet-roam, .pet-roam * { pointer-events:none!important; }
+.pet-roam-sprite { position:absolute; inset:0 auto auto 0; will-change:transform,opacity; }
+.pet-roam-sprite > svg { transform:scaleX(var(--pet-face,1)); }
+.pet-roam .ps-fig { animation:none; }
+.pet-roam[data-gait="walk"] .ps-parked-paws { display:none; }
+.pet-roam[data-gait="walk"] .ps-gait-paws { display:inline; }
+.pet-roam[data-gait="walk"] .ps-fig { animation:petRoam-trot 300ms linear infinite; }
+.pet-roam[data-gait="walk"] .ps-step-front { transform-origin:99px 170px; animation:petRoam-step 300ms ease-in-out infinite alternate; }
+.pet-roam[data-gait="walk"] .ps-step-back { transform-origin:150px 170px; animation:petRoam-step 300ms ease-in-out infinite alternate-reverse; }
+.pet-roam[data-gait="peek"] .ps-head { animation:petRoam-peek 680ms ease-in-out both; }
+@keyframes petRoam-trot { 0%,100% { transform:translateY(0); } 50% { transform:translateY(-5px); } }
+@keyframes petRoam-step { from{transform:rotate(-25deg)} to{transform:rotate(22deg)} }
+@keyframes petRoam-peek { 0%,100% { transform:none; } 44%,60% { transform:rotate(9deg) translateY(-2px); } }
+@media(prefers-reduced-motion:reduce) { .pc-sticker.pet-roam { display:none; } }

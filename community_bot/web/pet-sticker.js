@@ -23,8 +23,14 @@ window.NoraPetSticker = (() => {
  ${shape.extras || ""}
  <path d="M104 133c27-18 54-3 62 19 5 14 2 28-7 39h-54c-15-2-26-12-25-25 1-13 9-24 24-33z" fill="var(--pet-fur)"/>
  <path d="M95 147q11 6 24 3 19-4 23-13c11 9 10 35 0 47l-31 6c-13-7-21-26-16-43z" fill="var(--pet-cream)" stroke="none"/>
+ <g class="ps-parked-paws">
  <path d="M88 173c-16 0-23 13-16 20 4 4 15 5 24 2 10 2 25 3 28-4 3-6-4-13-14-14m42-10c8 2 14 7 11 15-2 7-11 11-21 10" fill="var(--pet-paw)"/>
  <path d="M85 187l-1 6m14-5v7m15-7 1 4" fill="none" stroke="#633729" stroke-width="2.2"/>
+ </g>
+ <g class="ps-gait-paws" fill="var(--pet-paw)">
+   <path class="ps-step-back" d="M143 168q6-10 14-1l-1 14 9 2q6 4 2 10h-16q-7 0-8-7z"/>
+   <path class="ps-step-front" d="M91 166q6-9 13-1l2 15 10 5q5 4 0 9H99q-5 0-6-6z"/>
+ </g>
  <g class="ps-head">
   <g class="ps-ears">${shape.ears}</g>
   <path d="M104 66q10-8 26-10l-6 10c26-3 44 12 51 24l16 10-10 1c1 7 12 15 17 18-21 26-47 34-80 32-35-1-63-14-76-35 7-3 14-9 16-17l-10 1 13-13c7-15 26-23 43-21z" fill="var(--pet-fur)"/>
