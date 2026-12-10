@@ -11,6 +11,13 @@ const skills = [
   { title: 'Разлом', charge: 50, power: 9 },
   { title: 'Метеор', charge: 100, power: 20 },
 ];
+const sounds = {
+  tap: [[0, 245, 128, .075, .047, 'sine']],
+  critical: [[0, 470, 160, .09, .055, 'triangle'], [.023, 940, 630, .078, .019, 'sine']],
+  skill: [[0, 320, 130, .17, .044, 'triangle'], [.045, 570, 890, .14, .033, 'sine']],
+  victory: [[0, 523, 523, .16, .055, 'triangle'], [.087, 659, 659, .19, .05, 'triangle'],
+    [.174, 784, 784, .23, .047, 'triangle'], [.27, 1047, 1047, .27, .034, 'sine']],
+};
 
 export function openDiorama(options = {}) {
   const { storage = localStorage, telegram = window.Telegram?.WebApp, profile = 'solo' } = options;
@@ -78,18 +85,22 @@ export function openDiorama(options = {}) {
     if (!state.sound || !Audio) return;
     try {
       audio ??= new Audio();
-      if (audio.state === 'suspended') void audio.resume().catch(() => {});
+      if (audio.state !== 'running') void audio.resume().catch(() => {});
       const now = audio.currentTime;
-      const tone = audio.createOscillator();
-      const envelope = audio.createGain();
-      tone.type = kind === 'tap' ? 'sine' : 'triangle';
-      tone.frequency.setValueAtTime(kind === 'victory' ? 523 : kind === 'skill' ? 660 : kind === 'critical' ? 495 : 185, now);
-      tone.frequency.exponentialRampToValueAtTime(kind === 'victory' ? 1047 : kind === 'skill' ? 920 : 115, now + .11);
-      envelope.gain.setValueAtTime(.052, now);
-      envelope.gain.exponentialRampToValueAtTime(.001, now + .14);
-      tone.connect(envelope).connect(audio.destination);
-      tone.start(now);
-      tone.stop(now + .15);
+      for (const [delay, from, to, duration, volume, type] of sounds[kind]) {
+        const start = now + delay;
+        const tone = audio.createOscillator();
+        const envelope = audio.createGain();
+        tone.type = type;
+        tone.frequency.setValueAtTime(from, start);
+        tone.frequency.exponentialRampToValueAtTime(to, start + duration);
+        envelope.gain.setValueAtTime(.001, start);
+        envelope.gain.exponentialRampToValueAtTime(volume, start + .008);
+        envelope.gain.exponentialRampToValueAtTime(.001, start + duration);
+        tone.connect(envelope).connect(audio.destination);
+        tone.start(start);
+        tone.stop(start + duration);
+      }
     } catch { /* Audio availability varies by client. */ }
   }
   function render() {
