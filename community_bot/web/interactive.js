@@ -269,6 +269,11 @@ window.NoraInteractive = (() => {
       <div class="games-catalog">
         <div class="game-shortcuts" role="group" aria-label="${NoraI18n.html("Выбор игры")}">${gameShortcuts(false, false)}</div>
         ${noraGameCard()}
+        <button type="button" class="wyrdloom-entry" data-open-wyrdloom>
+          <span class="wyrdloom-entry-kicker">ARPG · PixiJS</span>
+          <strong>Wyrdloom</strong>
+          <span>${NoraI18n.language === 'en' ? 'Solo · Loot and levels' : 'Одиночная · Фарм и уровни'}</span>
+        </button>
       </div>
       <section class="game-lobbies" aria-labelledby="game-lobbies-title">
         <div class="game-lobbies-head"><h2 id="game-lobbies-title">${NoraI18n.html("Лобби")}</h2>

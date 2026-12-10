@@ -220,7 +220,7 @@ window.NoraShop=(()=>{
         window.removeEventListener('beforeunload',confirmUnload);
       }
     }
-    if(window.NoraStories?.isOpen()||profileBack||game||category&&tab==='shop'||parent())tg?.BackButton?.show();else tg?.BackButton?.hide();
+    if(document.querySelector('#nora-wyrdloom[open]')||window.NoraStories?.isOpen()||profileBack||game||category&&tab==='shop'||parent())tg?.BackButton?.show();else tg?.BackButton?.hide();
   }
   function exitGameView(onExit){
     requestGameExit(()=>{
@@ -327,6 +327,8 @@ window.NoraShop=(()=>{
     applyHistoryRoute();
   });
   function goBack(){
+    const wyrdloom = document.querySelector('#nora-wyrdloom[open]');
+    if(wyrdloom){wyrdloom.close();return;}
     if(window.NoraStories?.back())return;
     if(!data||backPending||afterGameBack||$('#game-exit').open)return;
     if(profileOpen()&&$('.avatar-viewer[open]')){$('.avatar-viewer[open]').close();return}

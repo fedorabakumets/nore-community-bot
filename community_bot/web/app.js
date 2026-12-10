@@ -841,6 +841,32 @@ document.addEventListener('click', event => {
   void openNoraChess();
 });
 
+// Load this game's renderer and audio only while its dialog is open.
+document.addEventListener('click', event => {
+  const button = event.target.closest?.('[data-open-wyrdloom]');
+  if (!button || document.getElementById('nora-wyrdloom')) return;
+  const dialog = document.createElement('dialog');
+  dialog.id = 'nora-wyrdloom';
+  dialog.setAttribute('aria-label', 'Wyrdloom');
+  dialog.innerHTML = `<header><button type="button" class="secondary" data-wyrd-back>${NoraI18n.html("← Назад")}</button>
+    <strong>Wyrdloom</strong><a href="/wyrdloom-v1/NOTICE.txt" target="_blank" rel="noopener noreferrer"
+      aria-label="Wyrdloom source and licenses">MIT</a></header>`;
+  const frame = document.createElement('iframe');
+  frame.title = 'Wyrdloom';
+  frame.referrerPolicy = 'no-referrer';
+  frame.src = '/wyrdloom-v1/index.html';
+  dialog.append(frame);
+  document.body.append(dialog);
+  dialog.querySelector('[data-wyrd-back]').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', () => {
+    dialog.remove(); // removes the iframe, stopping its rendering and sound
+    window.NoraShop?.syncBack();
+    if (button.isConnected) button.focus({preventScroll: true});
+  }, {once: true});
+  dialog.showModal();
+  window.NoraShop?.syncBack();
+});
+
 function telegramStartParam() {
   return tg?.initDataUnsafe?.start_param || new URLSearchParams(location.search).get('tgWebAppStartParam') || new URLSearchParams(location.search).get('nora_inline_route') || '';
 }

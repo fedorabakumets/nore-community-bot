@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="referrer" content="no-referrer" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%230a0a0c'/><path d='M5 6 L11 26 L16 16 L21 26 L27 6' stroke='%23c7b27a' stroke-width='3' fill='none' stroke-linejoin='round'/></svg>" />
+    <title>WYRDLOOM</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0a0a0c;
+        --ink: #d8d2bf;
+        --rune: #6b8a64;
+      }
+      html, body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: system-ui, sans-serif;
+        overflow: hidden;
+      }
+      #app {
+        position: fixed;
+        inset: 0;
+      }
+      #hud {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: 10;
+      }
+      #hud .title {
+        position: absolute;
+        top: 12px;
+        left: 16px;
+        font-size: 14px;
+        letter-spacing: 0.2em;
+        opacity: 0.65;
+      }
+      #hud .hint {
+        position: absolute;
+        top: 36px;
+        left: 16px;
+        font-size: 11px;
+        opacity: 0.5;
+      }
+      #hud [data-debug] {
+        position: absolute;
+        top: 12px;
+        right: 16px;
+        font-size: 12px;
+        opacity: 0.7;
+        font-family: ui-monospace, monospace;
+      }
+      #touch-menu { position: absolute; z-index: 18; inset: 5px 8px auto; display: flex;
+        align-items: center; justify-content: flex-end; gap: 4px; pointer-events: auto; }
+      #touch-menu span { margin-right: auto; padding: 6px; background: #101013; }
+      #touch-menu button { min-height: 44px; background: #211b1e; color: #eee; border: 1px solid #665454;
+        border-radius: 6px; padding: 0 7px; font: 500 12px system-ui; }
+      #hud .title, #hud .hint, #hud [data-debug] { display: none; }
+      #hud #wyrd-boot-error { display: block; position: absolute; inset: 45% 16px auto; text-align: center; }
+    </style>
+    <script type="module" crossorigin src="/wyrdloom-v1/assets/index-B3zi1O4q.js"></script>
+    <link rel="modulepreload" crossorigin href="/wyrdloom-v1/assets/pixi-CH8ixX01.js">
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="hud">
+      <nav id="touch-menu" aria-label="Меню игры">
+        <span data-nora-level>Ур. 1 · 0/10</span>
+        <button type="button" data-panel="inventory">Рюкзак</button>
+        <button type="button" data-panel="character">Герой</button>
+        <button type="button" data-panel="settings">Настройки</button>
+      </nav>
+      <div class="title">WYRDLOOM &mdash; v0.5.0 spike</div>
+      <div data-debug data-testid="debug-readout">init…</div>
+      <div class="hint">Click empty: move &middot; click enemy: attack &middot; click loot: pickup &middot; I: inventory &middot; C: character &middot; 1-4: hotbar</div>
+    </div>
+  </body>
+</html>

@@ -158,7 +158,7 @@ async def protection(request, handler):
         "frame-src 'self' https://www.youtube.com; font-src 'self'; base-uri 'none'; "
         "frame-ancestors https://web.telegram.org https://*.telegram.org"
     )
-    if request.path.startswith('/uno-renderer/'):
+    if request.path.startswith(('/uno-renderer/', '/wyrdloom-v1/')):
         response.headers['Content-Security-Policy'] = (
             "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
             "img-src 'self' data: blob:; connect-src 'self'; media-src 'self'; "
@@ -1089,6 +1089,7 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
     app.router.add_static('/pet-art/', ASSETS / 'pets' / 'mini', show_index=False)
     app.router.add_static('/home-art/', ASSETS / 'home', show_index=False)
     app.router.add_static('/chess-v1/', ROOT / 'chess-v1', show_index=False)
+    app.router.add_static('/wyrdloom-v1/', ROOT / 'wyrdloom-v1', show_index=False)
     app.router.add_static('/barricade-sfx/', ROOT / 'barricade-sfx', show_index=False)
     app.router.add_static('/durak-cards/', ROOT / 'durak-cards', show_index=False)
     app.router.add_static('/art/', ASSETS / 'stickers', show_index=False)

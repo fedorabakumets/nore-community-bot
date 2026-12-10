@@ -1,0 +1,306 @@
+diff --git a/index.html b/index.html
+index 25b4cca..9902d1c 100644
+--- a/index.html
++++ b/index.html
+@@ -57,11 +57,24 @@
+         opacity: 0.7;
+         font-family: ui-monospace, monospace;
+       }
++      #touch-menu { position: absolute; z-index: 18; inset: 5px 8px auto; display: flex;
++        align-items: center; justify-content: flex-end; gap: 4px; pointer-events: auto; }
++      #touch-menu span { margin-right: auto; padding: 6px; background: #101013; }
++      #touch-menu button { min-height: 44px; background: #211b1e; color: #eee; border: 1px solid #665454;
++        border-radius: 6px; padding: 0 7px; font: 500 12px system-ui; }
++      #hud .title, #hud .hint, #hud [data-debug] { display: none; }
++      #hud #wyrd-boot-error { display: block; position: absolute; inset: 45% 16px auto; text-align: center; }
+     </style>
+   </head>
+   <body>
+     <div id="app"></div>
+-    <div id="hud" aria-hidden="true">
++    <div id="hud">
++      <nav id="touch-menu" aria-label="Меню игры">
++        <span data-nora-level>Ур. 1 · 0/10</span>
++        <button type="button" data-panel="inventory">Рюкзак</button>
++        <button type="button" data-panel="character">Герой</button>
++        <button type="button" data-panel="settings">Настройки</button>
++      </nav>
+       <div class="title">WYRDLOOM &mdash; v0.5.0 spike</div>
+       <div data-debug data-testid="debug-readout">init…</div>
+       <div class="hint">Click empty: move &middot; click enemy: attack &middot; click loot: pickup &middot; I: inventory &middot; C: character &middot; 1-4: hotbar</div>
+diff --git a/src/main.ts b/src/main.ts
+index c17f6eb..61bf441 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -1,3 +1,4 @@
++import 'pixi.js/unsafe-eval'; // Pixi's CSP-compatible renderer fallback, not an eval permission.
+ // WYRDLOOM v1.0.0 — Launch. Twelve-week schedule honored end to end.
+ // v1.0.0 ships the v0.11.0 bytes plus the launch infrastructure (bot-play
+ // harness, GitHub Pages deploy workflow, Tauri release artifact workflow,
+@@ -256,10 +257,13 @@ async function main(): Promise<void> {
+     background: '#0a0a0c',
+     resizeTo: window,
+     antialias: false,
+-    resolution: Math.min(window.devicePixelRatio, 2),
++    resolution: Math.min(window.devicePixelRatio, matchMedia("(pointer: coarse)").matches ? 1.35 : 2),
++    preference: "webgl",
+     autoDensity: true,
+   });
+   host.appendChild(app.canvas);
++  app.canvas.style.touchAction = "none";
++  app.ticker.maxFPS = matchMedia("(pointer: coarse)").matches ? 45 : 60;
+ 
+   const camera = new Container();
+   camera.label = 'camera';
+@@ -365,6 +369,17 @@ async function main(): Promise<void> {
+   bindClickHandler(W);
+   bindHoverHandler(W);
+   app.ticker.add((tick) => onTick(W, tick.lastTime));
++  document.addEventListener('visibilitychange', () => {
++    W.lastTickMs = 0;
++    if (document.hidden) app.ticker.stop(); else app.ticker.start();
++  });
++  const panels: PanelId[] = ['inventory', 'character', 'settings'];
++  for (const id of panels) {
++    document.querySelector('[data-panel="' + id + '"]')?.addEventListener('click', () => {
++      for (const other of panels) if (other !== id) dispatchPanelToggle({ id: other, open: false });
++      dispatchPanelToggle({ id });
++    });
++  }
+ 
+   // First-boot character creation. If any save slot exists we let the player
+   // resume via the dev hooks (no in-game continue UI yet); a fresh install
+@@ -758,6 +773,16 @@ function handleKill(W: World, view: ActorView, nowMs: number): void {
+   const id = view.actor.id;
+   const isBoss = isBossId(id);
+   W.killCount += 1;
++  const leveled = W.killCount % 10 === 0;
++  if (leveled) {
++    const actor = W.player.actor;
++    (actor as { stats: typeof actor.stats }).stats = {
++      ...actor.stats, atk: actor.stats.atk + 2, maxHp: actor.stats.maxHp + 8,
++    };
++    recomputeStats(W);
++    actor.hp = Math.min(actor.derivedStats.maxHp, actor.hp + 8);
++    W.hpBar.set(actor.hp, actor.derivedStats.maxHp);
++  }
+   const dropSeed = isBoss
+     ? `boss-${id}-${W.killCount}`
+     : `${id}-${W.killCount}-${Math.floor(nowMs)}`;
+@@ -829,6 +854,7 @@ function handleKill(W: World, view: ActorView, nowMs: number): void {
+   } else {
+     const done = onEnemyKilled(W.quests, W.currentZone.id);
+     for (const cid of done) activateNextMainAfter(W.quests, cid);
++    if (leveled || done.length) void autoSave(W).catch((err) => console.error('autoSave failed:', err));
+   }
+   syncStore(W);
+   if (!isBoss) {
+@@ -1072,7 +1098,7 @@ function spawnEchoActors(W: World): void {
+ }
+ 
+ // Switch to a different zone. Called when the player walks onto a doorway.
+-function loadZone(W: World, target: ZoneId, from: ZoneId | null): void {
++function loadZone(W: World, target: ZoneId, from: ZoneId | null, persist = true): void {
+   // Build the new zone first so any failure leaves the old one intact.
+   let zone: Zone;
+   if (target === 'whitestone') zone = makeWhitestoneZone();
+@@ -1120,7 +1146,7 @@ function loadZone(W: World, target: ZoneId, from: ZoneId | null): void {
+   const completed = onEnterZone(W.quests, zone.id);
+   for (const id of completed) activateNextMainAfter(W.quests, id);
+   syncStore(W);
+-  void autoSave(W).catch((err) => console.error('autoSave failed:', err));
++  if (persist) void autoSave(W).catch((err) => console.error('autoSave failed:', err));
+ }
+ 
+ function bindClickHandler(W: World): void {
+@@ -1343,6 +1369,7 @@ function pickUp(W: World, view: GroundItemView): boolean {
+   view.destroy();
+   W.tooltip.hide();
+   syncStore(W);
++  void autoSave(W).catch((err) => console.error('loot save failed:', err));
+   return true;
+ }
+ 
+@@ -1503,6 +1530,10 @@ function recomputeStats(W: World): void {
+ }
+ 
+ function syncStore(W: World): void {
++  const progress = document.querySelector('[data-nora-level]');
++  const level = Math.floor(W.killCount / 10) + 1;
++  const label = 'Ур. ' + level + ' · ' + (W.killCount % 10) + '/10';
++  if (progress && progress.textContent !== label) progress.textContent = label;
+   const player = W.player.actor;
+   gameState.inventory = W.inventory;
+   gameState.equipment = player.equipment;
+@@ -1587,11 +1618,21 @@ async function loadSaveAndApply(W: World, slot: SlotIndex = 1): Promise<boolean>
+   const s = file.state;
+   // Restore class first so the resource bar paints the right color before the
+   // zone loader fires syncStore.
+-  W.player.actor.classId = s.classId;
+-  W.player.actor.resource = s.resource;
+-  // Restore zone — resets position to the zone's entry tile, then we overwrite
+-  // hp/inv/equip from the save.
+-  loadZone(W, s.zoneId, null);
++  const actor = W.player.actor;
++  const cls = getClass(s.classId);
++  if (!cls) throw new Error("Unknown saved character class");
++  actor.classId = s.classId;
++  actor.resource = s.resource;
++  (actor as { stats: typeof actor.stats }).stats = {
++    ...actor.stats, atk: s.playerStatsAtk, maxHp: s.playerStatsMaxHp,
++    atkCooldownMs: cls.baseAtkCooldownMs, moveCooldownMs: cls.baseMoveCooldownMs,
++  };
++  W.killCount = s.killCount;
++  W.echoTier = s.echoTier ?? 0;
++  W.echoFloor = s.echoFloor ?? 1;
++  W.quests = s.quests;
++  gameState.hotbar = [...s.hotbar];
++  loadZone(W, s.zoneId, null, false);
+   W.player.actor.hp = s.playerHp;
+   W.inventory.slots = s.inventory.slots;
+   W.player.actor.equipment = s.equipment;
+@@ -1623,7 +1664,7 @@ async function firstBootMaybeShowCreation(
+   modal: HTMLElement,
+ ): Promise<void> {
+   const slots = await W.saveAdapter.list();
+-  if (slots.length > 0) return;
++  if (slots[0] && await loadSaveAndApply(W, slots[0].slot)) return;
+   modal.setAttribute('open', '');
+   // The listener is registered once; the modal hides itself after submit.
+   window.addEventListener(
+@@ -2013,5 +2054,5 @@ function updateDebug(W: World): void {
+ main().catch((err) => {
+   console.error('boot failed', err);
+   const el = document.querySelector<HTMLElement>('[data-testid="debug-readout"]');
+-  if (el) el.textContent = `boot failed: ${(err as Error).message}`;
++  if (el) { el.id = "wyrd-boot-error"; el.textContent = "Не удалось открыть Wyrdloom. Проверь поддержку WebGL."; }
+ });
+diff --git a/src/ui/character_creation.ts b/src/ui/character_creation.ts
+index bed459c..3b6c3d5 100644
+--- a/src/ui/character_creation.ts
++++ b/src/ui/character_creation.ts
+@@ -53,8 +53,10 @@ export class WyrdCharacterCreation extends LitElement {
+       border: 1px solid #4a463d;
+       border-radius: 8px;
+       padding: 28px 32px;
+-      min-width: 480px;
+-      max-width: 560px;
++      box-sizing: border-box;
++      width: min(560px, calc(100vw - 20px));
++      max-height: calc(100% - 20px);
++      overflow-y: auto;
+       box-shadow: 0 8px 36px rgba(0, 0, 0, 0.7);
+     }
+     h1 {
+@@ -94,6 +96,12 @@ export class WyrdCharacterCreation extends LitElement {
+       gap: 10px;
+       margin: 12px 0 4px 0;
+     }
++    @media (max-width: 520px) {
++      .panel { padding: 18px; }
++      .classes { grid-template-columns: 1fr; gap: 5px; }
++      .class-card { min-height: 48px; }
++      input[type='text'] { width: min(200px, 52vw); font-size: 16px; }
++    }
+     .class-card {
+       background: #1a1816;
+       border: 1px solid #2c2a26;
+diff --git a/src/ui/hotbar.ts b/src/ui/hotbar.ts
+index 548af14..d61f901 100644
+--- a/src/ui/hotbar.ts
++++ b/src/ui/hotbar.ts
+@@ -33,6 +33,7 @@ export class WyrdHotbar extends LitElement {
+       gap: 6px;
+       pointer-events: auto;
+       background: rgba(10, 10, 12, 0.85);
++      bottom: max(16px, env(safe-area-inset-bottom));
+       border: 1px solid #4a463d;
+       border-radius: 4px;
+       padding: 4px;
+@@ -86,6 +87,13 @@ export class WyrdHotbar extends LitElement {
+   };
+ 
+   private _onSlotClick(index: number): void {
++    const binding = gameState.hotbar[index];
++    if (binding) {
++      window.dispatchEvent(new CustomEvent(SKILL_TRIGGER_EVENT, {
++        detail: { slot: index, skillId: binding.skillId },
++      }));
++      return;
++    }
+     // Stash the target slot FIRST — the bind panel's toggle handler reads it
+     // synchronously when the open event fires. Setting after would race.
+     pendingBindSlot.value = index;
+diff --git a/src/ui/hp_bar.ts b/src/ui/hp_bar.ts
+index 58e0e90..2929a68 100644
+--- a/src/ui/hp_bar.ts
++++ b/src/ui/hp_bar.ts
+@@ -18,9 +18,9 @@ export function mountHpBar(parent: HTMLElement): HpBar {
+     host.id = HOST_ID;
+     host.style.cssText = `
+       position: absolute;
+-      bottom: 16px;
++      top: 52px;
+       left: 16px;
+-      width: 240px;
++      width: min(160px, 40vw);
+       pointer-events: auto;
+       font-family: ui-monospace, monospace;
+       font-size: 12px;
+diff --git a/src/ui/npc_dialog.ts b/src/ui/npc_dialog.ts
+index d27e066..1075b44 100644
+--- a/src/ui/npc_dialog.ts
++++ b/src/ui/npc_dialog.ts
+@@ -32,7 +32,8 @@ export class WyrdNpcDialog extends LitElement {
+       color: #d8d2bf;
+       font-family: system-ui, sans-serif;
+       padding: 16px 20px;
+-      min-width: 380px;
++      box-sizing: border-box; width: min(440px, calc(100vw - 20px));
++      max-height: calc(100% - 30px); overflow: auto; z-index: 21;
+       display: none;
+     }
+     :host([open]) {
+diff --git a/src/ui/panel.ts b/src/ui/panel.ts
+index 0e077dc..0315783 100644
+--- a/src/ui/panel.ts
++++ b/src/ui/panel.ts
+@@ -43,6 +43,11 @@ export abstract class WyrdPanel extends LitElement {
+       min-width: 360px;
+       display: none;
+     }
++    @media (max-width: 580px) {
++      :host { min-width: 0 !important; box-sizing: border-box; width: calc(100vw - 20px);
++        max-height: calc(100% - 36px); overflow: auto; padding: 12px; z-index: 20; }
++      .panel-close { min-width: 44px; min-height: 44px; }
++    }
+     :host([open]) {
+       display: block;
+     }
+diff --git a/src/ui/quest_tracker.ts b/src/ui/quest_tracker.ts
+index 332ebcc..e92ae3b 100644
+--- a/src/ui/quest_tracker.ts
++++ b/src/ui/quest_tracker.ts
+@@ -31,6 +31,9 @@ export class WyrdQuestTracker extends LitElement {
+     :host([open]) {
+       width: 320px;
+     }
++    @media (max-width: 620px) {
++      :host, :host([open]) { box-sizing: border-box; top: 52px; right: 8px; width: min(170px, 44vw); max-height: 28vh; overflow-y: auto; }
++    }
+     .header {
+       font-size: 11px;
+       letter-spacing: 0.18em;
+diff --git a/vite.config.ts b/vite.config.ts
+index 0bd0bb9..91170a1 100644
+--- a/vite.config.ts
++++ b/vite.config.ts
+@@ -32,7 +32,7 @@ export default defineConfig({
+ 
+   build: {
+     target: 'es2022',
+-    sourcemap: true,
++    sourcemap: false,
+     // Pixi v8 ships modern ESM; do not transpile it down further than needed.
+     minify: 'esbuild',
+     chunkSizeWarningLimit: 1500,
