@@ -18,7 +18,7 @@ window.NoraPet = (() => {
       ]],
       [NoraI18n.t("Уход и взаимодействия"), [
         ['care', NoraI18n.t("Чем кормить и поить?"), NoraI18n.t("Порция из запасов даёт +20 к выбранному показателю. При включённых наградах за активность каждые 120 сообщений пополняют запас еды и воды. В магазине обед даёт +") + r.meal_gain + NoraI18n.t(", поилка +") + r.drink_gain + NoraI18n.t(". Цена с учётом скидки показывается перед покупкой. У порций нет отдельного таймера. При 100 порция или награда не расходуется.")],
-        ['stroke', NoraI18n.t("Как погладить питомца?"), NoraI18n.t("Нажми «Погладить» в этой вкладке, чтобы попасть в Нору. В игре подойди к питомцу и погладь его. Поглаживание восстанавливает до 50 настроения раз в час. Во время похода и при настроении 100 действие недоступно. Только успешное поглаживание засчитывается в задании.")],
+        ['stroke', NoraI18n.t("Как погладить питомца?"), NoraI18n.t("Нажми «Погладить» здесь или подойди к питомцу в игре Нора. Настроение восстанавливается до 50 за поглаживание, не чаще раза в час. Во время похода и при настроении 100 действие недоступно. В задании засчитывается успешное поглаживание.")],
         ['expedition', NoraI18n.t("Что происходит в походе?"), NoraI18n.t("Поход длится ") + r.expedition_hours + NoraI18n.t(" ч. и начинается при сытости и воде от 50. При отправке расходуется 60 сытости, 60 воды и 40 настроения (не ниже нуля). В пути новый поход, поглаживание и Нора ИИ недоступны. Нажми «Вернуть из похода», чтобы досрочно вернуть питомца и восстановить доступ. Находки при этом нет, потраченный уход не возвращается. Возможный результат — 1–10 печенек или пустые лапы. Настроение при отправке влияет на результат. Находка начисляется при возвращении.")],
         ['name', NoraI18n.t("Где ещё можно увидеть питомца?"), NoraI18n.t("В Telegram есть карточка /pet, а в 3D-лобби питомец ходит рядом и прячется на время похода. Кнопка «Имя» меняет имя в боте и Mini App. Имя может содержать от 1 до 24 символов.")],
       ]],
@@ -166,13 +166,9 @@ window.NoraPet = (() => {
 
   function portrait(p) {
     const pose = p.sleeping ? 'sleep' : p.needs_care || p.mood < 45 ? 'sad' : 'happy';
-    const image = species.has(p.species)
-      ? `<img width="240" height="240" decoding="async" src="/pet-art/original/${p.species}.webp" alt="">`
-      : `<span class="pc-pet-emoji">${esc(p.emoji)}</span>`;
-    return `<div class="pc-scene pc-portrait" data-pet-pose="${pose}" aria-hidden="true">
-      <div class="pc-portrait-wash">${image}</div>
-      <div class="pc-world"><div class="pc-character"><div class="pc-body">${image}</div></div></div>
-    </div>`;
+    const kind = species.has(p.species) ? p.species : '';
+    const image = window.NoraPetSticker?.(kind) || `<span class="pc-pet-emoji">${esc(p.emoji)}</span>`;
+    return `<div class="pc-sticker" data-species="${kind}" data-pet-pose="${pose}" data-pet-away="${!!p.expedition_until}" aria-hidden="true">${image}</div>`;
   }
 
   function quick(iconKey, attrs, label, detail, disabled = false) {
@@ -202,26 +198,72 @@ window.NoraPet = (() => {
     }
     const away = !!p.expedition_until;
     const bulk = p.enabled && (closeToFull(p.hunger, p.food_units) || closeToFull(p.thirst, p.water_units));
-    return `<div class="pc-home">
-      <section class="pc-main">
-        ${portrait(p)}
-        <div class="pc-identity"><div><p>${esc(NoraI18n.t(p.species_label))} <span>·</span> ${L('Уровень', 'Level')} ${p.development.level}</p>
-          <h1>${NoraPrefix(p.prefix)}${esc(p.name)}</h1></div>
-          <button type="button" class="pc-rename text-btn" id="rename-pet" ${p.enabled && !p.needs_care ? '' : 'disabled'}>${L('Имя', 'Name')}</button></div>
-        <div class="pc-needs">
-          <div class="pc-feeling" role="status"><i></i>${!p.enabled ? L('Питомцы временно отключены', 'Pets are temporarily disabled') : feeling(p)}</div>
-          <div class="pc-meters">${meter(L('Сытость', 'Food'), p.hunger, 'hunger')}${meter(L('Вода', 'Water'), p.thirst, 'thirst')}${meter(L('Настроение', 'Mood'), p.mood, 'mood')}</div>
-        </div>
-      </section>
-      <section class="pc-card pc-care"><div class="pc-heading"><h2>${L('Уход', 'Care')}</h2><button class="text-btn" data-open-pet-shop>${L('Магазин', 'Shop')}</button></div>
-        <div class="pc-actions">
-          ${supply('food', p.hunger, p.food_units, 'pet_meal', L('Покормить', 'Feed'))}
-          ${supply('water', p.thirst, p.water_units, 'pet_drink', L('Напоить', 'Give water'))}
-          ${quick('heart', 'data-play-with-pet', L('Погладить', 'Pet'), p.mood >= 100 ? L('Счастлив', 'Happy') : L('В игре ↗', 'In game ↗'), !p.enabled || away || p.needs_care || p.mood >= 100)}
-        </div>
-        <button type="button" class="pc-cta pc-bulk" data-pet-action="all" ${bulk ? '' : 'disabled'}>${icon('heart')}${L('Позаботиться обо всём', 'Take care of everything')}</button>
-        ${bonus(p)}
-      </section></div>`;
+    const canStroke = p.enabled && !away && !p.needs_care && p.mood < 100;
+    return `<section class="pc-sticker-home">
+      <div class="pc-sticker-identity">${portrait(p)}
+        <h1>${NoraPrefix(p.prefix)}${esc(p.name)}</h1>
+        <p class="pc-sticker-feeling" role="status">${!p.enabled ? L('Уход временно отключён', 'Care is temporarily disabled') : feeling(p)}</p>
+      </div>
+      <div class="pc-meters pc-sticker-meters">${meter(L('Сытость', 'Food'), p.hunger, 'hunger')}${meter(L('Вода', 'Water'), p.thirst, 'thirst')}${meter(L('Настроение', 'Mood'), p.mood, 'mood')}</div>
+      <div class="pc-actions pc-sticker-actions" aria-label="${L('Уход', 'Care')}">
+        ${supply('food', p.hunger, p.food_units, 'pet_meal', L('Покормить', 'Feed'))}
+        ${supply('water', p.thirst, p.water_units, 'pet_drink', L('Напоить', 'Give water'))}
+        ${quick('heart', 'data-stroke-on-profile', L('Погладить', 'Pet'), p.mood >= 100 ? L('Счастлив', 'Happy') : canStroke ? '+' + Math.min(50,100-p.mood) + '%' : '', !canStroke)}
+      </div>
+      <details class="pc-care-more" data-retain-open="pet-care-more"><summary>${L('Ещё об уходе', 'More care options')}</summary>
+        <div class="pc-more-list">
+          <button type="button" class="text-btn" data-open-pet-shop>${L('Магазин', 'Shop')}</button>
+          <button type="button" class="text-btn" id="rename-pet" ${p.enabled && !p.needs_care ? '' : 'disabled'}>${L('Переименовать', 'Rename')}</button>
+          <button type="button" class="pc-cta" data-pet-action="all" ${bulk ? '' : 'disabled'}>${L('Пополнить еду и воду', 'Refill food and water')}</button>
+        </div>${bonus(p)}
+      </details></section>`;
+  }
+
+  let previewItem, preparingRoom = false;
+  const roomArt = id => '/pet-art/companion/' + encodeURIComponent(id) + '.webp';
+
+  function roomPanel(p) {
+    const room = p.room;
+    if (!room?.catalog) return '';
+    previewItem = room.catalog.find(i => i.id === previewItem?.id) || null;
+    const name = i => esc(NoraI18n.language === 'en' ? i.en : i.label);
+    const slots = {furniture:L('Мебель','Furniture'),decor:L('Декор','Decor'),accessory:L('Аксессуары','Accessories')};
+    const equipped = previewItem && room.equipped[previewItem.slot] === previewItem.id;
+    const next = equipped ? ['remove',L('Убрать','Remove')]
+      : previewItem?.owned ? ['equip',L('Поставить','Equip')]
+      : ['prepare',L('Купить','Buy') + ' · ' + number(previewItem?.price || 0) + ' 🍪'];
+    return `<section class="pc-card">
+      ${previewItem ? `<div class="pc-preview">
+        <img src="${roomArt(previewItem.id)}" width="72" height="52" alt="">
+        <div><small>${L('Предпросмотр','Preview')}</small><strong>${name(previewItem)}</strong></div>
+        <button type="button" class="text-btn" data-pet-preview-clear>${L('Закрыть','Close')}</button>
+        ${p.enabled ? `<button type="button" class="pc-cta" data-pet-room="${next[0]}">${next[1]}</button>` : ''}
+      </div>` : ''}
+      ${Object.entries(slots).map(([slot, title]) => `<section class="pc-category"><h3>${title}</h3>
+        <div class="pc-items">${room.catalog.filter(i => i.slot === slot).map(i => `<button type="button" class="pc-item" data-pet-preview="${esc(i.id)}"
+          aria-pressed="${previewItem?.id === i.id}"><img width="48" height="42" src="${roomArt(i.id)}" alt="" loading="lazy">
+          <strong>${name(i)}</strong><small>${room.equipped[slot] === i.id ? L('На месте','Equipped') : i.owned ? L('Куплено','Owned') : icon('cookie') + number(i.price)}</small></button>`).join('')}</div>
+      </section>`).join('')}</section>`;
+  }
+
+  async function roomAction(action, button) {
+    if (busy || preparingRoom || !previewItem) return;
+    const item = previewItem;
+    if (action !== 'prepare') {
+      await perform('pet/room', {action, item:item.id, slot:item.slot}, button);
+      return;
+    }
+    preparingRoom = true;
+    button.disabled = true;
+    try {
+      const quote = await api('pet/room', {action, item:item.id});
+      if (!button.isConnected || previewItem?.id !== item.id) return;
+      sheet(`<div class="pc-confirm">${sheetHead(L('Подтвердить покупку','Confirm purchase'))}<img width="120" height="85" src="${roomArt(item.id)}" alt="">
+        <p>${esc(NoraI18n.language === 'en' ? item.en : quote.label)}</p><p class="pc-price">${number(quote.price)} 🍪</p>
+        <button type="button" id="pay" class="primary">${L('Купить за печеньки','Pay with cookies')}</button></div>`);
+      $('#pay').onclick = () => perform('pet/room', {action:'buy', token:quote.token});
+    } catch (e) { toast(e.message); }
+    finally { preparingRoom = false; if (button.isConnected) button.disabled = false; }
   }
 
   function abilitiesPanel(p) {
@@ -297,11 +339,15 @@ window.NoraPet = (() => {
     trackStage(p);
     queueMicrotask(() => { clock(); observeScene(); playReaction(); });
     const entering = !document.querySelector('#app[data-screen="pet"] .pc-profile');
-    return `<div class="pc pc-profile${entering ? ' pc-enter' : ''}">
+    const fold = (id, label, content) => `<details class="pc-fold" data-retain-open="pet-${id}"><summary>${label}</summary>${content}</details>`;
+    return `<div class="pc pc-profile pc-sticker-profile${entering ? ' pc-enter' : ''}">
       <div class="pc-profile-care">${carePanel(p)}</div>
-      <div class="pc-profile-progress">${developmentPanel(p)}</div>
-      <div class="pc-profile-abilities">${abilitiesPanel(p)}</div>
-      <div class="pc-profile-trips">${tripPanel(p)}</div>
+      <section class="pc-sticker-more" aria-label="${L('Разделы питомца','Pet sections')}">
+        ${fold('progress',L('Развитие','Progress'),developmentPanel(p))}
+        ${fold('abilities',L('Способности','Abilities'),abilitiesPanel(p))}
+        ${fold('trips',L('Походы','Expeditions'),tripPanel(p))}
+        ${p.room?.catalog ? fold('room',L('Обстановка','Furnishings'),roomPanel(p)) : ''}
+      </section>
       <button class="text-btn pc-guide" data-pet-help="all">${L('Справка о питомце', 'Pet handbook')}</button>
     </div>`;
   }
@@ -389,7 +435,7 @@ window.NoraPet = (() => {
   let sceneObserver;
   function observeScene() {
     sceneObserver?.disconnect();
-    const scene = document.querySelector('#app[data-screen="pet"] .pc-scene');
+    const scene = document.querySelector('#app[data-screen="pet"] .pc-sticker');
     if (!scene || !window.IntersectionObserver) return;
     sceneObserver ||= new IntersectionObserver(entries => {
       for (const entry of entries) entry.target.dataset.petVisible = String(entry.isIntersecting);
@@ -397,30 +443,63 @@ window.NoraPet = (() => {
     sceneObserver.observe(scene);
   }
 
+  const petStats = {feed:'hunger', water:'thirst', pet:'mood'};
   function playReaction() {
-    const character = document.querySelector('#app .pc-character');
-    if (!character?.animate || document.hidden || !reaction || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const stage = document.querySelector('#app[data-screen="pet"] .pc-sticker');
+    if (!stage || document.hidden || !reaction) return;
     const p = data.pet;
     if (reaction.pet !== p.created_at || Date.now() - reaction.at > 7000) {
       reaction = null;
       return;
     }
-    if (!['hunger', 'thirst', 'mood'].some(stat => p[stat] > reaction[stat])) return;
+    const kind = reaction.kind || Object.keys(petStats).find(k => p[petStats[k]] > reaction[petStats[k]]);
+    if (!kind || p[petStats[kind]] <= reaction[petStats[kind]]) return;
     reaction = null;
-    const rect = character.getBoundingClientRect();
-    if (rect.bottom <= 0 || rect.top >= innerHeight) return;
-    character.animate([
-      {transform: 'translateY(0) scale(1)'},
-      {transform: 'translateY(-15px) scale(.98,1.04)', offset: .37},
-      {transform: 'translateY(0) scale(1.035,.96)', offset: .76},
-      {transform: 'translateY(0) scale(1)'},
-    ], {duration: 500, easing: 'ease-out'});
+    stage.dataset.reaction = kind;
+    setTimeout(() => { delete stage.dataset.reaction; }, 1350);
+  }
+
+  async function strokeOnProfile(button) {
+    if (busy || button.disabled || tab !== 'pet') return;
+    const p = data.pet;
+    busy = true;
+    button.disabled = true;
+    let committed = false;
+    try {
+      const r = await api('nora-game/pet/stroke', {});
+      if (!r.ok) { toast(r.message); return; }
+      committed = true;
+      toast(r.message);
+      tg?.HapticFeedback?.notificationOccurred?.('success');
+      const fresh = await api('me');
+      if (tab === 'pet' && fresh.pet?.created_at === p.created_at) {
+        reaction = {pet:p.created_at, at:Date.now(), mood:p.mood, kind:'pet'};
+      }
+      data = fresh;
+      render();
+      loadAvatar();
+    } catch (e) {
+      toast(committed ? L('Поглаживание сохранено. Данные обновятся при следующем открытии.', 'Petting was saved. Your stats will refresh next time.') : e.message);
+    } finally { busy = false; if (button.isConnected) button.disabled = false; }
   }
 
   document.addEventListener('click', event => {
     const button = event.target.closest?.('button');
     const p = data?.pet;
     if (!button || !p?.development) return;
+    if (button.hasAttribute('data-stroke-on-profile')) { void strokeOnProfile(button); return; }
+    if (button.dataset.petRoom) { void roomAction(button.dataset.petRoom, button); return; }
+    if (button.dataset.petPreview || button.hasAttribute('data-pet-preview-clear')) {
+      const room = button.closest('[data-retain-open="pet-room"]');
+      if (!room) return;
+      const previous = previewItem?.id;
+      previewItem = p.room?.catalog.find(i => i.id === button.dataset.petPreview) || null;
+      room.querySelector('.pc-card')?.remove();
+      room.insertAdjacentHTML('beforeend', roomPanel(p));
+      if (previewItem) room.querySelector('[data-pet-preview-clear]')?.focus();
+      else [...room.querySelectorAll('[data-pet-preview]')].find(el => el.dataset.petPreview === previous)?.focus();
+      return;
+    }
     if (button.dataset.petLaunch) launchAbility(p, button.dataset.petLaunch);
     if (button.hasAttribute('data-pet-open-bot')) openBot();
     if (button.hasAttribute('data-pet-early-return')) {
@@ -433,7 +512,7 @@ window.NoraPet = (() => {
     if (button.dataset.petStage) showStage(p, Number(button.dataset.petStage));
     if (['all', 'food', 'water'].includes(button.dataset.petAction) || button.dataset.petAction?.startsWith('reward:')) {
       const {created_at, hunger, thirst, mood} = p;
-      reaction = {pet: created_at, at: Date.now(), hunger, thirst, mood};
+      reaction = {pet: created_at, at: Date.now(), hunger, thirst, mood, kind: {food:"feed", water:"water"}[button.dataset.petAction]};
     }
   });
   document.addEventListener('visibilitychange', () => {

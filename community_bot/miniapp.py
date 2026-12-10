@@ -1051,7 +1051,7 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
     for name in (
         'i18n-en.js', 'i18n.js', 'intro.js', 'city-picker.js', 'app.js', 'home-screen.js', 'home-stories.js',
         'home.js', 'shop.js',
-        'cabinet.js', 'pet.js', 'pet-companion.css', 'admin.js',
+        'cabinet.js', 'pet.js', 'pet-companion.css', 'pet-sticker.js', 'pet-sticker.css', 'admin.js',
                  'interactive.js', 'nora-voxel.js', 'nora-wings.js', 'nora-scenery.js', 'nora-companion.js',
                  'nora-burrow.js', 'nora-burrow-models.js', 'nora-burrow-items.json',
                  'nora-burrow-trail.js', 'nora-burrow-trail.json',

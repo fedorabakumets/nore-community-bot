@@ -1,0 +1,78 @@
+/* Scoped to the companion sticker. Only vector transforms and opacity animate. */
+.pc-sticker { --pet-fur:#f58a42; --pet-cream:#ffdfaa; --pet-tail:#e78141; --pet-paw:#c65b34; --pet-ear-color:#f3a292; }
+.pc-sticker[data-species="cat"] { --pet-fur:#f5bc63; --pet-cream:#fff0c8; --pet-tail:#d0974b; --pet-paw:#bf8446; --pet-ear-color:#f0a8a5; }
+.pc-sticker[data-species="dog"] { --pet-fur:#e6bc8f; --pet-cream:#fff1d2; --pet-tail:#b78162; --pet-paw:#a56f55; --pet-ear-color:#e6a19c; }
+.pc-sticker[data-species="raccoon"] { --pet-fur:#b9adb0; --pet-cream:#f7e7d8; --pet-tail:#8b7b86; --pet-paw:#5d5062; --pet-ear-color:#d5a5a9; }
+.pc-sticker[data-species="dragon"] { --pet-fur:#8ac894; --pet-cream:#e1e8a9; --pet-tail:#64a880; --pet-paw:#549774; --pet-ear-color:#bee0a1; }
+.pc-sticker .pet-sticker { display:block; width:100%; height:100%; overflow:visible; }
+.pc-sticker .ps-fig { transform-box:view-box; }
+.pc-sticker:is([data-pet-visible="false"],[data-pet-away="true"]) > svg * { animation-play-state:paused; }
+.pc-sticker[data-pet-pose="sleep"]:not([data-reaction]) :is(.ps-eyes-open,.ps-eyes-closed) { animation:none; }
+.pc-sticker[data-pet-pose="sleep"]:not([data-reaction]) .ps-eyes-open { opacity:0; }
+.pc-sticker[data-pet-pose="sleep"]:not([data-reaction]) .ps-eyes-closed { opacity:1; }
+.pc-sticker[data-pet-away="true"] > svg { opacity:.38; }
+.ps-fig{transform-origin:134px 197px}
+.ps-head{transform-origin:115px 141px}
+.ps-tail{transform-origin:173px 175px}
+.ps-ears{transform-origin:110px 96px}
+.ps-eyes-open,.ps-eyes-closed{transform-origin:110px 112px}
+.ps-eyes-closed,.ps-mouth-drink,.fx{opacity:0}
+.ps-fig{animation:petSticker-idle 3.8s ease-in-out infinite}
+.ps-tail{animation:petSticker-tail 3.8s ease-in-out infinite}
+.ps-eyes-open{animation:petSticker-blink 5s step-end infinite}
+.ps-eyes-closed{animation:petSticker-blink-closed 5s step-end infinite}
+.pc-sticker[data-reaction] :is(.ps-fig,.ps-tail,.ps-eyes-open,.ps-eyes-closed){animation:none}
+.pc-sticker[data-reaction="feed"] .ps-head{animation:petSticker-chew .58s ease-in-out 2}
+.pc-sticker[data-reaction="feed"] .fx-food,.pc-sticker[data-reaction="water"] .fx-water,.pc-sticker[data-reaction="pet"] .fx-heart{animation:petSticker-pop 1.2s ease-out both}
+.pc-sticker[data-reaction="water"] .ps-head{animation:petSticker-sip 1.2s ease-in-out}
+.pc-sticker[data-reaction="water"] .ps-mouth{opacity:0}
+.pc-sticker[data-reaction="water"] .ps-mouth-drink{opacity:1}
+.pc-sticker[data-reaction="pet"] .ps-head{animation:petSticker-nuzzle 1.2s ease-in-out}
+.pc-sticker[data-reaction="pet"] .ps-eyes-open{opacity:0}
+.pc-sticker[data-reaction="pet"] .ps-eyes-closed{opacity:1}
+.pc-sticker[data-reaction="pet"] .ps-tail{animation:petSticker-wag .28s ease-in-out 4}
+.fx{transform-box:fill-box;transform-origin:center}
+@keyframes petSticker-idle{0%,100%{transform:scale(1)}50%{transform:translateY(-1px) scale(1.008,1.027)}}
+@keyframes petSticker-tail{0%,100%{transform:rotate(0)}50%{transform:rotate(3deg)}}
+@keyframes petSticker-blink{0%,89%,94%,100%{opacity:1}90%,93%{opacity:0}}
+@keyframes petSticker-blink-closed{0%,89%,94%,100%{opacity:0}90%,93%{opacity:1}}
+@keyframes petSticker-chew{0%,100%{transform:none}22%{transform:translateY(4px) scale(1.02,.96)}55%{transform:translateY(-3px) scale(.99,1.03)}}
+@keyframes petSticker-sip{0%,100%{transform:none}30%,65%{transform:translate(-3px,10px) rotate(-8deg)}}
+@keyframes petSticker-nuzzle{0%,100%{transform:none}27%,70%{transform:translate(1px,1px) rotate(12deg)}48%{transform:translate(-4px,1px) rotate(6deg)}}
+@keyframes petSticker-wag{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(10deg)}}
+@keyframes petSticker-pop{0%{opacity:0;transform:translateY(9px) scale(.5)}22%{opacity:1;transform:translateY(-3px) scale(1.08)}68%{opacity:1}100%{opacity:0;transform:translateY(-23px) scale(.96)}}
+@media(prefers-reduced-motion:reduce){.pc-sticker svg *{animation:none!important;transition:none!important}.pc-sticker[data-reaction="feed"] .fx-food,.pc-sticker[data-reaction="water"] .fx-water,.pc-sticker[data-reaction="pet"] .fx-heart{opacity:1}}
+html.pc-page-hidden .pc-sticker > svg *{animation-play-state:paused}
+.pc.pc-sticker-profile { width:min(100%,440px); grid-template-columns:minmax(0,1fr); gap:12px; }
+.pc-sticker-home { display:grid; gap:14px; min-width:0; }
+.pc-sticker-identity { text-align:center; }
+.pc-sticker { position:relative; width:min(100%,260px); height:clamp(170px,52vw,222px); margin-inline:auto; }
+#app .pc-sticker-identity h1 { font-size:clamp(25px,7vw,30px); letter-spacing:-.65px; }
+.pc-sticker-identity .pc-sticker-feeling { margin-top:4px; min-height:1.35em; color:var(--muted); font-size:15px; }
+.pc-sticker-home :is(.pc-sticker-meters,.pc-sticker-actions),.pc-sticker-more {
+  background:var(--panel); border-radius:13px;
+}
+.pc-sticker-home .pc-sticker-meters { gap:14px; padding:10px 14px; }
+.pc-sticker-meters .pet2-meter b { font-size:14px; }
+.pc-sticker-home .pc-actions { padding:0 12px; }
+.pc-sticker-home .pc-actions .pc-quick { min-height:50px; padding:4px 2px; }
+.pc-sticker-home .pc-quick strong { font-weight:550; }
+.pc-care-more { border:0; color:var(--muted); }
+.pc-care-more summary { width:fit-content; padding-inline:5px; font-size:13px; }
+.pc-more-list { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.pc-sticker-more { padding:0 12px; min-width:0; }
+.pc :is(.pc-fold,.pc-care-more)>summary { min-height:44px; cursor:pointer; padding-block:10px; align-content:center; }
+.pc-fold+.pc-fold { border-top:1px solid var(--line); }
+.pc-fold>summary { color:var(--ink); font-size:14px; }
+.pc-fold[open] { padding-bottom:12px; }
+.pc-fold summary:focus-visible,.pc-care-more summary:focus-visible { outline:2px solid var(--red); }
+.pc-preview img { object-fit:contain; }
+@media(max-height:700px){.pc-sticker{height:170px}}
+.pc :is(.pc-fold,.pc-care-more)>summary { list-style:none; }
+.pc :is(.pc-fold,.pc-care-more)>summary::-webkit-details-marker { display:none; }
+.pc :is(.pc-fold,.pc-care-more)>summary::after {
+  content:""; display:inline-block; width:6px; height:6px; margin-inline:8px;
+  vertical-align:3px; border-right:1.6px solid var(--muted); border-bottom:1.6px solid var(--muted);
+  transform:rotate(45deg);
+}
+.pc :is(.pc-fold,.pc-care-more)[open]>summary::after { transform:rotate(225deg); vertical-align:0; }
