@@ -110,8 +110,8 @@
   .nora-bank-account-head { grid-column:1/-1 }
   .nora-bank-actions { margin-top:0 }
 }
-[data-app-theme="light"] .nora-bank { --bank-in:#11623a }
-[data-app-theme="light"] .nora-bank-tx[data-flow="incoming"] .nora-bank-badge { background:#e2f5e9;border-color:#b9dfc9 }
+:root:is([data-app-theme="white"],[data-app-theme="blue"],[data-app-theme="yellow"],[data-app-theme="mint"]) .nora-bank { --bank-in:#11623a }
+:root:is([data-app-theme="white"],[data-app-theme="blue"],[data-app-theme="yellow"],[data-app-theme="mint"]) .nora-bank-tx[data-flow="incoming"] .nora-bank-badge { background:#e2f5e9;border-color:#b9dfc9 }
 .nora-bank-account-debt {
   margin:2px 0;color:#ffb1c8;font:650 12px/1.35 system-ui,sans-serif;
 }
