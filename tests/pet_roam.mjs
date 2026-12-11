@@ -25,7 +25,7 @@ test('only the three requested screens schedule a single delayed visit', () => {
     sync(screen,pet); sync(screen,pet);
     assert.equal(timers.size,1);
     const [{delay}]=timers.values();
-    assert.ok(delay>=7000&&delay<=14000);
+    assert.ok(delay>=5000&&delay<=9000);
   }
   for(const screen of ['pet','wallet','games','admin']){
     sync(screen,pet);

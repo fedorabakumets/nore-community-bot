@@ -571,7 +571,7 @@ if(expanded?.size)for(const el of app.querySelectorAll('details[data-retain-open
   if(expanded.has(el.dataset.retainOpen))el.open=true;
 }
 if(tab==='admin')window.NoraAdmin?.mount();
-const selected = navSection(tab);renderNav(selected,name);window.NoraShop?.syncBack();window.NoraInteractive?.mount();window.NoraSea?.mount?.();window.NoraCommunity?.mount();window.NoraStaffChat?.mount();window.NoraEvents?.mount();loadAvatar();animateRouteChange(app,selected,swiped === true);window.NoraPetRoam?.sync(tab,data.pet)}
+const selected = navSection(tab);renderNav(selected,name);window.NoraShop?.syncBack();window.NoraInteractive?.mount();window.NoraSea?.mount?.();window.NoraCommunity?.mount();window.NoraStaffChat?.mount();window.NoraEvents?.mount();loadAvatar();animateRouteChange(app,selected,swiped === true);window.NoraPetRoam?.sync(tab,data.pet,()=>goToTab('pet',null,true))}
 
 
 // Animate route changes only. Refreshes and game-internal renders should remain still.
@@ -1407,7 +1407,7 @@ document.addEventListener('click', event => {
   const button = event.target.closest?.('button');
   if (!button || button.matches(':disabled, [aria-disabled="true"]') || button.closest('#nav, .nora-game-screen')) return;
   if (button.matches('#profile-photo,[data-view-avatar]') && window.NoraPortrait?.isCompact(button)) return;
-  if (button.matches('[data-wave-like], [data-burrow-reaction]')) {
+  if (button.matches('[data-wave-like], [data-burrow-reaction], .pet-roam-sprite')) {
     if (tg?.HapticFeedback?.impactOccurred && tg.isVersionAtLeast?.('6.1') !== false) {
       tg.HapticFeedback.impactOccurred('soft');
     } else {

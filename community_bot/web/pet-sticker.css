@@ -83,10 +83,33 @@ html.pc-page-hidden .pc-sticker > svg *{animation-play-state:paused}
   position:fixed; z-index:12; inset:0; width:auto; height:auto; margin:0;
   pointer-events:none; user-select:none; overflow:hidden; contain:strict;
 }
-.pet-roam, .pet-roam * { pointer-events:none!important; }
-.pet-roam-sprite { position:absolute; inset:0 auto auto 0; will-change:transform,opacity; }
-.pet-roam-sprite > svg { transform:scaleX(var(--pet-face,1)); }
+.pet-roam .pet-roam-sprite {
+  position:absolute; inset:0 auto auto 0; will-change:transform,opacity;
+  appearance:none; padding:0; border:0; background:transparent; color:inherit;
+  box-shadow:none; border-radius:12px; pointer-events:none; overflow:visible;
+}
+.pet-roam[data-gait="peek"] .pet-roam-sprite:not(:disabled) {
+  pointer-events:auto; cursor:pointer; touch-action:manipulation;
+}
+.pet-roam-sprite > svg { pointer-events:none; transform:scaleX(var(--pet-face,1)); }
 .pet-roam .ps-fig { animation:none; }
+.pet-roam[data-gait="tap"] .ps-fig { animation:petRoam-crouch 260ms ease-out both; }
+.pet-roam-heart {
+  position:absolute; width:17px; height:17px; left:59%; top:13%;
+  color:#ff3d70; pointer-events:none; animation:petRoam-heart 295ms ease-out both;
+}
+.pet-roam-heart > svg { width:100%; height:100%; display:block; }
+@keyframes petRoam-crouch {
+  0%,100% { transform:none; }
+  33% { transform:translateY(4px) scale(1.09,.84); }
+  78% { transform:translateY(-1px) scale(.99,1.03); }
+}
+@keyframes petRoam-heart {
+  0% { opacity:0; transform:translateY(3px) scale(.4); }
+  35% { opacity:1; transform:translateY(-8px) scale(1.12); }
+  70% { opacity:1; }
+  100% { opacity:0; transform:translate(5px,-22px) scale(.88); }
+}
 .pet-roam[data-gait="walk"] .ps-parked-paws { display:none; }
 .pet-roam[data-gait="walk"] .ps-gait-paws { display:inline; }
 .pet-roam[data-gait="walk"] .ps-fig { animation:petRoam-trot 300ms linear infinite; }
