@@ -91,8 +91,12 @@ async def directory(request):
     rows = [r for r in population if not needle or any(
         needle in normalized(r[k]) for k in ('profile_name', 'telegram_name', 'username', 'user_id'))]
     statuses = await presence_map(db, [r['user_id'] for r in rows])
-    rows.sort(key=lambda r: (not statuses.get(r['user_id'], {}).get('online', False),
-                             normalized(r['profile_name'] or r['telegram_name'] or r['username']), r['user_id']))
+    def activity_order(row):
+        activity = statuses.get(row['user_id'], {})
+        return (not activity.get('online', False), -(activity.get('last_seen') or 0),
+                normalized(row['profile_name'] or row['telegram_name'] or row['username']), row['user_id'])
+
+    rows.sort(key=activity_order)
     items = [await card(db, settings, viewer, r) for r in rows[offset:offset + limit]]
     for item in items:
         item['presence'] = statuses.get(item['id'])

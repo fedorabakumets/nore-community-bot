@@ -189,3 +189,27 @@ async def test_bot_identity_from_telegram_and_friend_lists(env):
     result = await snapshot(env.db, env.settings, 5)
     assert 22 not in [item['id'] for item in result['friends']]
     assert await env.db.get_bot_state('telegram_is_bot:22') == '1'
+
+
+async def test_directory_sorts_online_then_recent_activity_before_pagination_and_hides_private_time(env, monkeypatch):
+    from community_bot import social_profiles
+
+    monkeypatch.setattr(social_profiles.time, 'time', lambda: 1000.)
+    for uid, seen, online in [(8, 999, True), (3, 970, True), (9, 950, False),
+                              (10, 800, False), (11, 800, False), (4, 700, False), (2, 1000, True)]:
+        session = str(uid).zfill(20)
+        await heartbeat(env.db, uid, session, 1, True, now=seen)
+        if not online:
+            await heartbeat(env.db, uid, session, 2, False, now=seen)
+    await env.db.execute("UPDATE users SET profile_name='Одинаково' WHERE user_id IN (10,11)")
+    await env.db.execute("UPDATE users SET profile_private=1 WHERE user_id=2")
+    for query in ('', '@person'):
+        first = json.loads((await directory(Request(env, query={'q': query, 'limit': '3'}))).body)
+        second = json.loads((await directory(Request(env, query={'q': query, 'limit': '3', 'offset': '3'}))).body)
+        assert [p['id'] for p in first['items']] == [8, 3, 9]
+        assert [p['id'] for p in second['items']] == [10, 11, 4]
+        assert first['next_offset'] == 3
+    hidden = json.loads((await directory(Request(env, query={'q': '@person2'}))).body)
+    item = next(p for p in hidden['items'] if p['id'] == 2)
+    assert item['presence']['online'] is False
+    assert item['presence']['last_seen'] is None
