@@ -23,8 +23,8 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   page.setDefaultTimeout(10000);
   const touch = await page.context().newCDPSession(page);
-  const backLayer = page.locator('.nora-swipe-viewport[data-back], .nora-back-dialog');
-  async function swipe({x=8, y=240, dx=155, dy=0, cancel=false, slow=false, reveal, modal} = {}) {
+  const backLayer = page.locator('.nora-swipe-viewport[data-back], .nora-back-dialog, .music-wave-back-active');
+  async function swipe({x=8, y=240, dx=155, dy=0, cancel=false, slow=false, reveal, modal, wavePreview=false} = {}) {
     const send = (type, touchPoints) => touch.send('Input.dispatchTouchEvent', {type, touchPoints});
     await send('touchStart', [{x, y}]);
     for (let step=1; step<=5; step++) {
@@ -43,8 +43,18 @@ try {
       await page.locator(modal + '.nora-back-dialog').waitFor();
       assert.equal(await page.locator(modal).evaluate(el => el.open), true, 'Keep the dialog alive until release');
     }
+    if (wavePreview) {
+      const overview = page.locator('.music-wave-back-active > .music-library-overview');
+      await overview.locator('[data-music-tab=home][aria-pressed=true]').waitFor();
+      assert.equal(await overview.evaluate(el => el.inert), true);
+      assert.equal(await page.locator('.nora-back-dialog').count(), 0, 'Swipe within the music dialog');
+      await page.waitForFunction(() => {
+        const front = document.querySelector('.music-wave-back-active > .music-wave-page');
+        return front && new DOMMatrix(getComputedStyle(front).transform).m41 > 0;
+      });
+    }
     await send(cancel ? 'touchCancel' : 'touchEnd', []);
-    if (reveal || modal) await backLayer.waitFor({state:'detached'});
+    if (reveal || modal || wavePreview) await backLayer.waitFor({state:'detached'});
   }
   async function screen(view) {
     await page.locator('#app[data-screen="'+view+'"]').waitFor({state:'visible'});
@@ -156,17 +166,30 @@ try {
   await page.locator('#nora-now-playing').waitFor({state:'detached'});
 
   const waveCard = library.locator('[data-music-go=wave]');
+  await page.setViewportSize({width:390,height:630});
   await waveCard.tap();
   await wave.waitFor();
   assert.equal(await wave.locator('[data-wave-like]').isDisabled(), true);
-  await swipe({...await fromCenter(wave.locator('[data-wave-like]')), modal:'#sheet'});
+  const waveScroll = await page.locator('#sheet-content').evaluate(el => {
+    el.scrollTop = 90;
+    return el.scrollTop;
+  });
+  assert.ok(waveScroll > 0, 'Exercise cancellation after scrolling the Wave');
+  const orb = wave.locator('[data-wave-like]');
+  await swipe({...await fromCenter(orb), dx:32, slow:true, wavePreview:true});
+  assert.equal(await wave.isVisible(), true);
+  assert.equal(await waveCard.isVisible(), false);
+  assert.equal(await page.locator('#sheet-content').evaluate(el => el.scrollTop), waveScroll);
+  await swipe({...await fromCenter(orb), wavePreview:true});
   await wave.waitFor({state:'hidden'});
+  assert.equal(await page.locator('#sheet-content').evaluate(el => el.scrollTop), 0);
   await waveCard.tap();
   await page.locator('#sheet.native-profile-back [data-wave-back]').tap();
   await wave.waitFor({state:'hidden'});
   assert.equal(await library.isVisible(), true);
   await swipe({...libraryCenter, modal:'#sheet'});
   assert.equal(await page.locator('#sheet').evaluate(el => el.open), false);
+  await page.setViewportSize({width:390,height:844});
 
   await page.evaluate(() => {
     sheet('<details><summary>Выбор</summary></details><button id="pay">Подтвердить</button>');

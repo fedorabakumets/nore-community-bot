@@ -1536,12 +1536,17 @@ window.NoraPrefix = p => {
   const backReady = t => !blocked() && t.from === tab && t.href === location.href &&
     (!t.dialog || (t.dialog.open && t.dialog.contains(document.activeElement))) &&
     (!t.sheetContent || t.sheetContent === $('#sheet-content').firstElementChild) &&
+    (!t.layers || t.layers.isActive()) &&
     (t.tabBack ? pageReady() && neighbor(1) === t.tabBack : window.NoraShop?.canSwipeBack(t.dialog));
-  const backShift = (t, offset) => (offset - t.width) * .22;
+  const backShift = (t, offset) => {
+    const travel = t.layers ? Math.min(16, t.width * .04) : t.width * .22;
+    return (offset / t.width - 1) * travel;
+  };
   const backShade = (t, offset) => 1 - offset / t.width;
   const slideAcross = (el, from, to, timing) => el.animate([
     {transform: `translate3d(${from}px,0,0)`}, {transform: `translate3d(${to}px,0,0)`}
   ], timing);
+  const backLayers = t => t.layers || {front:app, behind:preview};
   function prepareBack(t) {
     if (!t.dialog) {
       const {view, variant} = t.tabBack ? {view:t.tabBack} : window.NoraShop.backRoute();
@@ -1557,18 +1562,20 @@ window.NoraPrefix = p => {
         app.classList.add('nora-back-outgoing');
       }
     } else if (!navReducedMotion.matches) {
-      t.dialog.classList.add('nora-back-dialog');
+      t.layers = t.sheetContent?.previewWaveBack?.();
+      if (!t.layers) t.dialog.classList.add('nora-back-dialog');
     }
   }
   function drawBack(t) {
     t.offset = Math.max(0, Math.min(t.dx, t.width));
     if (navReducedMotion.matches) return;
-    if (t.dialog) {
+    if (t.dialog && !t.layers) {
       t.dialog.style.setProperty('--back-offset', t.offset + 'px');
       t.dialog.style.setProperty('--back-shade', backShade(t, t.offset));
     } else {
-      shift(app, t.offset, 0);
-      shift(preview, backShift(t, t.offset), 0);
+      const {front, behind} = backLayers(t);
+      shift(front, t.offset, 0);
+      shift(behind, backShift(t, t.offset), 0);
     }
   }
 
@@ -1582,6 +1589,12 @@ window.NoraPrefix = p => {
     if (!pageSwipe) return;
     cancelAnimationFrame(pageSwipe.frame);
     pageSwipe.animations?.forEach(animation => animation.cancel());
+    if (pageSwipe.layers) {
+      const {front, behind, clear} = pageSwipe.layers;
+      front.style.removeProperty('transform');
+      behind.style.removeProperty('transform');
+      clear();
+    }
     const dialog = pageSwipe.dialog;
     if (dialog) {
       dialog.classList.remove('nora-back-dialog', 'nora-back-dialog-settling');
@@ -1619,18 +1632,19 @@ window.NoraPrefix = p => {
       complete();
       return;
     }
-    if (t.dialog) {
+    if (t.dialog && !t.layers) {
       t.dialog.classList.add('nora-back-dialog-settling');
       t.dialog.style.setProperty('--back-shade', backShade(t, end));
     }
     const duration = commit ? Math.max(165, Math.min(275, 160 + (end - t.offset) * .28)) : 220;
     const timing = {duration, easing: curve, fill:'forwards'};
-    if (t.dialog) {
+    if (t.dialog && !t.layers) {
       t.animations = [t.dialog.animate([{translate: t.offset + 'px 0'}, {translate: end + 'px 0'}], timing)];
     } else {
+      const {front, behind} = backLayers(t);
       t.animations = [
-        slideAcross(app, t.offset, end, timing),
-        slideAcross(preview, backShift(t, t.offset), backShift(t, end), timing),
+        slideAcross(front, t.offset, end, timing),
+        slideAcross(behind, backShift(t, t.offset), backShift(t, end), timing),
       ];
     }
     Promise.all(t.animations.map(animation => animation.finished)).then(complete, complete);

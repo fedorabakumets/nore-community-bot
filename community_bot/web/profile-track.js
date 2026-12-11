@@ -786,9 +786,16 @@ window.NoraProfileTrack = (() => {
       '<div class="music-discovery-heading"><h3 data-music-heading>' + t("Недавно добавлено") + '</h3></div>' +
       '<div class="profile-library-list">' + result.tracks.map(track => html(track, '/api/music-library/' + track.id, true)).join('') + '</div>' +
       '<div data-music-local-empty hidden>' + libraryEmpty() + '</div>' +
-      '<section class="music-wave" data-music-wave aria-label="' + t("Моя волна") + '" hidden></section>' +
       '<section data-music-catalog hidden><h3>' + t("Яндекс Музыка") + '</h3><div data-music-results aria-live="polite"></div></section>' +
       '<div data-music-visibility>' + visibility + '</div>';
+    const overview = document.createElement('div');
+    overview.className = 'music-library-overview';
+    overview.append(panel.querySelector('.profile-library-header'), content);
+    const wavePage = document.createElement('div');
+    wavePage.className = 'music-wave-page';
+    wavePage.innerHTML = '<section class="music-wave" data-music-wave aria-label="' + t("Моя волна") + '"></section>';
+    const waveRoot = wavePage.firstElementChild;
+    panel.append(overview, wavePage);
     const form = content.querySelector('[data-music-search]');
     const input = content.querySelector('[data-music-query]');
     const tabs = content.querySelector('.music-tabs');
@@ -806,12 +813,13 @@ window.NoraProfileTrack = (() => {
     const scroller = $('#sheet-content');
     const searchHint = '<p class="music-catalog-note">' + t("Введи название или исполнителя и нажми «Найти».") + '</p>';
     let mode = 'home', generation = 0, controller = null, importPending = false, period = 'week';
-    let waveView = null;
+    let waveView = null, waveBack = false;
     let socialRequest = null, friendsRefresh = 0, paneMotion = null;
     const alive = () => panel.isConnected && $('#sheet').open;
     const retained = () => alive() || playerReturn?.panel === panel || artistProfileReturn?.panel === panel;
     const normalize = value => value.toLocaleLowerCase().trim();
     function filter() {
+      const view = mode === 'wave' ? 'home' : mode;
       const q = normalize(input.value);
       const words = q ? q.split(/\s+/) : [];
       const rows = Array.from(list.querySelectorAll('[data-track-src]'));
@@ -820,32 +828,33 @@ window.NoraProfileTrack = (() => {
       for (const [i, row] of rows.entries()) {
         const title = normalize(row.dataset.trackTitle + ' ' + row.dataset.trackArtist);
         const match = words.every(word => title.includes(word));
-        row.hidden = !match || (mode === 'home' && i >= 5);
+        row.hidden = !match || (view === 'home' && i >= 5);
         if (!row.hidden) count++;
       }
       for (const button of remote.querySelectorAll('[data-music-import][data-saved-id]')) {
         if (button.dataset.importState === 'check' && !ids.has(button.dataset.savedId)) paintImport(button, 'plus');
       }
-      const socialMode = ['top','friends','history'].includes(mode);
+      const socialMode = ['top','friends','history'].includes(view);
       const waveMode = mode === 'wave';
-      const artistMode = mode === 'artist';
+      const artistMode = view === 'artist';
       panel.classList.toggle('music-artist-active', artistMode);
       panel.classList.toggle('music-wave-active', waveMode);
-      form.hidden = tabs.hidden = artistMode || waveMode;
-      content.querySelector('[data-music-wave]').hidden = !waveMode;
+      overview.hidden = waveMode && !waveBack;
+      wavePage.hidden = !waveMode;
+      form.hidden = tabs.hidden = artistMode;
       artist.hidden = !artistMode;
-      artistCard.hidden = mode !== 'home';
-      list.hidden = count === 0 || socialMode || waveMode || artistMode;
+      artistCard.hidden = view !== 'home';
+      list.hidden = count === 0 || socialMode || artistMode;
       const empty = content.querySelector('[data-music-local-empty]');
-      empty.hidden = count > 0 || socialMode || waveMode || artistMode;
+      empty.hidden = count > 0 || socialMode || artistMode;
       empty.innerHTML = q ? '<div class="profile-library-empty">' + t("В коллекции ничего не найдено") + '</div>' : libraryEmpty();
-      content.querySelector('[data-music-cards]').hidden = mode !== 'home';
-      content.querySelector('[data-music-visibility]').hidden = mode === 'search' || waveMode || artistMode;
-      content.querySelector('[data-music-heading]').textContent = NoraI18n.t(mode === 'home' ? "Недавно добавлено" : mode === 'search' ? "В твоей коллекции" : "Мои треки");
-      catalog.hidden = mode !== 'search';
-      content.querySelector('.music-discovery-heading').hidden = socialMode || waveMode || artistMode;
+      content.querySelector('[data-music-cards]').hidden = view !== 'home';
+      content.querySelector('[data-music-visibility]').hidden = view === 'search' || artistMode;
+      content.querySelector('[data-music-heading]').textContent = NoraI18n.t(view === 'home' ? "Недавно добавлено" : view === 'search' ? "В твоей коллекции" : "Мои треки");
+      catalog.hidden = view !== 'search';
+      content.querySelector('.music-discovery-heading').hidden = socialMode || artistMode;
       social.hidden = !socialMode;
-      content.querySelector('[data-music-activity-wrap]').hidden = mode === 'search' || waveMode || artistMode;
+      content.querySelector('[data-music-activity-wrap]').hidden = view === 'search' || artistMode;
       panel.querySelector('[data-library-count]').textContent = libraryCount(rows.length);
       paintArtistSave(ids);
     }
@@ -854,7 +863,7 @@ window.NoraProfileTrack = (() => {
       const previousMode = mode;
       mode = next;
       stopSocial();
-      for (const button of content.querySelectorAll('[data-music-tab]')) button.setAttribute('aria-pressed', String(button.dataset.musicTab === mode));
+      for (const button of content.querySelectorAll('[data-music-tab]')) button.setAttribute('aria-pressed', String(button.dataset.musicTab === (mode === 'wave' ? 'home' : mode)));
       if (mode !== 'search') { input.value = ''; generation++; controller?.abort(); remote.replaceChildren(); }
       else remote.innerHTML = searchHint;
       filter();
@@ -863,7 +872,7 @@ window.NoraProfileTrack = (() => {
         const distance = direction || Math.sign(modes.indexOf(mode) - modes.indexOf(previousMode));
         let pane = list.hidden ? content.querySelector('[data-music-local-empty]') : list;
         if (mode === 'search') pane = catalog;
-        if (mode === 'wave') pane = content.querySelector('[data-music-wave]');
+        if (mode === 'wave') pane = waveRoot;
         if (['top','friends','history'].includes(mode)) pane = social;
         if (mode === 'home') pane = previousMode === 'artist' ? artistCard : content.querySelector('[data-music-cards]');
         if (mode === 'artist') pane = artist;
@@ -877,7 +886,7 @@ window.NoraProfileTrack = (() => {
       if (mode === 'wave') openWave();
       else if (previousMode === 'wave') {
         waveView?.suspend();
-        content.querySelector('[data-music-go="wave"]').focus({preventScroll:true});
+        if (!waveBack) content.querySelector('[data-music-go="wave"]').focus({preventScroll:true});
       }
       if (['top','friends','history'].includes(mode)) void loadSocial();
     }
@@ -891,6 +900,36 @@ window.NoraProfileTrack = (() => {
       if (mode === 'home') return false;
       setMode('home', {animate});
       return true;
+    };
+    panel.previewWaveBack = () => {
+      if (mode !== 'wave') return null;
+      const scrollTop = scroller.scrollTop;
+      const padding = getComputedStyle(panel).padding;
+      paneMotion?.cancel();
+      paneMotion = null;
+      waveBack = true;
+      overview.hidden = false;
+      overview.inert = true;
+      scroller.classList.add('nora-wave-back-scroll');
+      panel.classList.add('music-wave-back-active');
+      panel.style.setProperty('--wave-back-scroll', scrollTop + 'px');
+      panel.style.setProperty('--wave-back-padding', padding);
+      scroller.scrollTop = scrollTop;
+      return {
+        front:wavePage, behind:overview,
+        isActive:() => mode === 'wave',
+        clear() {
+          waveBack = false;
+          overview.hidden = mode === 'wave';
+          overview.inert = false;
+          panel.classList.remove('music-wave-back-active');
+          panel.style.removeProperty('--wave-back-scroll');
+          panel.style.removeProperty('--wave-back-padding');
+          scroller.classList.remove('nora-wave-back-scroll');
+          if (mode === 'wave') scroller.scrollTop = scrollTop;
+          else if (mode === 'home' && alive()) content.querySelector('[data-music-go="wave"]').focus({preventScroll:true});
+        },
+      };
     };
 
     function paintArtistSave(ids) {
@@ -1063,7 +1102,6 @@ window.NoraProfileTrack = (() => {
       if (matching) matching.closest('.music-catalog-row').dataset.playSource = active.src;
       paintCatalog(active);
     }
-    const waveRoot = content.querySelector('[data-music-wave]');
     let waveStation = NoraMusicWave.personal, pendingStation = null, waveLoading = false, waveMessage = '';
 
     panel.paintWave = () => {

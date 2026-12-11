@@ -757,7 +757,7 @@ body.nora-desktop #sheet[open]:has(#music-library-profile[data-own-music-library
   background: var(--profile-button);
   border-color: var(--profile-rule);
 }
-body.nora-desktop #sheet[open] #music-library-profile[data-own-music-library].music-wave-active {
+body.nora-desktop #sheet[open] #music-library-profile[data-own-music-library].music-wave-active:not(.music-wave-back-active) {
   padding-top: calc(var(--music-desktop-top) + 20px);
 }
 body.nora-desktop #sheet.native-profile-back .music-wave-header > button { display: inline-flex; }

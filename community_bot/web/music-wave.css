@@ -1,5 +1,25 @@
-#music-library-profile.music-wave-active > .profile-library-header,
 #sheet[open]:has(#music-library-profile.music-wave-active) > #dismiss { display:none; }
+
+.music-library-overview { display:flex; flex-direction:column; gap:inherit; }
+#sheet[open]:has(#music-library-profile) > #sheet-content.nora-wave-back-scroll {
+  position:relative;
+  overflow-y:hidden;
+  overflow-anchor:none;
+}
+.music-wave-back-active > .music-library-overview {
+  position:relative;
+  top:var(--wave-back-scroll);
+}
+.music-wave-back-active > .music-wave-page {
+  position:absolute;
+  z-index:1;
+  inset:0 0 auto;
+  box-sizing:border-box;
+  min-height:calc(100% + var(--wave-back-scroll));
+  padding:var(--wave-back-padding);
+  background:var(--poster-bg, #111013);
+  box-shadow:-10px 0 26px rgb(0 0 0 / .24);
+}
 
 @property --wave-hue {
   syntax:"<number>";

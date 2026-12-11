@@ -1,5 +1,5 @@
 /* dedzytwo's artwork and colors carry through from the card to the artist page. */
-#music-library-profile.music-artist-active > .profile-library-header {display:none;}
+#music-library-profile.music-artist-active .profile-library-header {display:none;}
 .music-artist-card,
 .music-artist-hero {
   --artist-image:url('/game/dedzytwo-playlist.jpg');
