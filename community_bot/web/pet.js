@@ -485,7 +485,7 @@ window.NoraPet = (() => {
     const result = reaction;
     reaction = null;
     if (result.pet !== data.pet?.created_at || Date.now() - result.at > 7000) return;
-    stage.dataset.reaction = statReaction[result.stats[0]];
+    const actions = {hunger:['food','pet_meal'],thirst:['water','pet_drink']};
     const badges = result.stats.map(stat => {
       const meter = document.querySelector('#app [data-pet-meter="' + stat + '"]');
       if (!meter) return null;
@@ -497,10 +497,25 @@ window.NoraPet = (() => {
       meter.append(badge);
       return badge;
     });
+    const quickButtons = result.stats.map(stat => {
+      const pair = actions[stat];
+      return pair && document.querySelector('#app .pc-quick:is([data-pet-action="' + pair[0] + '"],[data-product="' + pair[1] + '"])');
+    }).filter(Boolean);
+    quickButtons.forEach(button => {button.dataset.careConfirmed = 'true';});
+    // Each stat gets its own reaction, including both halves of a combined refill.
+    for (const [i, stat] of result.stats.entries()) {
+      const react = () => {
+        if (stage.isConnected && !document.hidden) stage.dataset.reaction = statReaction[stat];
+      };
+      if (i === 0) react();
+      else setTimeout(react, i * 1220);
+    }
     setTimeout(() => {
-      delete stage.dataset.reaction;
+      if (result.stats.length === 1) delete stage.dataset.reaction;
       badges.forEach(badge => badge?.remove());
+      quickButtons.forEach(button => {delete button.dataset.careConfirmed;});
     }, 1350);
+    if (result.stats.length > 1) setTimeout(() => {delete stage.dataset.reaction;}, result.stats.length * 1220 + 100);
   }
 
   async function strokeOnProfile(button) {

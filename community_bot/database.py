@@ -3519,6 +3519,7 @@ class Database:
         payer_id: int | None = None,
         *,
         intent_id: str | None = None,
+        gains: dict[str, int] | None = None,
     ) -> tuple[bool, str, dict[str, Any] | None]:
         from community_bot.pet_progress import record
 
@@ -3560,6 +3561,8 @@ class Database:
             if payer == user_id:
                 await record(db, user_id, kind)
             await db.commit()
+        if gains is not None:
+            gains[stat] = min(100 - int(pet[stat]), gain)
         return True, "ok", await self.get_pet(user_id, settle=False)
 
     async def rename_pet(self, user_id: int, name: str) -> bool:

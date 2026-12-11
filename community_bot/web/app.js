@@ -669,6 +669,7 @@ async function perform(path,payload,b=$('#pay'),onSuccess){
     onSuccess?.(r);
     $('#sheet').close();toast(r.message||NoraI18n.t("Готово"));tg?.HapticFeedback?.notificationOccurred?.('success');
     try{data=await api('me');render();loadAvatar()}catch{toast((r.message||NoraI18n.t("Готово"))+NoraI18n.t(" Данные обновятся при следующем открытии."))}
+    return r;
   }catch(e){toast(e.message);if(b)b.disabled=false}
   finally{busy=false}
 }

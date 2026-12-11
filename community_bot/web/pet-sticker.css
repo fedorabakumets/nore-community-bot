@@ -6,7 +6,7 @@
 .pc-sticker[data-species="dragon"] { --pet-fur:#8ac894; --pet-cream:#e1e8a9; --pet-tail:#64a880; --pet-paw:#549774; --pet-ear-color:#bee0a1; }
 .pc-sticker .pet-sticker { display:block; width:100%; height:100%; overflow:visible; }
 .pc-sticker .ps-fig { transform-box:view-box; }
-.pc-sticker:is([data-pet-visible="false"],[data-pet-away="true"]) > svg * { animation-play-state:paused; }
+.pc-sticker:not([data-reaction]):is([data-pet-visible="false"],[data-pet-away="true"]) > svg * { animation-play-state:paused; }
 .pc-sticker[data-pet-pose="sleep"]:not([data-reaction]) :is(.ps-eyes-open,.ps-eyes-closed) { animation:none; }
 .pc-sticker[data-pet-pose="sleep"]:not([data-reaction]) .ps-eyes-open { opacity:0; }
 .pc-sticker[data-pet-pose="sleep"]:not([data-reaction]) .ps-eyes-closed { opacity:1; }
@@ -42,7 +42,7 @@
 @keyframes petSticker-wag{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(10deg)}}
 @keyframes petSticker-pop{0%{opacity:0;transform:translateY(9px) scale(.5)}22%{opacity:1;transform:translateY(-3px) scale(1.08)}68%{opacity:1}100%{opacity:0;transform:translateY(-23px) scale(.96)}}
 @media(prefers-reduced-motion:reduce){.pc-sticker svg *{animation:none!important;transition:none!important}.pc-sticker[data-reaction="feed"] .fx-food,.pc-sticker[data-reaction="water"] .fx-water,.pc-sticker[data-reaction="pet"] .fx-heart{opacity:1}}
-html.pc-page-hidden .pc-sticker > svg *{animation-play-state:paused}
+html.pc-page-hidden .pc-sticker > svg *{animation-play-state:paused!important}
 .pc.pc-sticker-profile { width:min(100%,440px); grid-template-columns:minmax(0,1fr); gap:12px; }
 .pc-sticker-home { display:grid; gap:14px; min-width:0; }
 .pc-sticker-identity { text-align:center; }
@@ -133,3 +133,35 @@ html.pc-page-hidden .pc-sticker > svg *{animation-play-state:paused}
 @keyframes petRoam-step { from{transform:rotate(-25deg)} to{transform:rotate(22deg)} }
 @keyframes petRoam-peek { 0%,100% { transform:none; } 44%,60% { transform:rotate(9deg) translateY(-2px); } }
 @media(prefers-reduced-motion:reduce) { .pc-sticker.pet-roam { display:none; } }
+
+/* A lightweight, optional sendoff inside Nora’s regular sheet. */
+.pet-sendoff { display:grid; gap:9px; }
+.pet-sendoff-caption { color:var(--muted); min-height:1.35em; margin:0 0 4px; font-size:14px; }
+#sheet .pet-sendoff-field {
+  position:relative; isolation:isolate; display:block; min-width:0; width:100%;
+  height:clamp(140px,40vw,186px); overflow:hidden; padding:0;
+  background:#243639; border:0; border-radius:14px; touch-action:manipulation; opacity:1;
+}
+.pet-sendoff-field > svg { position:absolute; inset:0; width:100%; height:100%; }
+.pet-sendoff .pet-sendoff-pet {
+  position:absolute; left:-33px; bottom:14%; margin:0; width:72px; height:62px;
+  will-change:transform; z-index:2;
+}
+.pet-sendoff-field:disabled .pet-sendoff-pet { left:calc(30% - 33px); }
+.pet-sendoff-obstacle,.pet-sendoff-bush { position:absolute; bottom:14%; left:-20px; width:40px; height:30px; z-index:1; }
+.pet-sendoff-obstacle[hidden] { display:none; }
+.pet-sendoff-obstacle svg,.pet-sendoff-bush svg { width:100%; height:100%; }
+.pet-sendoff-bush { left:auto; right:-8px; width:58px; height:47px; z-index:3; }
+.pet-sendoff[data-motion="run"] .ps-parked-paws { display:none; }
+.pet-sendoff[data-motion="run"] .ps-gait-paws { display:inline; }
+.pet-sendoff[data-motion="run"] .ps-fig { animation:petRoam-trot 270ms linear infinite; }
+.pet-sendoff[data-motion="run"] .ps-step-front { transform-origin:99px 170px; animation:petRoam-step 270ms ease-in-out infinite alternate; }
+.pet-sendoff[data-motion="run"] .ps-step-back { transform-origin:150px 170px; animation:petRoam-step 270ms ease-in-out infinite alternate-reverse; }
+.pet-sendoff[data-motion="wave"] .ps-parked-paws { display:none; }
+.pet-sendoff[data-motion="wave"] .ps-gait-paws { display:inline; }
+.pet-sendoff[data-motion="wave"] .ps-step-back { transform-origin:150px 170px; animation:petSendoff-wave 200ms ease-in-out infinite alternate; }
+@keyframes petSendoff-wave { from { transform:rotate(-25deg); } to { transform:rotate(-110deg); } }
+.pc-quick[data-care-confirmed="true"] > svg { animation:pcCarePulse .7s ease-out; }
+@keyframes pcCarePulse { 35% { transform:scale(1.23); } }
+@media(prefers-reduced-motion:reduce) { .pc-quick[data-care-confirmed="true"] > svg { animation:none; } }
+#sheet .pet-sendoff-skip { width:auto; justify-self:end; }

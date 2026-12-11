@@ -183,7 +183,7 @@ async def quote(db, settings, user, data):
             'needs_video': False, 'fixed_price': sku == 'video_avatar'}
 
 
-async def purchase(db, settings, bot, user, token):
+async def purchase(db, settings, bot, user, token, *, care_gain=None):
     intent = await db.get_wallet_intent(user['user_id'], token)
     if not intent or intent['item'] not in BUYABLE:
         return False, 'Подтверждение уже использовано или устарело'
@@ -196,8 +196,10 @@ async def purchase(db, settings, bot, user, token):
         )
     elif sku in PET_SUPPLIES:
         kind, gain, _ = PET_SUPPLIES[sku]
-        ok, message, _ = await db.purchase_pet_supply(target, kind, gain, price, sku,
-                                                     payer_id=user['user_id'], intent_id=token)
+        feedback = {'gains': care_gain} if care_gain is not None and target == user['user_id'] else {}
+        ok, message, _ = await db.purchase_pet_supply(
+            target, kind, gain, price, sku, payer_id=user['user_id'], intent_id=token, **feedback,
+        )
     else:
         ok, message = await db.buy_item(user['user_id'], sku, price, target_id=target,
                                        intent_id=token, profile_value=payload.get('video_file_id'))

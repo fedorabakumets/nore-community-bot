@@ -405,3 +405,19 @@ async def test_avatar_rollout_keeps_legacy_buyers_and_sets_existing_database_pri
     assert await restarted.owns_video_avatar(8)
     assert (await restarted.get_user(7))['cookies'] == 1000
     assert (await restarted.get_user(8))['cookies'] == 1000
+
+
+@pytest.mark.parametrize('sku,stat', [('pet_meal', 'hunger'), ('pet_drink', 'thirst')])
+async def test_paid_pet_care_reports_only_own_committed_gain(env, sku, stat):
+    for uid in (7, 8):
+        assert (await env.db.purchase_pet(uid, 'fox', 'Лиска', 1))[0]
+    await env.db.execute('UPDATE pets SET hunger=95, thirst=95')
+    own = await prepared(env, sku)
+    response = await paid(env, own['token'])
+    assert response.status == 200 and json.loads(response.body)['care_gain'] == {stat: 5}
+    duplicate = await paid(env, own['token'])
+    assert duplicate.status == 409 and 'care_gain' not in json.loads(duplicate.body)
+    gift = await prepared(env, sku, recipient='@boris_nora')
+    response = await paid(env, gift['token'])
+    assert response.status == 200 and 'care_gain' not in json.loads(response.body)
+    assert (await env.db.get_pet(8, settle=False))[stat] == 100
