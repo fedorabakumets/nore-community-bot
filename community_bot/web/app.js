@@ -1,5 +1,25 @@
 'use strict';
 const tg = window.Telegram?.WebApp;
+const atBackSwipeEdge = x => x >= 0 && x <= 22;
+const hapticFallback = {
+  selection: 9, soft: 12, light: 16, medium: 24,
+  success: [15, 40, 22], warning: [24, 45, 16], error: [30, 45, 30],
+};
+let lastUiHaptic = -Infinity;
+function uiHaptic(kind) {
+  const now = performance.now(), native = tg?.HapticFeedback;
+  const notification = ['success', 'warning', 'error'].includes(kind);
+  if (!notification && now - lastUiHaptic < 55) return;
+  lastUiHaptic = now;
+  try {
+    if (native && tg.isVersionAtLeast?.('6.1') !== false) {
+      if (notification && native.notificationOccurred) return native.notificationOccurred(kind);
+      if (kind === 'selection' && native.selectionChanged) return native.selectionChanged();
+      if (!notification && native.impactOccurred) return native.impactOccurred(kind === 'selection' ? 'light' : kind);
+    }
+  } catch { /* Fall back when the client cannot send this event. */ }
+  try { navigator.vibrate?.(hapticFallback[kind]); } catch {}
+}
 // Suppress browser viewport zoom, not app-owned gestures or desktop zoom.
 (function lockMobileViewportZoom() {
   const mobile=matchMedia('(pointer:coarse)');
@@ -668,10 +688,10 @@ async function perform(path,payload,b=$('#pay'),onSuccess){
   try{
     const r=await api(path,payload);
     onSuccess?.(r);
-    $('#sheet').close();toast(r.message||NoraI18n.t("Готово"));tg?.HapticFeedback?.notificationOccurred?.('success');
+    $('#sheet').close();toast(r.message||NoraI18n.t("Готово"));uiHaptic('success');
     try{data=await api('me');render();loadAvatar()}catch{toast((r.message||NoraI18n.t("Готово"))+NoraI18n.t(" Данные обновятся при следующем открытии."))}
     return r;
-  }catch(e){toast(e.message);if(b)b.disabled=false}
+  }catch(e){toast(e.message);uiHaptic('error');if(b)b.disabled=false}
   finally{busy=false}
 }
 function bookEvent(button) {
@@ -696,6 +716,7 @@ function goToTab(next, prepare, refreshAfter = false, {swiped = false, dock = fa
   if (next === 'dice' && data?.beta_games_available !== true) {toast('SOON');return;}
   if (profileTabLocked(next)) {
     toast(NoraI18n.t("Заполни профиль на 100%, чтобы открыть этот раздел"));
+    uiHaptic('warning');
     return;
   }
   if (['durak', 'uno', 'barricade', 'poker'].includes(next)) window.NoraCardGameAudio?.prime(next);
@@ -709,7 +730,7 @@ function goToTab(next, prepare, refreshAfter = false, {swiped = false, dock = fa
     window.scrollTo(0, 0);
     if (next === 'notices') window.NoraCabinet?.refreshCurrent();
     if ((dock || swiped) && navSection(from) !== navSection(tab)) {
-      try { tg?.HapticFeedback?.selectionChanged?.(); } catch {}
+      uiHaptic('selection');
     }
     after?.();
     if ((refreshAfter || from === 'uno') && tab !== 'admin') refresh();
@@ -1404,23 +1425,6 @@ window.NoraLiveNotices = (() => {
 })();
 
 
-// Capture the activation before a button handler replaces its screen.
-document.addEventListener('click', event => {
-  if (!event.isTrusted) return;
-  const button = event.target.closest?.('button');
-  if (!button || button.matches(':disabled, [aria-disabled="true"]') || button.closest('#nav, .nora-game-screen')) return;
-  if (button.matches('#profile-photo,[data-view-avatar]') && window.NoraPortrait?.isCompact(button)) return;
-  if (button.matches('[data-wave-like], [data-burrow-reaction], .pet-roam-sprite')) {
-    if (tg?.HapticFeedback?.impactOccurred && tg.isVersionAtLeast?.('6.1') !== false) {
-      tg.HapticFeedback.impactOccurred('soft');
-    } else {
-      navigator.vibrate?.(15);
-    }
-    return;
-  }
-  tg?.HapticFeedback?.impactOccurred?.('light');
-}, {capture: true});
-
 function showReputation(){const levels=data.levels||[];sheet(`<span class="eyebrow">${NoraI18n.html("Репутация в Норе")}</span><h2>${NoraI18n.html("Твой вклад —")}<br>${NoraI18n.html("твои возможности")}</h2><p class="sub">${NoraI18n.html("Сейчас у тебя")} ${number(data.user.reputation)} ${NoraI18n.html("/ 100. Поддержка участников даёт +5 репутации, отрицательная оценка — −5. Себе менять репутацию нельзя. Одного человека можно отметить до 10 раз в день в пределах общего лимита. Нора ИИ открывается со 2-го уровня питомца.")}</p>${levels.map(l=>`<section class="rep-level"><h3>${esc(NoraI18n.t(l.label))} · ${esc(NoraI18n.t(l.range))}</h3><p>${NoraI18n.html("Скидка")} ${number(l.discount)}% · ${number(l.daily_actions)} ${plural(l.daily_actions,NoraI18n.t("действие"),NoraI18n.t("действия"),NoraI18n.t("действий"))} ${NoraI18n.html("в день.")}<br>${NoraI18n.html("Нора ИИ · до")} ${number(l.ai_daily_requests)} ${NoraI18n.html("запросов в день.")}<br>${l.can_minus?NoraI18n.t("Можно поддерживать и понижать репутацию."):NoraI18n.t("Можно только поддерживать участников.")}</p></section>`).join('')}<p class="sub">${NoraI18n.html("Серебро — от 70, золото — от 90. Чтобы расти выше 69, заполни все четыре поля профиля. Автоматический рост за активность ограничен 89; до золота помогает поддержка участников. Ниже порога ограничений взаимодействия недоступны.")}</p><h2>${NoraI18n.html("Для твоей репутации")}</h2>${products(data.products.filter(p=>p.category==='reputation'))}`)}
 // Floating scroll toggle: jumps to the very bottom of the page and back to the top.
 (() => {
@@ -1473,7 +1477,8 @@ window.NoraPrefix = p => {
 /* Touch navigation and the shared music drawer. Never intercept game controls. */
 (() => {
   const app = $('#app'), player = $('#sheet'), mini = $('#nora-mini-player');
-  const excluded = 'input,textarea,select,video,audio,canvas,[contenteditable="true"],[data-no-swipe]';
+  const excluded = 'input,textarea,select,video,audio,canvas,[contenteditable]:not([contenteditable="false"]),[data-no-swipe]';
+  const backExcluded = '#nora-mini-player,.nora-now-playing-art,.nora-now-head,.staff-chat-bubble,.pc-item-turn';
   const curve = 'cubic-bezier(.22,.72,.25,1)';
   let touch = null, settling = false, suppressUntil = 0, pageSwipe = null, trackMotion = null;
   const full = () => player.open && !!player.querySelector('#nora-now-playing');
@@ -1508,12 +1513,39 @@ window.NoraPrefix = p => {
   preview.id = 'nora-swipe-preview';
   previewViewport.append(preview);
 
+  const backCue = document.createElement('div');
+  backCue.className = 'nora-edge-back-cue';
+  backCue.setAttribute('aria-hidden', 'true');
+  const backReady = t => !blocked() && t.from === tab && t.href === location.href &&
+    (!t.dialog || (t.dialog.open && t.dialog.contains(document.activeElement))) &&
+    (!t.sheetContent || t.sheetContent === $('#sheet-content').firstElementChild) &&
+    window.NoraShop?.canSwipeBack(t.dialog);
+  function clearBack(t) {
+    backCue.remove();
+    if (!t.dialog) {
+      app.style.removeProperty('transform');
+      document.documentElement.classList.remove('nora-page-swiping');
+    }
+  }
+  function drawBack(t) {
+    const progress = Math.max(0, Math.min(1, t.dx / t.limit));
+    t.offset = Math.max(0, Math.min(t.dx * .65, 92));
+    backCue.style.setProperty('--back-progress', String(progress));
+    backCue.classList.toggle('is-ready', progress === 1);
+    if (!t.dialog) shift(app, t.offset, 0);
+  }
+
   // Keep the content mounted through the touch and the WebView's scroll momentum.
   let lastPageScroll = -Infinity;
   window.addEventListener('scroll', () => { lastPageScroll = performance.now(); }, {passive:true});
-  pageTouchInProgress = () => touch?.kind === 'page' || Boolean(pageSwipe) ||
+  pageTouchInProgress = () => touch?.kind === 'page' || touch?.kind === 'back' || Boolean(pageSwipe) ||
     window.NoraPortrait?.isPanning() || performance.now() - lastPageScroll < 150;
   cancelPageSwipe = () => {
+    if (touch?.kind === 'back') {
+      cancelAnimationFrame(touch.frame);
+      if (touch.locked) clearBack(touch);
+      touch = null;
+    }
     if (touch?.kind === 'page') touch = null;
     if (!pageSwipe) return;
     cancelAnimationFrame(pageSwipe.frame);
@@ -1581,7 +1613,7 @@ window.NoraPrefix = p => {
   }
 
   window.addEventListener('resize', () => {
-    if (pageSwipe && document.documentElement.clientWidth !== pageSwipe.width) cancelPageSwipe();
+    if (touch?.kind === 'back' || (pageSwipe && document.documentElement.clientWidth !== pageSwipe.width)) cancelPageSwipe();
   });
   navReducedMotion.addEventListener?.('change', () => cancelPageSwipe());
 
@@ -1633,8 +1665,13 @@ window.NoraPrefix = p => {
     const p = event.touches[0], target = event.target;
     if (!(target instanceof Element) || target.closest(excluded)) return;
     let kind, surface;
-    const inBounds = p.clientX > 22 && p.clientX < innerWidth - 22;
-    if (full() && player.contains(target)) {
+    const inBounds = !atBackSwipeEdge(p.clientX) && p.clientX < innerWidth - 22;
+    const dialog = target.closest('dialog[open]');
+    if (atBackSwipeEdge(p.clientX) && !blocked() && !target.closest(backExcluded) &&
+        (dialog || app.contains(target) || target === document.body || target === document.documentElement) &&
+        !horizontalScroller(target) && window.NoraShop?.canSwipeBack(dialog)) {
+      kind = 'back';
+    } else if (full() && player.contains(target)) {
       surface = target.closest('.nora-now-playing-art');
       if (!surface && !target.closest('.nora-now-head')) return;
       kind = 'close';
@@ -1648,6 +1685,10 @@ window.NoraPrefix = p => {
     else return;
     touch = {kind, surface, id:p.identifier, x:p.clientX, y:p.clientY, start:performance.now(),
       from:tab, locked:false, offset:0, dy:0, dx:0, frame:0};
+    if (kind === 'back') Object.assign(touch, {
+      dialog, href: location.href, limit: Math.min(104, innerWidth * .28),
+      sheetContent: dialog === player && $('#sheet-content').firstElementChild,
+    });
   }
   function move(event) {
     const t = touch;
@@ -1665,6 +1706,7 @@ window.NoraPrefix = p => {
       const horizontal = Math.abs(dx) > Math.abs(dy) * 1.25;
       const vertical = Math.abs(dy) > Math.abs(dx) * 1.25;
       if (!horizontal && !vertical) return;
+      if (t.kind === 'back' && !(horizontal && dx > 0 && backReady(t))) { touch = null; return; }
       if (horizontal && t.surface && (t.kind === 'open' || t.kind === 'close')) t.kind = 'track';
       if ((t.kind === 'page' && (!horizontal || !pageReady())) ||
           (t.kind === 'library' && !horizontal) ||
@@ -1675,7 +1717,13 @@ window.NoraPrefix = p => {
       t.locked = true;
       trackMotion?.cancel();
       trackMotion = null;
-      if (t.kind === 'page') {
+      if (t.kind === 'back') {
+        routeMotion?.cancel(); routeMotion = null;
+        if (!t.dialog && !navReducedMotion.matches) document.documentElement.classList.add('nora-page-swiping');
+        backCue.style.setProperty('--back-y', Math.max(29, Math.min(innerHeight - 29, t.y)) + 'px');
+        (t.dialog || document.body).append(backCue);
+        drawBack(t);
+      } else if (t.kind === 'page') {
         routeMotion?.cancel(); routeMotion = null;
         app.classList.remove('app-enter');
         pageSwipe = t;
@@ -1711,7 +1759,8 @@ window.NoraPrefix = p => {
     });
   }
   function drawTouch(t) {
-    if (t.kind === 'page') movePage(t, t.dx);
+    if (t.kind === 'back') drawBack(t);
+    else if (t.kind === 'page') movePage(t, t.dx);
     else if (t.kind === 'track') {
       t.offset = Math.max(-64, Math.min(64, t.dx * .32));
       shift(t.surface, t.offset, 0);
@@ -1738,7 +1787,17 @@ window.NoraPrefix = p => {
       (distance >= limit || (distance > 30 && distance / elapsed > .5));
     const done = () => { settling = false; };
     const direction = t.dx < 0 ? 1 : -1;
-    if (t.kind === 'page') {
+    if (t.kind === 'back') {
+      const commit = t.dx > Math.abs(t.dy) * 1.25 && passed(t.dx, t.limit) && backReady(t);
+      clearBack(t);
+      if (commit) {
+        uiHaptic('soft');
+        window.NoraShop.goBack(t.dialog);
+      } else if (!t.dialog && t.offset > 0 && backReady(t)) {
+        routeMotion = animate(app, t.offset, 0, 0, 0, 180, () => {});
+      }
+      done();
+    } else if (t.kind === 'page') {
       settlePage(t, cancelled);
     } else if (t.kind === 'library') {
       if (passed(Math.abs(t.dx), 58)) t.surface.musicSwipe(direction);
@@ -1776,6 +1835,25 @@ window.NoraPrefix = p => {
     }
   }, true);
 })();
+
+// Capture the activation before its handler replaces the screen.
+document.addEventListener('click', event => {
+  if (!event.isTrusted) return;
+  const control = event.target.closest?.('button, summary');
+  if (!control || control.matches(':disabled, [aria-disabled="true"]') || control.closest('#nav, .nora-game-screen')) return;
+  if (currentGame() || control.closest('.nch, .diorama')) {
+    // Keep the existing tap feedback and leave the rest to the game.
+    if (control.matches('button')) {
+      try { tg?.HapticFeedback?.impactOccurred?.('light'); } catch {}
+    }
+    return;
+  }
+  if (control.matches('#profile-photo,[data-view-avatar]') && window.NoraPortrait?.isCompact(control)) return;
+  if (control.matches('#pay, #shop-next, #seasonal-buy-confirm, #tournament-confirm')) uiHaptic('medium');
+  else if (control.matches('#dismiss, [data-wave-like], [data-burrow-reaction], .pet-roam-sprite')) uiHaptic('soft');
+  else if (control.matches('summary, [data-tab], [data-filter], [data-shop-category], [aria-pressed], [role="tab"]')) uiHaptic('selection');
+  else uiHaptic('light');
+}, {capture: true});
 
 
 // Account-wide guided tour. Keep it separate from the logo and DOT intros.

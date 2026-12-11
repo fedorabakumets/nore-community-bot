@@ -585,6 +585,7 @@ window.NoraStories = (() => {
 
   stage.addEventListener('pointerdown', event => {
     if (gesture || closing || !event.isPrimary || event.button !== 0 || event.target.closest('button')) return;
+    if (event.pointerType === 'touch' && atBackSwipeEdge(event.clientX)) return;
     stage.setPointerCapture(event.pointerId);
     stopPlayback();
     const press = gesture = {

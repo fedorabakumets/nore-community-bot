@@ -5633,6 +5633,35 @@ body:not(.nora-desktop) #app[data-screen="games"] > #interactive-content{
 
 /* Clip both swipe pages at the viewport edges. The preview shares the app layout above. */
 html.nora-page-swiping { overflow-x: clip; }
+.nora-edge-back-cue {
+  position: fixed;
+  z-index: 20;
+  left: max(4px, env(safe-area-inset-left));
+  top: var(--back-y);
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  border: 1px solid var(--nora-divider, var(--line));
+  border-radius: 50%;
+  background: var(--nora-surface, var(--panel));
+  color: var(--ink);
+  opacity: clamp(.35, var(--back-progress), 1);
+  transform: translate(calc((var(--back-progress) - 1) * 28px), -50%);
+}
+.nora-edge-back-cue::before {
+  content: '';
+  width: 9px;
+  height: 9px;
+  border: solid currentColor;
+  border-width: 0 0 2px 2px;
+  transform: translateX(2px) rotate(45deg);
+}
+.nora-edge-back-cue.is-ready { color: var(--red); }
+@media (prefers-reduced-motion: reduce) {
+  .nora-edge-back-cue { transform: translateY(-50%); }
+}
 .nora-swipe-viewport { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 2; }
 #nora-swipe-preview { position: absolute; inset: 0 0 auto; will-change: transform; }
 
@@ -6047,6 +6076,7 @@ body:has(#app[data-screen="poker"]) :is(#nav,#nora-mini-player,#scroll-jump){dis
 }
 
 /* Mobile WebView: keep one viewport scale, without blocking native scrolling. */
+html.nora-no-viewport-zoom { overscroll-behavior-x: none; }
 html.nora-no-viewport-zoom,
 html.nora-no-viewport-zoom body {
   touch-action:pan-x pan-y;

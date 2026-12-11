@@ -190,7 +190,7 @@ window.NoraShop=(()=>{
     });
   }
   function parent(){return tab==='pet'?(history.state?.petFrom||'lk'):
-    (['durak','barricade','dot','poker','dice','uno'].includes(tab)&&'games')||(['shop','events'].includes(tab)&&'community')||(tab==='commands'&&'community')||window.NoraInteractive?.parent(tab)||(tab==='sea'&&window.NoraSea?.parent?.())||window.NoraCabinet?.parent(tab)}
+    (['durak','barricade','dot','poker','dice','uno'].includes(tab)&&'games')||(['shop','events','commands','staffchat'].includes(tab)&&'community')||window.NoraInteractive?.parent(tab)||(tab==='sea'&&window.NoraSea?.parent?.())||window.NoraCabinet?.parent(tab)}
   function confirmUnload(event){event.preventDefault();event.returnValue=true}
   function pushGameGuard(game){
     if(game==='world')history.pushState(history.state,'',location.href);
@@ -326,15 +326,28 @@ window.NoraShop=(()=>{
     }
     applyHistoryRoute();
   });
-  function goBack(){
+  function backBlocked(){return !data||backPending||afterGameBack||$('#game-exit').open}
+  function canSwipeBack(dialog){
+    if(backBlocked()||currentGame()||$('dialog[open]:is(.nch,.diorama)'))return false;
+    if(dialog)return dialog.matches('dialog[open]:modal, #sheet[open]')&&dialog.id!=='nora-app-tour';
+    return !$('dialog[open]')&&Boolean(window.NoraEvents?.editorOpen()||parent());
+  }
+  function goBack(dialog){
+    if(backBlocked())return;
+    if(dialog){
+      // Respect each dialog's Escape handler, including busy confirmations.
+      if(dialog.requestClose)dialog.requestClose();
+      else if(dialog.dispatchEvent(new Event('cancel',{cancelable:true})))dialog.close();
+      return;
+    }
     if(window.NoraStories?.back())return;
-    if(!data||backPending||afterGameBack||$('#game-exit').open)return;
     if(profileOpen()&&$('.avatar-viewer[open]')){$('.avatar-viewer[open]').close();return}
     if(window.NoraProfileTrack?.back?.())return;
     if($('#sheet').open){$('#sheet').close();return}
     if(window.NoraGame?.isOpen?.()){exitGameView(window.NoraGame.close);return}
     if(tab==='durak'&&window.NoraDurak?.back())return;
     if(tab==='barricade'&&barricadeView?.back())return;
+    if(window.NoraEvents?.back())return;
     if(tab==='pet'&&history.state?.petFrom){
       backPending=true;
       history.back();
@@ -344,7 +357,7 @@ window.NoraShop=(()=>{
     if(tab==='shop'&&category)navigate(null);
     else if(next)goToTab(next);
   }
-  tg?.BackButton?.onClick?.(goBack);
+  tg?.BackButton?.onClick?.(()=>goBack());
   // Profile is a dialog over the current route, not a separate history entry.
   // Watch both opening/closing and content replacement inside the shared sheet.
   const profileBackObserver=new MutationObserver(()=>{
@@ -360,5 +373,5 @@ window.NoraShop=(()=>{
       goBack();
     }
   });
-  return {screen,cards,product,resume,syncBack,svg,route,tabChanged,preloadSeasonal,openCategory:navigate,leaveGameTo,exitGameView};
+  return {screen,cards,product,resume,syncBack,svg,route,tabChanged,preloadSeasonal,openCategory:navigate,leaveGameTo,exitGameView,canSwipeBack,goBack};
 })();
