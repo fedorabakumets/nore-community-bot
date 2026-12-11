@@ -9,9 +9,6 @@ from time import monotonic
 
 from aiohttp import web
 
-from community_bot.helpers import effective_role
-
-UNO_ROLES = frozenset({"tester", "admin", "owner"})
 COLORS = ("rose", "amber", "mint", "iris")
 STICKERS = ("fox", "spark", "oof", "heart")
 CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
@@ -280,9 +277,7 @@ TABLES = web.AppKey("uno_tables", Tables)
 
 async def handle(request):
     uid = request["actor"]["id"]
-    db, settings = request.app["db"], request.app["settings"]
-    if await effective_role(db, settings, uid) not in UNO_ROLES:
-        return web.json_response({"error": "SOON"}, status=403)
+    db = request.app["db"]
     body = None
     if request.method == "POST":
         body = await request.json()

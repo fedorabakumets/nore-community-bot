@@ -22,8 +22,12 @@ try {
       reducedMotion: width === 390 ? 'no-preference' : 'reduce', deviceScaleFactor: 1,
     });
     try {
+      await page.route('https://games.test/nora-diorama.js*', route => route.fulfill({
+        contentType: 'text/javascript', headers: { 'Access-Control-Allow-Origin': '*' },
+        body: 'export function openDiorama() { window.meadowOpened = true; }',
+      }));
       await page.setContent(`<!doctype html><html lang="ru" data-app-theme="black">
-        <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+        <base href="https://games.test/"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
         <body class="${mode === 'desktop' ? 'nora-desktop' : mode === 'mini' ? 'nora-mini-player-active' : ''}">
           <main id="app" data-screen="games"></main><nav id="nav"></nav>
           <div id="nora-mini-player" ${mode === 'mini' ? '' : 'hidden'}></div>
@@ -41,8 +45,11 @@ try {
           if (button) window.routes.push(button.dataset.tab||button.dataset.openChess||button.id);
         });
       ` });
+      assert.equal(await page.locator('.game-dice, .game-soon').count(), 0);
+      assert.equal(await page.locator('.game-shortcut:nth-child(5)#games-diorama').count(), 1);
+      assert.equal(await page.locator('.game-chess svg path').first().isVisible(), true);
       const animated = await page.locator('.games-catalog .game-shortcut').evaluateAll(
-        buttons => buttons.every(button => button.querySelector('svg').getAnimations({ subtree: true }).length > 0)
+        buttons => buttons.every(button => button.getAnimations({ subtree: true }).length > 0)
       );
       assert.equal(animated, width === 390);
       const snapshot = await page.evaluate(() => {
@@ -82,10 +89,12 @@ try {
         assert(Math.abs(row[0].left - grid.left) < 1 && Math.abs(row.at(-1).right - grid.right) < 1);
       }
       if (mode !== 'desktop') assert(banner.bottom <= lobby.top + 1);
-      for (const selector of ['[data-tab="durak"]', '[data-open-chess]', '#nora-game-open']) {
+      for (const selector of ['[data-tab="uno"]', '[data-tab="durak"]', '[data-open-chess]', '#nora-game-open']) {
         await page.locator(selector).click({ timeout: 5000 });
       }
-      assert.deepEqual(await page.evaluate(() => window.routes), ['durak', 'chess', 'nora-game-open']);
+      assert.deepEqual(await page.evaluate(() => window.routes), ['uno', 'durak', 'chess', 'nora-game-open']);
+      await page.locator('#games-diorama').click();
+      await page.waitForFunction(() => window.meadowOpened, null, { timeout: 2500 });
       console.log(`PASS ${width}×${height} ${mode}`);
     } finally { await page.close(); }
   }

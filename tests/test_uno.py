@@ -8,9 +8,9 @@ from community_bot.miniapp import protection
 from community_bot.uno_api import TABLES, Tables, handle
 
 
-async def test_uno_role_gate_rooms_and_reactions(db):  # noqa: F811
-    await db.set_role(7, "tester")
-    await db.set_role(8, "admin")
+async def test_uno_member_rooms_and_reactions(db):  # noqa: F811
+    await db.set_role(7, "member")
+    await db.set_role(8, "member")
     await db.add_cookies(8, 11, "test")
     tables = Tables()
     settings = Request(db).app["settings"]
@@ -70,9 +70,7 @@ async def test_uno_role_gate_rooms_and_reactions(db):  # noqa: F811
     assert drawn["room"]["turn_id"] == room["turn_id"] + 1
     assert drawn["room"]["turn_ms"] == 60_000
     assert drawn["room"]["move"] == {"kind": "draw", "seat": 0, "revision": drawn["room"]["revision"]}
-    await db.set_role(8, "member")
-    assert await call(8, {"action": "join", "code": code}) == (403, {"error": "SOON"})
-    assert await call(8) == (403, {"error": "SOON"})
+    assert (await call(8))[0] == 200
     assert (await call(7, {"action": "leave", "room_code": "OLD123"}))[0] == 409
     _, left = await call(7, {"action": "leave", "room_code": code})
     assert left == {"room": None, "account": {"name": "Новое имя", "cookies": 105}}

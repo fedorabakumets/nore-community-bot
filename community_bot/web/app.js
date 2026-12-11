@@ -571,7 +571,7 @@ function renderAppPreview() {
 
 let renderedProfile = null;
 let unoInviteCode;
-function render(swiped = false){if(!data)return;applyProfileTheme(data.profile);if(data.onboarding){showApplication(data.onboarding);return}if(data.preview){renderAppPreview();return}if (tab === 'dice' && data.beta_games_available !== true) tab='games';if(tab==='uno' && data.uno_available!==true)tab='games';if(profileTabLocked(tab))tab='lk';window.NoraCabinet?.syncHistory();window.NoraShop?.preloadSeasonal();window.NoraPeople?.start();const u=data.user,name=u.profile_name||u.telegram_name||NoraI18n.t("Друг");let content=viewContent(tab);
+function render(swiped = false){if(!data)return;applyProfileTheme(data.profile);if(data.onboarding){showApplication(data.onboarding);return}if(data.preview){renderAppPreview();return}if (tab === 'dice') tab='games';if(tab==='uno' && data.uno_available!==true)tab='games';if(profileTabLocked(tab))tab='lk';window.NoraCabinet?.syncHistory();window.NoraShop?.preloadSeasonal();window.NoraPeople?.start();const u=data.user,name=u.profile_name||u.telegram_name||NoraI18n.t("Друг");let content=viewContent(tab);
 if(tab==='barricade')content=("<section id=\"barricade-root\"><p class=\"sub\">" + NoraI18n.html("Открываем Баррикаду…") + "</p></section>");
 if(tab==='dot')content=window.NoraDot?.screen()||("<p>" + NoraI18n.html("DOT не загрузилась. Открой Нору заново.") + "</p>");
 if(tab==='uno')content='<section id="uno-root" aria-label="UNO"><p class="sub">UNO…</p></section>';
@@ -781,7 +781,7 @@ function goToTab(next, prepare, refreshAfter = false, {swiped = false, dock = fa
     return;
   }
   if (next === 'uno' && data?.uno_available !== true) {toast('SOON');return;}
-  if (next === 'dice' && data?.beta_games_available !== true) {toast('SOON');return;}
+  if (next === 'dice') next = 'games';
   if (profileTabLocked(next)) {
     toast(NoraI18n.t("Заполни профиль на 100%, чтобы открыть этот раздел"));
     uiHaptic('warning');
@@ -1100,7 +1100,7 @@ async function openApp(result, justRegistered = false, previewOnly = false) {
   if (linked?.code && !blockedLink) barricadeEntry = {code: linked.code};
   if (linked?.invite || linked?.code || linked?.pokerCode || linked?.quickRoom || linked?.view === 'dot') window.NoraIntro?.finish(true);
   if (view === 'uno' && data.uno_available !== true) tab = 'games';
-  else if (view === 'dice' && data.beta_games_available !== true) tab = 'games';
+  else if (view === 'dice') tab = 'games';
   else if (blockedLink) tab = 'lk';
   else if (view === 'admin' && data.admin_available) tab = 'admin';
   else if (['home','commands','pet','lk','wallet','history','notices','interactive','games','mafia','rocket','sea','durak','barricade','dot','poker','dice','uno','friends','community','events'].includes(view)) tab = view;

@@ -339,7 +339,6 @@ async def overview(request):
     )
     from community_bot.profile_fields import profile_revision
     from community_bot.profile_fill import profile_block_states, profile_fill_percent, reputation_cap
-    from community_bot.uno_api import UNO_ROLES
 
     tier = reputation_tier(int(user['reputation']), settings.restricted_reputation_threshold)
     today = datetime.now(ZoneInfo(getattr(settings, 'timezone', 'Europe/Moscow'))).date()
@@ -386,7 +385,7 @@ async def overview(request):
                                         'warnings', 'profile_private',
                                         'hate_shields', 'hate_immunity_until')} | {'age': profile_age(user)},
         'staff_chat_available': role_has_permission(permissions, PERM_STAFF_CHAT_ACCESS),
-        'uno_available': role in UNO_ROLES,
+        'uno_available': True,
         'beta_games_available': role_has_permission(permissions, PERM_DICE_ACCESS),
         'admin_available': role_has_permission(permissions, PERM_ADMIN_PANEL),
         'moderation_guide_available': role in {'moderator', 'admin', 'owner'},
