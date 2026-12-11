@@ -25,8 +25,8 @@ from community_bot.shop_api import recipient
 from community_bot.shop_text import plain_shop_text
 
 
-def result(ok, message):
-    return web.json_response({"ok": ok, "message": message}, status=200 if ok else 409)
+def result(ok, message, **extra):
+    return web.json_response({"ok": ok, "message": message, **extra}, status=200 if ok else 409)
 
 
 async def wallet_data(db, settings, user):
@@ -88,6 +88,7 @@ async def pet_data(db, user, *, development=False):
             meal_gain=PET_SUPPLIES["pet_meal"][1], drink_gain=PET_SUPPLIES["pet_drink"][1],
         )
         value["development"] = progress
+        value["stroke_ready_at"] = await db.pet_stroke_ready_at(user["user_id"])
     return value
 
 
@@ -138,7 +139,9 @@ async def pet_action(request):
                 user["user_id"], intent["payload"]["expedition_until"], intent_id=token,
             )))
         if action.startswith("reward:") and action[7:] in CONSUMABLES:
-            return result(*(await redeem(db, user["user_id"], action[7:], token)))
+            gains = {}
+            ok, message = await redeem(db, user["user_id"], action[7:], token, gains=gains)
+            return result(ok, message, **({"care_gain": gains} if ok else {}))
         if action == "expedition":
             ok, message, _ = await db.start_expedition(
                 user["user_id"], request.app["settings"].timezone, intent_id=token
@@ -149,8 +152,9 @@ async def pet_action(request):
                 await unlock(db, user["user_id"], "expedition")
             return result(ok, "Питомец отправился в поход на 24 часа!" if ok else message)
         if action in {"food", "water", "all"}:
-            ok, message, _ = await db.use_pet_supply(user["user_id"], action, intent_id=token)
-            return result(ok, "Питомец доволен!" if ok else message)
+            gains = {}
+            ok, message, _ = await db.use_pet_supply(user["user_id"], action, intent_id=token, gains=gains)
+            return result(ok, "Питомец доволен!" if ok else message, **({"care_gain": gains} if ok else {}))
         if action == "rename":
             pet = await db.get_pet(user["user_id"])
             if not pet:

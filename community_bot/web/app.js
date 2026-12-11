@@ -661,11 +661,12 @@ function sheet(html, {animate = true} = {}) {
   ], {duration: 220, easing: 'cubic-bezier(.2,.7,.3,1)'});
 }
 async function product(sku){await window.NoraShop?.product(sku)}
-async function perform(path,payload,b=$('#pay')){
+async function perform(path,payload,b=$('#pay'),onSuccess){
   if(busy)return;
   busy=true;if(b)b.disabled=true;
   try{
     const r=await api(path,payload);
+    onSuccess?.(r);
     $('#sheet').close();toast(r.message||NoraI18n.t("Готово"));tg?.HapticFeedback?.notificationOccurred?.('success');
     try{data=await api('me');render();loadAvatar()}catch{toast((r.message||NoraI18n.t("Готово"))+NoraI18n.t(" Данные обновятся при следующем открытии."))}
   }catch(e){toast(e.message);if(b)b.disabled=false}

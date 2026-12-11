@@ -183,3 +183,33 @@ async def test_expedition_notice_stays_with_pet_owner(monkeypatch):
     bot.send_message.assert_not_awaited()
     notification.assert_awaited_once()
     assert notification.await_args.args[2] == 21
+
+
+@pytest.mark.asyncio
+async def test_miniapp_care_reports_committed_deltas_and_existing_stroke_cooldown(tmp_path):
+    from community_bot import nora_game_api
+
+    db = Database(tmp_path / "pet-feedback.sqlite3")
+    await db.initialize()
+    for uid in (1, 2):
+        await db.ensure_user(uid)
+        await db.add_cookies(uid, 10, "test")
+        assert (await db.purchase_pet(uid, "cat", "Кот", 1))[0]
+    await db.execute("UPDATE pets SET hunger=95,thirst=80,mood=45,food_units=1,water_units=1 WHERE user_id=1")
+
+    token = content(await cabinet_api.pet_prepare(request(db, 1, {"action": "all"})))["token"]
+    result = content(await cabinet_api.pet_action(request(db, 1, {"token": token})))
+    assert result["ok"] and result["care_gain"] == {"hunger": 5, "thirst": 20}
+    replay = content(await cabinet_api.pet_action(request(db, 1, {"token": token})))
+    assert not replay["ok"] and "care_gain" not in replay
+
+    stroke = content(await nora_game_api.stroke_companion(request(db, 1)))
+    assert stroke["ok"] and stroke["care_gain"] == {"mood": 50}
+    owner_pet = await cabinet_api.pet_data(db, {"user_id": 1}, development=True)
+    assert owner_pet["stroke_ready_at"] == stroke["stroke_ready_at"]
+    assert (await cabinet_api.pet_data(db, {"user_id": 2}, development=True))["stroke_ready_at"] is None
+    blocked = content(await nora_game_api.stroke_companion(request(db, 1)))
+    assert not blocked["ok"] and "care_gain" not in blocked
+    assert blocked["stroke_ready_at"] == stroke["stroke_ready_at"]
+    await db.set_bot_state("pet_stroke:1", (datetime.now(UTC) - timedelta(hours=2)).isoformat())
+    assert await db.pet_stroke_ready_at(1) is None

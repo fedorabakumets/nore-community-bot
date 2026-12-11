@@ -112,8 +112,9 @@ async def stroke_companion(request):
     db = request.app['db']
     if not await db.feature_enabled('tamagotchi'):
         return web.json_response({'ok': False, 'message': 'Действия питомца временно отключены.'})
-    ok, message = await db.stroke_pet(request['actor']['id'])
-    return web.json_response({'ok': ok, 'message': message})
+    feedback = {}
+    ok, message = await db.stroke_pet(request['actor']['id'], feedback=feedback)
+    return web.json_response({'ok': ok, 'message': message, **feedback})
 
 
 async def register(request):

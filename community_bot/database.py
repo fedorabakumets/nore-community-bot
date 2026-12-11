@@ -14,6 +14,7 @@ import aiosqlite
 from community_bot.pet_care import HUNGER_DECAY_PER_HOUR, THIRST_DECAY_PER_HOUR, care_error
 
 PROFILE_PHOTO_PREFIX = "nora-avatar:"
+PET_STROKE_COOLDOWN = timedelta(hours=1)
 
 SCHEMA = """
 PRAGMA journal_mode = WAL;
@@ -3451,7 +3452,7 @@ class Database:
         return await self.fetchall("SELECT * FROM pets ORDER BY updated_at")
 
     async def use_pet_supply(
-        self, user_id: int, kind: str, *, intent_id: str | None = None,
+        self, user_id: int, kind: str, *, intent_id: str | None = None, gains: dict[str, int] | None = None,
     ) -> tuple[bool, str, dict[str, Any] | None]:
         from community_bot.pet_progress import record
 
@@ -3473,6 +3474,11 @@ class Database:
                 )).fetchone()
                 if not enabled:
                     return False, "Уход сейчас недоступен.", None
+            before = None
+            if gains is not None:
+                before = await (await db.execute(
+                    "SELECT hunger, thirst FROM pets WHERE user_id = ?", (user_id,)
+                )).fetchone()
             changed = False
             for supply, stat in supplies:
                 if kind not in {supply, "all"}:
@@ -3492,6 +3498,14 @@ class Database:
             if not changed:
                 await db.rollback()
                 return False, "Нет подходящих припасов. Их дают за каждые 120 сообщений.", None
+            if gains is not None and before is not None:
+                after = await (await db.execute(
+                    "SELECT hunger, thirst FROM pets WHERE user_id = ?", (user_id,)
+                )).fetchone()
+                if after:
+                    gains.update({
+                        stat: after[stat] - before[stat] for _, stat in supplies if after[stat] > before[stat]
+                    })
             await db.commit()
         return True, "ok", await self.get_pet(user_id, settle=False)
 
@@ -3610,7 +3624,19 @@ class Database:
             (now, now, user_id),
         )
 
-    async def stroke_pet(self, user_id: int) -> tuple[bool, str]:
+    @staticmethod
+    def _pet_stroke_deadline(value: str | None) -> datetime | None:
+        try:
+            stamp = datetime.fromisoformat(value) if value else None
+        except ValueError:
+            return None
+        return stamp + PET_STROKE_COOLDOWN if stamp and stamp.tzinfo is not None else None
+
+    async def pet_stroke_ready_at(self, user_id: int) -> str | None:
+        deadline = self._pet_stroke_deadline(await self.get_bot_state(f"pet_stroke:{user_id}"))
+        return deadline.isoformat() if deadline and deadline > datetime.now(UTC) else None
+
+    async def stroke_pet(self, user_id: int, *, feedback: dict[str, Any] | None = None) -> tuple[bool, str]:
         from community_bot.pet_progress import record
 
         await self.settle_pet(user_id)
@@ -3632,15 +3658,13 @@ class Database:
                 await db.rollback()
                 return False, "Настроение питомца уже на максимуме."
             saved = await (await db.execute("SELECT value FROM bot_state WHERE key = ?", (key,))).fetchone()
-            if saved:
-                try:
-                    next_time = datetime.fromisoformat(saved["value"]) + timedelta(hours=1)
-                    if next_time > now:
-                        minutes = max(1, int((next_time - now).total_seconds() + 59) // 60)
-                        await db.rollback()
-                        return False, f"Погладить для настроения можно через {minutes} мин."
-                except (TypeError, ValueError):
-                    pass
+            next_time = self._pet_stroke_deadline(saved["value"] if saved else None)
+            if next_time and next_time > now:
+                minutes = max(1, int((next_time - now).total_seconds() + 59) // 60)
+                if feedback is not None:
+                    feedback["stroke_ready_at"] = next_time.isoformat()
+                await db.rollback()
+                return False, f"Погладить для настроения можно через {minutes} мин."
             stamp = now.isoformat()
             await db.execute("UPDATE pets SET mood = MIN(100, mood + 50), updated_at = ? WHERE user_id = ?",
                              (stamp, user_id))
@@ -3648,7 +3672,10 @@ class Database:
                              "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, stamp))
             await record(db, user_id, "stroke", now=now)
             await db.commit()
-        return True, f"Настроение питомца: +{min(50, 100 - int(row['mood']))}."
+        gain = min(50, 100 - int(row["mood"]))
+        if feedback is not None:
+            feedback.update(care_gain={"mood": gain}, stroke_ready_at=(now + PET_STROKE_COOLDOWN).isoformat())
+        return True, f"Настроение питомца: +{gain}."
 
     async def create_party_game(
         self,

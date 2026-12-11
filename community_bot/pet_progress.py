@@ -251,7 +251,7 @@ async def record_telegram_event(database, user_id, event, message, *, alternativ
         await db.commit()
 
 
-async def redeem(database, user_id, kind, token):
+async def redeem(database, user_id, kind, token, *, gains=None):
     stat = CONSUMABLES[kind]
     await database.settle_pet(user_id)
     now = datetime.now(UTC)
@@ -277,6 +277,10 @@ async def redeem(database, user_id, kind, token):
         await db.execute(
             "UPDATE pet_stage_rewards SET used_at=? WHERE user_id=? AND stage=?", (stamp, user_id, reward["stage"]),
         )
+        if gains is not None:
+            after = await one(db, f"SELECT {stat} FROM pets WHERE user_id=?", (user_id,))
+            if after and after[stat] > pet[stat]:
+                gains[stat] = after[stat] - pet[stat]
         await db.commit()
     return True, "Награда использована."
 

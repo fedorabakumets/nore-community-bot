@@ -49,11 +49,24 @@ html.pc-page-hidden .pc-sticker > svg *{animation-play-state:paused}
 .pc-sticker { position:relative; width:min(100%,260px); height:clamp(170px,52vw,222px); margin-inline:auto; }
 #app .pc-sticker-identity h1 { font-size:clamp(25px,7vw,30px); letter-spacing:-.65px; }
 .pc-sticker-identity .pc-sticker-feeling { margin-top:4px; min-height:1.35em; color:var(--muted); font-size:15px; }
+.pc-sticker-identity .pc-sticker-feeling[data-care-attention="true"] { color:var(--ink); font-weight:550; }
 .pc-sticker-home :is(.pc-sticker-meters,.pc-sticker-actions),.pc-sticker-more {
   background:var(--panel); border-radius:13px;
 }
 .pc-sticker-home .pc-sticker-meters { gap:14px; padding:10px 14px; }
+.pc-sticker-meters .pet2-meter { position:relative; }
 .pc-sticker-meters .pet2-meter b { font-size:14px; }
+.pc-meter-gain {
+  position:absolute; inset:auto 46px 17px auto; z-index:1; padding:2px 6px;
+  color:var(--ink); background:var(--panel); border:1px solid var(--line); border-radius:8px;
+  font-size:12px; font-weight:650; pointer-events:none; animation:pcMeterGain 1.35s ease-out both;
+}
+@keyframes pcMeterGain {
+  from { opacity:0; transform:translateY(4px); }
+  20%,75% { opacity:1; transform:translateY(-2px); }
+  to { opacity:0; transform:translateY(-7px); }
+}
+@media(prefers-reduced-motion:reduce) { .pc-meter-gain { animation:none; } }
 .pc-sticker-home .pc-actions { padding:0 12px; }
 .pc-sticker-home .pc-actions .pc-quick { min-height:50px; padding:4px 2px; }
 .pc-sticker-home .pc-quick strong { font-weight:550; }

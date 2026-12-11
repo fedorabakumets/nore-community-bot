@@ -153,15 +153,15 @@ window.NoraPet = (() => {
   let reaction = null;
   const closeToFull = (stat, units) => stat < 100 && units > 0;
 
-  function feeling(p) {
-    if (p.expedition_until) return L('В походе', 'On a trip');
-    if (p.sleeping) return L('Спит', 'Asleep');
-    if (p.hunger < p.min_needs && p.thirst < p.min_needs) return L('Нужны еда и вода', 'Needs food and water');
-    if (p.hunger < p.min_needs) return L('Хочет есть', 'Hungry');
-    if (p.thirst < p.min_needs) return L('Хочет пить', 'Thirsty');
-    if (p.mood >= 85) return L('В хорошем настроении', 'Feeling happy');
-    if (p.mood < 45) return L('Скучает', 'Feeling lonely');
-    return L('Отдыхает', 'Relaxing');
+  function careStatus(p) {
+    if (!p.enabled) return {text:L('Уход временно отключён', 'Care is temporarily disabled')};
+    if (p.expedition_until) return {text:L('В походе', 'On a trip')};
+    if (p.sleeping) return {text:L('Спит', 'Asleep')};
+    const limit = p.min_needs ?? 50;
+    if (p.thirst < limit && p.thirst <= p.hunger) return {text:L('Хочет пить', 'Thirsty'), attention:true};
+    if (p.hunger < limit) return {text:L('Хочет есть', 'Hungry'), attention:true};
+    if (p.mood < 45) return {text:L('Хочет внимания', 'Wants attention'), attention:true};
+    return {text:L('Всё хорошо', 'Doing well')};
   }
 
   function portrait(p) {
@@ -186,6 +186,16 @@ window.NoraPet = (() => {
       ${b.eligible ? `<strong aria-label="${b.amount} ${L('печенек', 'cookies')}">+${b.amount}</strong>` : ''}</div>`;
   }
 
+  function strokeInfo(p) {
+    const canStroke = p.enabled && !p.expedition_until && !p.needs_care && p.mood < 100;
+    const left = Date.parse(p.stroke_ready_at) - Date.now();
+    const waiting = canStroke && left > 0;
+    const detail = waiting
+      ? (left < 60000 ? L('Меньше минуты', 'Under a minute') : L('Через ', 'In ') + Math.ceil(left / 60000) + L(' мин', ' min'))
+      : p.mood >= 100 ? L('Счастлив', 'Happy') : canStroke ? '+' + Math.min(50,100-p.mood) + '%' : '';
+    return {detail, blocked:!canStroke || waiting, waiting, left};
+  }
+
   function carePanel(p) {
     const items = Object.fromEntries((data.products || []).map(item => [item.sku, item]));
     function supply(kind, stat, units, sku, label) {
@@ -196,20 +206,20 @@ window.NoraPet = (() => {
         : units ? number(units) + L(' порц.', ' servings') : L('Нет припасов', 'Out of supplies');
       return quick(kind, 'data-pet-action="' + kind + '"', label, detail, !p.enabled || !closeToFull(stat, units));
     }
-    const away = !!p.expedition_until;
     const bulk = p.enabled && (closeToFull(p.hunger, p.food_units) || closeToFull(p.thirst, p.water_units));
-    const canStroke = p.enabled && !away && !p.needs_care && p.mood < 100;
+    const stroke = strokeInfo(p);
+    const status = careStatus(p);
     return `<section class="pc-sticker-home">
       <div class="pc-sticker-identity">${portrait(p)}
         <h1>${NoraPrefix(p.prefix)}${esc(p.name)}</h1>
-        <p class="pc-sticker-feeling" role="status">${!p.enabled ? L('Уход временно отключён', 'Care is temporarily disabled') : feeling(p)}</p>
+        <p class="pc-sticker-feeling" role="status" data-care-attention="${!!status.attention}">${status.text}</p>
       </div>
-      <div class="pc-meters pc-sticker-meters">${meter(L('Сытость', 'Food'), p.hunger, 'hunger')}${meter(L('Вода', 'Water'), p.thirst, 'thirst')}${meter(L('Настроение', 'Mood'), p.mood, 'mood')}</div>
       <div class="pc-actions pc-sticker-actions" aria-label="${L('Уход', 'Care')}">
         ${supply('food', p.hunger, p.food_units, 'pet_meal', L('Покормить', 'Feed'))}
         ${supply('water', p.thirst, p.water_units, 'pet_drink', L('Напоить', 'Give water'))}
-        ${quick('heart', 'data-stroke-on-profile', L('Погладить', 'Pet'), p.mood >= 100 ? L('Счастлив', 'Happy') : canStroke ? '+' + Math.min(50,100-p.mood) + '%' : '', !canStroke)}
+        ${quick('heart', 'data-stroke-on-profile', L('Погладить', 'Pet'), stroke.detail, stroke.blocked)}
       </div>
+      <div class="pc-meters pc-sticker-meters">${meter(L('Сытость', 'Food'), p.hunger, 'hunger')}${meter(L('Вода', 'Water'), p.thirst, 'thirst')}${meter(L('Настроение', 'Mood'), p.mood, 'mood')}</div>
       <details class="pc-care-more" data-retain-open="pet-care-more"><summary>${L('Ещё об уходе', 'More care options')}</summary>
         <div class="pc-more-list">
           <button type="button" class="text-btn" data-open-pet-shop>${L('Магазин', 'Shop')}</button>
@@ -316,7 +326,7 @@ window.NoraPet = (() => {
     const history = p.history || [];
     return `<div class="pc-room">
       <section class="pc-card"><div class="pc-heading"><h2>${L('Походы', 'Expeditions')}</h2>${question('expedition', L('Правила похода', 'Expedition rules'))}</div>
-        <div class="pc-trip-action"><div><strong>${feeling(p)}</strong><p>${away ? `<time data-pet-trip-until="${esc(p.expedition_until)}">${L('В пути', 'On the trail')}</time>`
+        <div class="pc-trip-action"><div><strong>${careStatus(p).text}</strong><p>${away ? `<time data-pet-trip-until="${esc(p.expedition_until)}">${L('В пути', 'On the trail')}</time>`
           : hours + L(' ч · сытость и вода от ', ' h · food and water at least ') + p.min_needs + '%'}</p></div>
           <button type="button" class="pc-cta" ${away ? 'data-pet-early-return' : 'data-pet-action="expedition"'} ${away || (p.enabled && !p.needs_care) ? '' : 'disabled'}>${away ? L('Вернуть досрочно', 'Return early') : L('Отправить в поход', 'Start a trip')}</button></div>
       </section>
@@ -337,7 +347,7 @@ window.NoraPet = (() => {
       ${L('Здесь будет жить твой питомец', 'Your pet will live here')}</h2><button class="primary" data-open-pet-shop>${L('Выбрать питомца', 'Choose a pet')}</button></section>`;
     if (!p.development) return '<h1>' + L('Питомец', 'Pet') + '</h1><p>' + L('Обновляем данные питомца…', 'Loading your pet…') + '</p>';
     trackStage(p);
-    queueMicrotask(() => { clock(); observeScene(); playReaction(); });
+    queueMicrotask(() => { clock(); updateStrokeClock(); observeScene(); playReaction(); });
     const entering = !document.querySelector('#app[data-screen="pet"] .pc-profile');
     const fold = (id, label, content) => `<details class="pc-fold" data-retain-open="pet-${id}"><summary>${label}</summary>${content}</details>`;
     return `<div class="pc pc-profile pc-sticker-profile${entering ? ' pc-enter' : ''}">
@@ -443,20 +453,54 @@ window.NoraPet = (() => {
     sceneObserver.observe(scene);
   }
 
-  const petStats = {feed:'hunger', water:'thirst', pet:'mood'};
+  let strokeClock;
+  function updateStrokeClock() {
+    clearTimeout(strokeClock);
+    const button = document.querySelector('#app[data-screen="pet"] [data-stroke-on-profile]');
+    const p = data?.pet;
+    if (!button || !p || document.hidden) return;
+    if (busy) {
+      strokeClock = setTimeout(updateStrokeClock, 250);
+      return;
+    }
+    const stroke = strokeInfo(p);
+    button.disabled = stroke.blocked;
+    button.querySelector('small').textContent = stroke.detail;
+    if (stroke.waiting) {
+      const next = stroke.left <= 60000 ? stroke.left : stroke.left % 60000 || 60000;
+      strokeClock = setTimeout(updateStrokeClock, next + 25);
+    }
+  }
+
+  const statReaction = {hunger:'feed', thirst:'water', mood:'pet'};
+  function recordCare(identity, gains) {
+    if (tab !== 'pet' || !identity || !gains) return;
+    const stats = Object.keys(statReaction).filter(stat => Number.isInteger(gains[stat]) && gains[stat] > 0 && gains[stat] <= 100);
+    if (stats.length) reaction = {pet:identity, at:Date.now(), gains, stats};
+  }
+
   function playReaction() {
     const stage = document.querySelector('#app[data-screen="pet"] .pc-sticker');
     if (!stage || document.hidden || !reaction) return;
-    const p = data.pet;
-    if (reaction.pet !== p.created_at || Date.now() - reaction.at > 7000) {
-      reaction = null;
-      return;
-    }
-    const kind = reaction.kind || Object.keys(petStats).find(k => p[petStats[k]] > reaction[petStats[k]]);
-    if (!kind || p[petStats[kind]] <= reaction[petStats[kind]]) return;
+    const result = reaction;
     reaction = null;
-    stage.dataset.reaction = kind;
-    setTimeout(() => { delete stage.dataset.reaction; }, 1350);
+    if (result.pet !== data.pet?.created_at || Date.now() - result.at > 7000) return;
+    stage.dataset.reaction = statReaction[result.stats[0]];
+    const badges = result.stats.map(stat => {
+      const meter = document.querySelector('#app [data-pet-meter="' + stat + '"]');
+      if (!meter) return null;
+      const badge = document.createElement('span');
+      badge.className = 'pc-meter-gain';
+      badge.setAttribute('role','status');
+      badge.textContent = '+' + number(result.gains[stat]);
+      badge.setAttribute('aria-label', [meter.querySelector('progress')?.getAttribute('aria-label'), badge.textContent].filter(Boolean).join(' '));
+      meter.append(badge);
+      return badge;
+    });
+    setTimeout(() => {
+      delete stage.dataset.reaction;
+      badges.forEach(badge => badge?.remove());
+    }, 1350);
   }
 
   async function strokeOnProfile(button) {
@@ -467,20 +511,19 @@ window.NoraPet = (() => {
     let committed = false;
     try {
       const r = await api('nora-game/pet/stroke', {});
+      if (r.stroke_ready_at) p.stroke_ready_at = r.stroke_ready_at;
       if (!r.ok) { toast(r.message); return; }
       committed = true;
       toast(r.message);
       tg?.HapticFeedback?.notificationOccurred?.('success');
       const fresh = await api('me');
-      if (tab === 'pet' && fresh.pet?.created_at === p.created_at) {
-        reaction = {pet:p.created_at, at:Date.now(), mood:p.mood, kind:'pet'};
-      }
+      if (fresh.pet?.created_at === p.created_at) recordCare(p.created_at,r.care_gain);
       data = fresh;
       render();
       loadAvatar();
     } catch (e) {
       toast(committed ? L('Поглаживание сохранено. Данные обновятся при следующем открытии.', 'Petting was saved. Your stats will refresh next time.') : e.message);
-    } finally { busy = false; if (button.isConnected) button.disabled = false; }
+    } finally { busy = false; updateStrokeClock(); }
   }
 
   document.addEventListener('click', event => {
@@ -510,15 +553,12 @@ window.NoraPet = (() => {
     }
     if (button.dataset.petHelp) showHelp(p, button.dataset.petHelp);
     if (button.dataset.petStage) showStage(p, Number(button.dataset.petStage));
-    if (['all', 'food', 'water'].includes(button.dataset.petAction) || button.dataset.petAction?.startsWith('reward:')) {
-      const {created_at, hunger, thirst, mood} = p;
-      reaction = {pet: created_at, at: Date.now(), hunger, thirst, mood, kind: {food:"feed", water:"water"}[button.dataset.petAction]};
-    }
   });
   document.addEventListener('visibilitychange', () => {
     document.documentElement.classList.toggle('pc-page-hidden', document.hidden);
     clock();
+    updateStrokeClock();
   });
   setInterval(clock, 15000);
-  return {screen};
+  return {screen,recordCare};
 })();
