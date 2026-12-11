@@ -14,11 +14,13 @@ from community_bot.profile_limits import pet_daily_usage
 
 ROOM_ITEMS = {
     "cushion": ("furniture", "Бархатная лежанка", "Velvet bed", 35),
-    "basket": ("furniture", "Плетёное кресло", "Woven chair", 45),
-    "lamp": ("decor", "Лунный светильник", "Moon lamp", 25),
-    "fern": ("decor", "Лесной папоротник", "Forest fern", 20),
+    "basket": ("furniture", "Мягкое кресло", "Cozy chair", 45),
+    "lamp": ("decor", "Тёплый светильник", "Warm lamp", 25),
+    "fern": ("decor", "Лесное растение", "Forest plant", 20),
     "scarf": ("accessory", "Алый платок", "Scarlet scarf", 30),
     "collar": ("accessory", "Янтарный ошейник", "Amber collar", 30),
+    "crown": ("accessory", "Звёздная корона", "Starlight crown", 180),
+    "halo": ("accessory", "Лунная орбита", "Moon orbit", 300),
 }
 ROOM_ITEM_PREFIX = "pet_room:"
 HISTORY_LIMIT = 20
@@ -120,7 +122,8 @@ async def companion_data(db, settings, user, pet, *, private_access=True):
         else None
     )
     room["catalog"] = [
-        {"id": key, "slot": slot, "label": label, "en": en, "price": price, "owned": key in room["owned"]}
+        {"id": key, "slot": slot, "label": label, "en": en, "price": price, "owned": key in room["owned"],
+         "premium": key in {"crown", "halo"}}
         for key, (slot, label, en, price) in ROOM_ITEMS.items()
     ]
     today = datetime.now(ZoneInfo("Europe/Moscow")).date()

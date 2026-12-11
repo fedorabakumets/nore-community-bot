@@ -1029,6 +1029,11 @@ def create_app(db: Database, settings, bot, admin_runtime=None):
     app.router.add_post('/api/pet/prepare', cabinet_api.pet_prepare)
     app.router.add_post('/api/pet/action', cabinet_api.pet_action)
     app.router.add_post('/api/pet/room', cabinet_api.pet_room)
+    from community_bot import pet_gallery
+
+    app.router.add_get('/api/pet/gallery', pet_gallery.gallery)
+    for name in ('pet-customization.js', 'pet-customization.css'):
+        app.router.add_get('/' + name, lambda _, n=name: web.FileResponse(ROOT / n))
     app.router.add_post('/api/wallet/prepare', cabinet_api.wallet_prepare)
     app.router.add_post('/api/wallet/confirm', cabinet_api.wallet_confirm)
     app.router.add_get('/api/wallet/history', cabinet_api.wallet_history)
