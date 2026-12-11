@@ -1801,7 +1801,7 @@ window.NoraPrefix = p => {
       // Own horizontal gestures in music keep their leftward action. Rightward is Back.
       if (horizontal && dx > 0 && t.back && backReady(t)) t.kind = 'back';
       if (t.kind === 'back' && horizontal && dx < 0 && t.inBounds && pageReady()) t.kind = 'page';
-      if (t.kind === 'page' && horizontal && dx > 0 && pageReady() && neighbor(1)) {
+      if ((t.kind === 'page' || t.kind === 'back') && horizontal && dx > 0 && pageReady() && neighbor(1)) {
         t.kind = 'back';
         t.tabBack = neighbor(1);
         t.href = location.href;

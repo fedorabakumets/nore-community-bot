@@ -376,12 +376,11 @@ window.NoraInteractive = (() => {
     </section>` : "");
   }
 
-  function friendsScreen() {
+  function friendsScreen(embedded) {
     const f = state.friends;
     const count = f?.friends?.length || 0;
     const online = onlineFriends().length;
     const incoming = f?.incoming?.length || 0;
-    const embedded = tab === "community";
     const search = ("<button class=\"secondary community-find\" data-community-search>" + NoraI18n.html("⌕ Найти участников") + "</button>");
     const list = `${errorBox("friends")}${search}
       ${!f ? ("<div class=\"empty\">" + NoraI18n.html("Загружаем друзей…") + "</div>") : ""}
@@ -549,11 +548,11 @@ window.NoraInteractive = (() => {
     }).join("");
     return `<details class="play-details" data-detail="rocket-history"><summary>${NoraI18n.html("Твои последние полёты ·")} ${h.length}</summary>${rows || ("<p class=\"sub\">" + NoraI18n.html("Первый полёт ещё впереди.") + "</p>")}</details>`;
   }
-  function screen(view) {
+  function screen(view, {embeddedFriends = tab === "community"} = {}) {
     const body = {
       interactive: interactiveScreen,
       games: gamesScreen,
-      friends: friendsScreen,
+      friends: () => friendsScreen(embeddedFriends),
       mafia: mafiaScreen,
       rocket: rocketScreen,
     }[view];

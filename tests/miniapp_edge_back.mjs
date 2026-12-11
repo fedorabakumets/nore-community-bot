@@ -24,7 +24,7 @@ try {
   page.setDefaultTimeout(10000);
   const touch = await page.context().newCDPSession(page);
   const backLayer = page.locator('.nora-swipe-viewport[data-back], .nora-back-dialog, .music-wave-back-active, .nora-player-back-preview');
-  async function swipe({x=8, y=240, dx=155, dy=0, cancel=false, slow=false, reveal, modal, wavePreview=false, playerPreview} = {}) {
+  async function swipe({x=8, y=240, dx=155, dy=0, cancel=false, slow=false, reveal, modal, wavePreview=false, playerPreview, communityPreview=false} = {}) {
     const send = (type, touchPoints) => touch.send('Input.dispatchTouchEvent', {type, touchPoints});
     await send('touchStart', [{x, y}]);
     for (let step=1; step<=5; step++) {
@@ -58,6 +58,12 @@ try {
       await behind.locator(playerPreview).waitFor();
       assert.equal(await behind.evaluate(el=>el.inert), true);
       assert.equal(await page.locator('#nora-now-playing').isVisible(), true);
+    }
+    if (communityPreview) {
+      const community = page.locator('#nora-swipe-preview[data-screen=community]');
+      await community.locator('.community-launches').waitFor();
+      assert.equal(await community.locator('.community-actions details.community-friends').count(), 1);
+      assert.equal(await community.locator('h1').count(), 1);
     }
     await send(cancel ? 'touchCancel' : 'touchEnd', []);
     if (reveal || modal || wavePreview || playerPreview) await backLayer.waitFor({state:'detached'});
@@ -106,9 +112,12 @@ try {
   assert.equal(new URL(page.url()).searchParams.has('category'), false);
   await swipe({x: 170, reveal:'community'});
   await screen('community');
-  await swipe({x: 170, y: 170, reveal:'home'});
+  await swipe({x: 170, y: 85, reveal:'home'});
   await screen('home');
-  await swipe({x: 310, y: 240, dx: -185});
+  await swipe({x: 310, y: 240, dx: -185, communityPreview:true});
+  await screen('community');
+  await page.evaluate(() => goToTab('lk'));
+  await swipe({x: 170, y: 240, reveal:'community', communityPreview:true});
   await screen('community');
 
   await page.evaluate(() => {

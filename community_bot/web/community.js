@@ -77,8 +77,15 @@ window.NoraCommunity = (() => {
           NoraI18n.t(poker.title) + ' · ' + window.NoraHome.pokerMeetingDate(poker)) : '';
     return live + other + tournament;
   }
+  let nowRefreshTimer;
   function refreshNow() {
-    const slot = $('#community-now');
+    clearTimeout(nowRefreshTimer);
+    if (tab !== 'community') return;
+    if (pageTouchInProgress?.()) {
+      nowRefreshTimer = setTimeout(refreshNow, 180);
+      return;
+    }
+    const slot = $('#app #community-now');
     if (!slot) return;
     const html = nowMarkup();
     if (slot.noraMarkup === html) return;
@@ -90,7 +97,7 @@ window.NoraCommunity = (() => {
   function screen() {
     return `<div class="community-heading nora-page-heading"><h1>${NoraI18n.html("Коммьюнити")}</h1>${NoraI18n.button()}</div>
       <div id="community-now">${nowMarkup()}</div>
-      <div class="community-actions">${window.NoraInteractive?.screen('friends') || ''}<section id="community-staff">${staff()}</section></div>
+      <div class="community-actions">${window.NoraInteractive?.screen('friends', {embeddedFriends:true}) || ''}<section id="community-staff">${staff()}</section></div>
       ${launchTiles()}
       <section id="community-leaders" tabindex="-1" aria-labelledby="community-top-title">${leaders()}</section>
       <p class="footer-note" id="community-updated">${updatedLabel()}</p>
