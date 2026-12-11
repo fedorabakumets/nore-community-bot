@@ -13,7 +13,7 @@ window.NoraPetSticker = (() => {
     raccoon:{tail:'<path d="M154 177q24-32 53-32 16 1 17 13 1 15-21 24-18 8-43 9z" fill="var(--pet-tail)"/><path d="M171 164q9 6 10 19m2-27q12 4 16 21m-2-26q12 3 16 17" fill="none" stroke="var(--pet-paw)" stroke-width="7"/>',ears:smallEars,mark:'<path d="M60 106q13-11 32-5l11 9q-11 15-32 12-15-4-11-16zm66 3q18-15 34-9 13 7 8 14-7 11-31 6z" fill="#aa98a4" stroke="none"/>'},
     dragon:{tail:'<path d="M158 179q27-5 42-19l12-15 5 17q-18 29-56 30z" fill="var(--pet-tail)"/>',ears:dragonEars,extras:dragonWings,mark:'<path d="m99 99 4 3m4-8 4 2m12 0 4 3" fill="none" stroke="var(--pet-paw)" stroke-width="2.5"/>'},
   };
-  return (key) => {
+  return (key, {neck = '', head = ''} = {}) => {
     const shape=Object.hasOwn(shapes,key)?shapes[key]:null;
     if (!shape) return '';
     return `<svg class="pet-sticker" viewBox="0 0 260 222" aria-hidden="true">
@@ -31,6 +31,7 @@ window.NoraPetSticker = (() => {
    <path class="ps-step-back" d="M143 168q6-10 14-1l-1 14 9 2q6 4 2 10h-16q-7 0-8-7z"/>
    <path class="ps-step-front" d="M91 166q6-9 13-1l2 15 10 5q5 4 0 9H99q-5 0-6-6z"/>
  </g>
+ ${neck}
  <g class="ps-head">
   <g class="ps-ears">${shape.ears}</g>
   <path d="M104 66q10-8 26-10l-6 10c26-3 44 12 51 24l16 10-10 1c1 7 12 15 17 18-21 26-47 34-80 32-35-1-63-14-76-35 7-3 14-9 16-17l-10 1 13-13c7-15 26-23 43-21z" fill="var(--pet-fur)"/>
@@ -43,6 +44,7 @@ window.NoraPetSticker = (() => {
   <path d="M108 118q6-2 12 0-1 6-6 6t-6-6z" fill="#453033" stroke="none"/>
   <path class="ps-mouth" d="M114 124q-2 7-8 6m8-6q2 6 8 4" fill="none" stroke-width="2"/>
   <ellipse class="ps-mouth-drink" cx="113" cy="131" rx="3" ry="2.7" fill="#4a3030" stroke="none"/>
+  ${head}
  </g>
 </g>
 <g aria-hidden="true">

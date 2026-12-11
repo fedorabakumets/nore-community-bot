@@ -5,37 +5,61 @@ window.NoraPetStyle = (() => {
   const slots = ['furniture','decor','accessory'];
   const tr = (ru,en) => NoraI18n.language === 'en' ? en : ru;
   const text = (ru,en) => esc(tr(ru,en));
-  const art = id => '/pet-art/companion/' + encodeURIComponent(id) + '.webp?v=models-2';
+  const art = id => '/pet-art/companion/' + encodeURIComponent(id) + '.webp?v=studio-1';
   const itemName = item => esc(NoraI18n.language === 'en' ? item.en : item.label);
   let view='home', identity='', selected='', category='accessory', ownedOnly=false, saving=false;
   let gallery={items:[],offset:0,next:null,q:'',loading:false,error:''}, comparison=null, requestId=0;
   const catalog = () => data.pet?.room?.catalog || [];
   const equipment = p => ({...(p.room?.equipped || p.equipped || {})});
-  function dressed(p, image, interactive=true, outfit=equipment(p)) {
-    const accessory=outfit.accessory;
-    if(ids.has(accessory)) {
-      const head = ['crown','halo'].includes(accessory);
-      const placement = head ? 'x="75" y="29" width="80" height="46"' : 'x="77" y="140" width="76" height="35"';
-      const decoration=`<image class="pc-worn-item pc-worn-${accessory}" href="${art(accessory)}" ${placement} preserveAspectRatio="xMidYMid meet"/>`;
-      image = head ? image.replace(' </g>\n</g>\n<g aria-hidden=', decoration+' </g>\n</g>\n<g aria-hidden=')
-        : image.replace('<g class="ps-head">',decoration+'<g class="ps-head">');
-    }
+  const placements = {
+    scarf: [79, 139, 73, 35], collar: [85, 140, 62, 33],
+    crown: [83, 28, 73, 50], halo: [77, 20, 84, 37],
+  };
+  const headLift = {fox: 4, cat: 4, dog: 0, dragon: 8, raccoon: 0};
+  const premium = new Set(['crown', 'halo']);
+
+  function ornament(kind, accessory, motion) {
+    if (!Object.hasOwn(placements, accessory)) return {};
+    const [x, baseline, width, height] = placements[accessory];
+    const onHead = premium.has(accessory);
+    const y = baseline - (onHead ? headLift[kind] || 0 : 0);
+    const source = art(accessory === 'scarf' ? 'scarf-fit' : accessory);
+    const image = `<image class="pc-worn-item pc-worn-${accessory}" href="${source}" x="${x}" y="${y}"
+      width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet"/>`;
+    if (!onHead) return {neck: image};
+    if (!motion) return {head: image};
+    const spark = 'M0-5Q.65-.65 5 0Q.65.65 0 5Q-.65.65-5 0Q-.65-.65 0-5Z';
+    const details = accessory === 'crown'
+      ? `<g transform="translate(100 ${y + 22})"><path class="pc-jewel-flare" d="${spark}"/></g>
+         <g transform="translate(137 ${y + 36})"><path class="pc-jewel-flare pc-flare-delay" d="${spark}"/></g>`
+      : `<g class="pc-moon-orbit" transform="translate(118 ${y + 23}) rotate(-8)">
+           <ellipse class="pc-moon-trace" rx="41" ry="10" pathLength="100"/>
+           <path class="pc-moon-spark" d="${spark}" transform="translate(41 0) scale(.8)"/>
+         </g>`;
+    return {head: `<g class="pc-head-ornament pc-head-${accessory}">${image}${details}</g>`};
+  }
+
+  function dressed(p, fallback = '', interactive = true, outfit = equipment(p), fitting = false) {
     const kind = kinds.has(p.species) ? p.species : '';
+    const accessory = outfit.accessory;
+    const motion = interactive || fitting;
+    const image = window.NoraPetSticker?.(kind, ornament(kind, accessory, motion)) || fallback;
     const pose = p.sleeping ? 'sleep' : p.needs_care || p.mood < 45 ? 'sad' : 'happy';
-    const premium=['crown','halo'].includes(accessory);
-    const tag=interactive ? 'button' : 'div';
-    return `<div class="pc-dressed-pet" data-outfit="${premium ? accessory : ''}">
-      ${ids.has(outfit.furniture) ? `<img class="pc-placed pc-placed-furniture" data-equipped="${outfit.furniture}" src="${art(outfit.furniture)}" alt="">` : ''}
-      ${ids.has(outfit.decor) ? `<span class="pc-placed pc-placed-decor" data-equipped="${outfit.decor}"><img src="${art(outfit.decor)}" alt=""></span>` : ''}
+    const tag = interactive ? 'button' : 'div';
+    const furniture = ['cushion', 'basket'].includes(outfit.furniture) ? outfit.furniture : '';
+    const decor = ['lamp', 'fern'].includes(outfit.decor) ? outfit.decor : '';
+    return `<div class="pc-dressed-pet" data-furniture="${furniture}" data-pet-motion="${motion}">
+      ${furniture ? `<span class="pc-placed pc-placed-furniture" data-equipped="${furniture}"><img src="${art(furniture)}" alt=""></span>` : ''}
+      ${decor ? `<span class="pc-placed pc-placed-decor" data-equipped="${decor}"><img src="${art(decor)}" alt=""></span>` : ''}
       <${tag} class="pc-sticker ${interactive ? 'pc-pet-touch' : 'pc-pet-still'}" data-species="${kind}" data-pet-pose="${pose}"
         ${interactive ? `type="button" data-pet-touch aria-label="${text('Погладить питомца. Удерживай, чтобы приласкать.','Pet your companion. Hold to cuddle.')}" ${p.enabled ? '' : 'disabled'}` : 'aria-hidden="true"'}>${image}</${tag}>
-      ${premium ? '<span class="pc-outfit-sparkles" aria-hidden="true">✦<i>✧</i></span>' : ''}
     </div>`;
   }
-  function portrait(p,outfit) {
-    const svg=window.NoraPetSticker?.(p.species)||'';
-    return dressed(p,svg,false,outfit||equipment(p));
+
+  function portrait(p, outfit = equipment(p), fitting = false) {
+    return dressed(p, '', false, outfit, fitting);
   }
+
   function actions() {
     return `<div class="pc-style-actions"><button type="button" class="pc-cta" data-pet-customize>${text('Настроить','Customize')}</button><button type="button" class="pc-cta" data-pet-gallery>${text('Чужие питомцы','Other pets')}</button></div>`;
   }
@@ -52,11 +76,11 @@ window.NoraPetStyle = (() => {
     const canAfford=!item||item.owned||Number(data.user.cookies)>=item.price;
     return `<div class="pc pc-profile pc-style-editor">
       <div class="pc-style-heading"><button type="button" class="text-btn" data-pet-style-home>‹ ${text('Питомец','Pet')}</button><h2>${text('Оформление','Appearance')}</h2><button type="button" class="text-btn" data-pet-gallery>${text('Сравнить','Compare')}</button></div>
-      <div class="pc-fitting"><div class="pc-fitting-label">${item&&!equipped?text('Примерка · ещё не сохранено','Preview · not saved'):text('Твой питомец','Your pet')}</div>${portrait(p,outfit)}<h1>${esc(p.name)}</h1></div>
+      <div class="pc-fitting"><div class="pc-fitting-label">${item&&!equipped?text('Примерка · ещё не сохранено','Preview · not saved'):text('Твой питомец','Your pet')}</div>${portrait(p,outfit,true)}<h1>${esc(p.name)}</h1></div>
       <div class="pc-style-tabs" role="group" aria-label="${text('Категории предметов','Item categories')}">${slots.map(slot=>`<button type="button" data-pet-style-slot="${slot}" aria-pressed="${category===slot}">${esc(titles[slot])}</button>`).join('')}</div>
       <div class="pc-style-filter"><button type="button" class="text-btn" data-pet-owned-only aria-pressed="${ownedOnly}">${ownedOnly?'✓ ':''}${text('Мои предметы','My items')}</button><span>${number(data.user.cookies)} 🍪</span></div>
       <div class="pc-style-purchase" role="group" aria-label="${text('Выбранный предмет','Selected item')}">
-        ${item?`<div><strong>${itemName(item)}</strong><small>${equipped?text('Уже на питомце','Already equipped'):item.owned?text('Смена бесплатна','Free to equip'):canAfford?text('Покупка за печеньки','Purchase with cookies'):text('Не хватает печенек','Not enough cookies')}</small></div><button type="button" class="pc-cta" data-pet-style-apply ${saving||!p.enabled||!canAfford?'disabled':''}>${equipped?text('Снять','Remove'):item.owned?text('Надеть','Equip'):text('Купить','Buy')+' · '+number(item.price)+' 🍪'}</button>`
+        ${item?`<div><strong>${itemName(item)}</strong><small>${equipped?text('Уже на питомце','Already equipped'):item.owned?text('Смена бесплатна','Free to equip'):canAfford?text('Покупка за печеньки','Purchase with cookies'):text('Не хватает печенек','Not enough cookies')}</small></div><div class="pc-purchase-buttons"><button type="button" class="pc-cta" data-pet-style-apply ${saving||!p.enabled||!canAfford?'disabled':''}>${equipped?text('Снять','Remove'):item.owned?text('Надеть','Equip'):text('Купить','Buy')+' · '+number(item.price)+' 🍪'}</button><button type="button" class="text-btn" data-pet-inspect="${esc(item.id)}">${text('Рассмотреть','Inspect')}</button></div>`
         :`<p>${text('Нажми на предмет, чтобы примерить.','Tap an item to try it on.')}</p>${chosen?`<button type="button" class="text-btn" data-pet-clear-slot="${category}" ${saving||!p.enabled?'disabled':''}>${text('Убрать выбранное','Remove equipped item')}</button>`:''}`}
       </div>
       <div class="pc-style-items">${c.filter(i=>i.slot===category&&(!ownedOnly||i.owned)).map(i=>`<button type="button" class="pc-style-item" data-pet-try="${esc(i.id)}" aria-pressed="${selected===i.id}" ${saving?'disabled':''}>
@@ -111,6 +135,53 @@ window.NoraPetStyle = (() => {
       comparison=entry;view='compare';render();
     }catch(e){toast(e.message);}finally{if(button.isConnected)button.disabled=false;}
   }
+  function inspectItem(id) {
+    const item = catalog().find(entry => entry.id === id);
+    if (!item || !ids.has(item.id)) return;
+    const source = '/pet-art/companion/' + item.id + '-turn.webp?v=studio-1';
+    sheet(`<section class="pc pc-item-inspection">
+      <h2>${itemName(item)}</h2>
+      <div class="pc-item-turn" aria-hidden="true"><img class="pc-turn-fallback" src="${art(item.id)}" alt="">
+        <img class="pc-turn-frames" src="${source}" alt="" hidden draggable="false"></div>
+      <label>${text('Поворот предмета','Rotate item')}
+        <input type="range" min="0" max="11" step="1" value="0" disabled></label>
+    </section>`);
+    const panel = document.querySelector('#sheet .pc-item-inspection');
+    const stage = panel?.querySelector('.pc-item-turn');
+    if (!stage) return;
+    const atlas = stage.querySelector('.pc-turn-frames');
+    const fallback = stage.querySelector('.pc-turn-fallback');
+    const slider = panel.querySelector('input');
+    const frameCount = 12;
+    let drag = null;
+    function update(value) {
+      const frame = (value % frameCount + frameCount) % frameCount;
+      atlas.style.transform = `translate(${-25 * (frame % 4)}%, ${-100 / 3 * Math.floor(frame / 4)}%)`;
+      slider.value = frame;
+      slider.setAttribute('aria-valuetext', `${frame * 30}°`);
+    }
+    function ready() {
+      if (!atlas.naturalWidth) return;
+      atlas.hidden = false;
+      fallback.hidden = true;
+      slider.disabled = false;
+      stage.dataset.ready = 'true';
+      update(0);
+    }
+    atlas.addEventListener('load', ready, {once:true});
+    if (atlas.complete) ready();
+    slider.addEventListener('input', () => update(slider.valueAsNumber));
+    stage.addEventListener('pointerdown', event => {
+      if (slider.disabled || !event.isPrimary || event.button !== 0) return;
+      drag = {id:event.pointerId, x:event.clientX, frame:slider.valueAsNumber};
+      stage.setPointerCapture(event.pointerId);
+    });
+    stage.addEventListener('pointermove', event => {
+      if (drag?.id === event.pointerId) update(drag.frame + Math.round((event.clientX - drag.x) / 18));
+    });
+    stage.addEventListener('lostpointercapture', () => { drag = null; });
+  }
+
   async function applyItem(button,clearSlot) {
     if(busy||saving||!data.pet?.enabled)return;
     const item=catalog().find(i=>i.id===selected),ownerIdentity=identity;
@@ -139,6 +210,7 @@ window.NoraPetStyle = (() => {
     if(b.hasAttribute('data-pet-style-home')){setView('home');return;}
     if(b.hasAttribute('data-pet-gallery')){void loadGallery();return;}
     if(b.hasAttribute('data-pet-gallery-more')){if(!gallery.loading)void loadGallery(true);return;}
+    if(b.dataset.petInspect){inspectItem(b.dataset.petInspect);return;}
     if(b.dataset.petCompare){void compare(b.dataset.petCompare,b);return;}
     if(b.dataset.petStyleSlot){category=b.dataset.petStyleSlot;selected='';render();return;}
     if(b.hasAttribute('data-pet-owned-only')){ownedOnly=!ownedOnly;selected='';render();return;}

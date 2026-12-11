@@ -167,8 +167,9 @@ window.NoraPet = (() => {
   function portrait(p) {
     const pose = p.sleeping ? 'sleep' : p.needs_care || p.mood < 45 ? 'sad' : 'happy';
     const kind = species.has(p.species) ? p.species : '';
-    const image = window.NoraPetSticker?.(kind) || `<span class="pc-pet-emoji">${esc(p.emoji)}</span>`;
-    if (window.NoraPetStyle) return window.NoraPetStyle.dressed(p,image);
+    const fallback = `<span class="pc-pet-emoji">${esc(p.emoji)}</span>`;
+    if (window.NoraPetStyle) return window.NoraPetStyle.dressed(p, fallback);
+    const image = window.NoraPetSticker?.(kind) || fallback;
     return `<button type="button" class="pc-sticker pc-pet-touch" data-pet-touch data-species="${kind}" data-pet-pose="${pose}" aria-label="${L('Погладить питомца. Удерживай, чтобы приласкать.', 'Pet your companion. Hold to cuddle.')}" ${p.enabled ? '' : 'disabled'}>${image}</button>`;
   }
 

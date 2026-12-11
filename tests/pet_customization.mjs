@@ -14,7 +14,8 @@ test('all species wear the actual accessory render in the correct SVG layer',()=
   for(const kind of species)for(const accessory of ['scarf','collar','crown','halo']){
     const html=window.NoraPetStyle.dressed({species:kind,enabled:true,room:{equipped:{accessory}}},window.NoraPetSticker(kind));
     assert.match(html,new RegExp('pc-worn-'+accessory));
-    assert.match(html,new RegExp('/pet-art/companion/'+accessory+'\\.webp\\?v=models-2'));
+    const asset = accessory === 'scarf' ? 'scarf-fit' : accessory;
+    assert.match(html,new RegExp('/pet-art/companion/'+asset+'\\.webp\\?v=studio-1'));
     assert.ok(html.indexOf('pc-worn-'+accessory)<html.indexOf('<g aria-hidden="true">'));
     assert.match(html,/data-pet-touch/);
   }
@@ -24,6 +25,7 @@ test('public compositions are passive and unknown item paths cannot be injected'
   assert.doesNotMatch(html,/data-pet-touch/);
   assert.match(html,/data-equipped="basket"/);
   assert.match(html,/data-equipped="fern"/);
+  assert.doesNotMatch(html,/pc-moon-trace|pc-jewel-flare/);
   const invalid=window.NoraPetStyle.dressed({species:'cat',equipped:{accessory:'../../../secret',decor:'<script>'}},window.NoraPetSticker('cat'),false);
   assert.doesNotMatch(invalid,/secret|<script>|pc-worn-/);
 });
