@@ -196,3 +196,47 @@ html.pc-page-hidden .pc-sticker > svg *{animation-play-state:paused!important}
 @keyframes petReturnHop { 42% { transform:translateY(-18px) } 82% { transform:scaleY(.9) } }
 @keyframes petFindLift { from { opacity:0; transform:translateY(17px) scale(.8) } to { opacity:1; transform:none } }
 @keyframes petFindRoll { from { opacity:0; transform:translate(-17px,12px) rotate(-65deg) } to { opacity:1; transform:none } }
+
+/* The app itself is the pet's space: no room, backdrop or floor. */
+.pc-open-space { position:relative; min-height:340px; min-height:clamp(310px,86vw,370px); isolation:isolate; }
+.pc-open-space > [data-pet-sendoff-slot] { padding-top:5px; }
+.pc-open-space .pc-pet-touch {
+  display:block; appearance:none; padding:0; border:0; border-radius:36%;
+  width:min(80%,310px); height:auto; aspect-ratio:260/222;
+  background:transparent; color:inherit; box-shadow:none; cursor:pointer;
+  touch-action:pan-y; -webkit-touch-callout:none; user-select:none;
+}
+.pc-pet-touch:disabled { opacity:1; cursor:default; }
+.pc-pet-touch > svg { pointer-events:none; }
+.pc-scene-bowls { position:absolute; inset:auto 0 0; display:flex; justify-content:space-between; padding-inline:clamp(6px,5vw,24px); pointer-events:none; }
+.pc .pc-bowl { display:grid; justify-items:center; gap:0; width:100px; min-height:92px; padding:0 3px 4px; appearance:none; background:transparent; color:var(--ink); border:0; box-shadow:none; pointer-events:auto; touch-action:manipulation; }
+.pc .pc-bowl > svg { display:block; width:76px; height:59px; }
+.pc .pc-bowl strong { font-size:12px; font-weight:550; }
+.pc .pc-bowl small { color:var(--muted); font-size:11px; min-height:15px; }
+.pc .pc-bowl:disabled { opacity:.65; }
+.pc .pc-bowl:active:not(:disabled) > svg { transform:translateY(2px); }
+.pc .pc-bowl[data-care-confirmed="true"] > svg { animation:pcCarePulse .7s ease-out; }
+.pc-touch-hint [data-pet-stroke-detail] { display:block; }
+.pc-touch-hint { color:var(--muted); font-size:11px; margin-top:6px!important; }
+.pc-sticker-identity .pc-sticker-feeling { font-size:14px; }
+.pc-main-trip { display:grid; gap:7px; text-align:center; }
+#app .pc-main-trip > .pc-cta { min-height:46px; background:var(--panel); width:100%; }
+.pc-main-trip > small { color:var(--muted); font-size:12px; line-height:1.4; }
+.pc .pc-found-toy { position:absolute; left:calc(50% - 23px); bottom:8px; width:46px; height:46px; border:0; padding:3px; background:transparent; box-shadow:none; touch-action:manipulation; }
+.pc .pc-found-toy svg { width:100%; height:100%; }
+.pc-sticker-home .pc-sticker-meters { padding:11px 14px; }
+/* Same open space during the existing sendoff, wait and reunion. */
+.pc-open-space .pet-sendoff-field { background:transparent; border-radius:0; height:270px; }
+.pc-open-space .pet-sendoff-field > svg { display:none; }
+.pc-open-space .pet-sendoff { margin-bottom:0; }
+.pc-open-space .pet-sendoff-caption { font-size:13px; }
+.pc-open-space .pet-sendoff-wait .pet-sendoff-bush { opacity:.6; }
+/* Small episodes with long rests, rather than a constantly bouncing body. */
+.pc-pet-touch .ps-fig { animation:petQuiet-idle 18s ease-in-out infinite; }
+.pc-pet-touch .ps-tail { animation:petQuiet-tail 18s ease-in-out infinite; }
+.pc-sticker[data-reaction="peek"] .ps-head { animation:petRoam-peek 680ms ease-in-out both; }
+.pc-sticker[data-reaction="hop"] .ps-fig { animation:petReturnHop .55s ease-out; }
+@keyframes petQuiet-idle { 0%,72%,88%,100% { transform:none; } 80% { transform:translateY(-2px) scale(1.005,1.015); } }
+@keyframes petQuiet-tail { 0%,62%,82%,100% { transform:none; } 68%,76% { transform:rotate(5deg); } 72% { transform:rotate(-2deg); } }
+@media (max-width:350px) { .pc-open-space { min-height:310px; } .pc-open-space .pc-pet-touch { width:90%; max-width:280px; } }
+@media (prefers-reduced-motion:reduce) { .pc .pc-bowl[data-care-confirmed="true"] > svg { animation:none; } }

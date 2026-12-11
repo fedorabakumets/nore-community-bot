@@ -37,10 +37,12 @@ test('sleep, expedition and disabled care take precedence over stats', () => {
   assert.equal(hint(render({enabled:false,expedition_until:'tomorrow'})),'Уход временно отключён');
 });
 
-test('a server cooldown renders next to the disabled stroke button, in either language', () => {
+test('a server cooldown keeps affection available and explains the mood limit', () => {
   const strokeReady = new Date(Date.now() + 17.5 * 60000).toISOString();
-  assert.match(render({stroke_ready_at:strokeReady}), /data-stroke-on-profile disabled[^]*?<small>Через 18 мин<\/small>/);
-  assert.match(render({stroke_ready_at:strokeReady},'en'), /data-stroke-on-profile disabled[^]*?<small>In 18 min<\/small>/);
+  assert.match(render({stroke_ready_at:strokeReady}), /data-pet-stroke-detail>Настроение: Через 18 мин<\/span>/);
+  assert.match(render({stroke_ready_at:strokeReady},'en'), /data-pet-stroke-detail>Mood: In 18 min<\/span>/);
+  assert.doesNotMatch(render({stroke_ready_at:strokeReady}), /data-pet-touch[^>]*disabled/);
   const expired = new Date(Date.now() - 60000).toISOString();
-  assert.match(render({stroke_ready_at:expired}), /data-stroke-on-profile>/);
+  assert.match(render({stroke_ready_at:expired}), /data-pet-stroke-detail><\/span>/);
+  assert.doesNotMatch(render({mood:100}), /data-pet-touch[^>]*disabled/);
 });

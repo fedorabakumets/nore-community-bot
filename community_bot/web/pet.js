@@ -18,7 +18,7 @@ window.NoraPet = (() => {
       ]],
       [NoraI18n.t("Уход и взаимодействия"), [
         ['care', NoraI18n.t("Чем кормить и поить?"), NoraI18n.t("Порция из запасов даёт +20 к выбранному показателю. При включённых наградах за активность каждые 120 сообщений пополняют запас еды и воды. В магазине обед даёт +") + r.meal_gain + NoraI18n.t(", поилка +") + r.drink_gain + NoraI18n.t(". Цена с учётом скидки показывается перед покупкой. У порций нет отдельного таймера. При 100 порция или награда не расходуется.")],
-        ['stroke', NoraI18n.t("Как погладить питомца?"), NoraI18n.t("Нажми «Погладить» здесь или подойди к питомцу в игре Нора. Настроение восстанавливается до 50 за поглаживание, не чаще раза в час. Во время похода и при настроении 100 действие недоступно. В задании засчитывается успешное поглаживание.")],
+        ['stroke', NoraI18n.t("Как погладить питомца?"), NoraI18n.t("Тапни по питомцу здесь или подойди к нему в игре Нора. Настроение восстанавливается до 50 за поглаживание, не чаще раза в час. Тапни по питомцу или удерживай, чтобы приласкать его. При полном настроении или ожидании следующего поглаживания остаётся реакция без начислений. Во время похода питомца дома нет. В задании засчитывается успешное поглаживание с прибавкой настроения.")],
         ['expedition', NoraI18n.t("Что происходит в походе?"), NoraI18n.t("Поход длится ") + r.expedition_hours + NoraI18n.t(" ч. и начинается при сытости и воде от 50. При отправке расходуется 60 сытости, 60 воды и 40 настроения (не ниже нуля). В пути новый поход, поглаживание и Нора ИИ недоступны. Нажми «Вернуть из похода», чтобы досрочно вернуть питомца и восстановить доступ. Находки при этом нет, потраченный уход не возвращается. Возможный результат — 1–10 печенек или пустые лапы. Настроение при отправке влияет на результат. Находка начисляется при возвращении.")],
         ['name', NoraI18n.t("Где ещё можно увидеть питомца?"), NoraI18n.t("В Telegram есть карточка /pet, а в 3D-лобби питомец ходит рядом и прячется на время похода. Кнопка «Имя» меняет имя в боте и Mini App. Имя может содержать от 1 до 24 символов.")],
       ]],
@@ -168,11 +168,7 @@ window.NoraPet = (() => {
     const pose = p.sleeping ? 'sleep' : p.needs_care || p.mood < 45 ? 'sad' : 'happy';
     const kind = species.has(p.species) ? p.species : '';
     const image = window.NoraPetSticker?.(kind) || `<span class="pc-pet-emoji">${esc(p.emoji)}</span>`;
-    return `<div class="pc-sticker" data-species="${kind}" data-pet-pose="${pose}" data-pet-away="${!!p.expedition_until}" aria-hidden="true">${image}</div>`;
-  }
-
-  function quick(iconKey, attrs, label, detail, disabled = false) {
-    return `<button type="button" class="pc-quick" ${attrs}${disabled ? ' disabled' : ''}>${icon(iconKey)}<strong>${label}</strong><small>${detail}</small></button>`;
+    return `<button type="button" class="pc-sticker pc-pet-touch" data-pet-touch data-species="${kind}" data-pet-pose="${pose}" aria-label="${L('Погладить питомца. Удерживай, чтобы приласкать.', 'Pet your companion. Hold to cuddle.')}" ${p.enabled ? '' : 'disabled'}>${image}</button>`;
   }
 
   function bonus(p) {
@@ -198,28 +194,44 @@ window.NoraPet = (() => {
 
   function carePanel(p) {
     const items = Object.fromEntries((data.products || []).map(item => [item.sku, item]));
-    function supply(kind, stat, units, sku, label) {
-      if (p.enabled && stat < 100 && !units && items[sku]?.buyable) {
-        return quick(kind, 'data-product="' + sku + '"', label, icon('cookie') + ' ' + number(items[sku].price));
-      }
-      const detail = stat === 100 ? L('100% · полный запас', '100% · full')
-        : units ? number(units) + L(' порц.', ' servings') : L('Нет припасов', 'Out of supplies');
-      return quick(kind, 'data-pet-action="' + kind + '"', label, detail, !p.enabled || !closeToFull(stat, units));
+    const away = !!p.expedition_until;
+    function bowl(kind, stat, units, sku, label) {
+      const product = p.enabled && stat < 100 && !units && items[sku]?.buyable;
+      const attrs = product ? 'data-product="' + sku + '"' : 'data-pet-action="' + kind + '"';
+      const disabled = !p.enabled || stat >= 100 || (!units && !product);
+      const detail = stat >= 100 ? L('Полная', 'Full') : product
+        ? number(items[sku].price) + ' 🍪' : units ? number(units) + L(' порц.', ' servings') : L('Нет припасов', 'No supplies');
+      const art = kind === 'food'
+        ? '<ellipse cx="36" cy="30" rx="27" ry="8" fill="#b78e73"/><path d="M9 29h54l-7 19H16z" fill="#d3a68a"/><ellipse cx="36" cy="29" rx="23" ry="5" fill="#684c3d"/><g fill="#d9ad6f"><circle cx="25" cy="27" r="3"/><circle cx="35" cy="29" r="3"/><circle cx="45" cy="27" r="3"/></g>'
+        : '<ellipse cx="36" cy="30" rx="27" ry="8" fill="#7197aa"/><path d="M9 29h54l-7 19H16z" fill="#9abac9"/><ellipse cx="36" cy="29" rx="23" ry="5" fill="#5b9eb6"/><path d="M23 27q9-3 19 0" fill="none" stroke="#d5e9ed" stroke-width="2" stroke-linecap="round"/>';
+      return `<button type="button" class="pc-bowl pc-bowl-${kind}" ${attrs} ${disabled ? 'disabled' : ''} aria-label="${label} · ${detail}">
+        <svg viewBox="0 0 72 56" aria-hidden="true"><ellipse cx="36" cy="49" rx="25" ry="3" fill="#000" opacity=".18"/>${art}</svg>
+        <strong>${label}</strong><small>${detail}</small></button>`;
     }
+    const reunion = !away && window.NoraPetSendoff?.reunion(p,data.user?.user_id);
     const bulk = p.enabled && (closeToFull(p.hunger, p.food_units) || closeToFull(p.thirst, p.water_units));
-    const stroke = strokeInfo(p);
     const status = careStatus(p);
+    const stroke = strokeInfo(p);
+    const canTrip = p.enabled && !p.needs_care && !p.sleeping && p.hunger >= (p.min_needs ?? 50) && p.thirst >= (p.min_needs ?? 50);
+    const forestMarks = p.forest_marks || [];
+    const lastMark = forestMarks.includes(p.forest_return?.mark) ? p.forest_return.mark : forestMarks.at(-1);
+    const toy = !away && !reunion && ['leaf','cone','stone'].includes(lastMark)
+      ? `<button type="button" class="pc-found-toy" data-pet-toy ${p.enabled ? '' : 'disabled'} aria-label="${L('Поиграть с находкой из леса', 'Play with a forest find')}"><svg viewBox="0 0 48 48" aria-hidden="true">${lastMark === 'leaf'
+        ? '<path d="M24 7c17 7 15 28 0 29C9 35 7 17 24 7Z" fill="#b88755"/><path d="m20 41 7-25" stroke="#6e5138" stroke-width="2"/>'
+        : lastMark === 'cone' ? '<path d="M24 7c8 7 14 15 14 23a14 14 0 0 1-28 0c0-8 6-16 14-23Z" fill="#ac8065"/><path d="m17 20 7 4 7-4m-15 9 8 4 8-4" fill="none" stroke="#714f3e" stroke-width="2"/>'
+        : '<path d="M8 32c0-9 11-17 19-17s14 8 14 16c0 12-33 12-33 1Z" fill="#87a9ac"/>'}</svg></button>` : '';
     return `<section class="pc-sticker-home">
-      <div class="pc-sticker-identity"><div data-pet-sendoff-slot>${(p.expedition_until && window.NoraPetSendoff?.wait(p)) || window.NoraPetSendoff?.reunion(p,data.user?.user_id) || portrait(p)}</div>
+      <div class="pc-sticker-identity">
+        <div class="pc-open-space" data-pet-scene><div data-pet-sendoff-slot>${(away && window.NoraPetSendoff?.wait(p)) || reunion || portrait(p)}</div>
+          ${!away && !reunion ? `<div class="pc-scene-bowls">${bowl('food',p.hunger,p.food_units,'pet_meal',L('Покормить','Feed'))}${bowl('water',p.thirst,p.water_units,'pet_drink',L('Напоить','Water'))}</div>${toy}` : ''}
+        </div>
         <h1 tabindex="-1">${NoraPrefix(p.prefix)}${esc(p.name)}</h1>
         <p class="pc-sticker-feeling" role="status" data-care-attention="${!!status.attention}">${status.text}</p>
-      </div>
-      <div class="pc-actions pc-sticker-actions" aria-label="${L('Уход', 'Care')}">
-        ${supply('food', p.hunger, p.food_units, 'pet_meal', L('Покормить', 'Feed'))}
-        ${supply('water', p.thirst, p.water_units, 'pet_drink', L('Напоить', 'Give water'))}
-        ${quick('heart', 'data-stroke-on-profile', L('Погладить', 'Pet'), stroke.detail, stroke.blocked)}
+        ${!away && !reunion && p.enabled ? `<p class="pc-touch-hint">${L('Тапни или удерживай, чтобы приласкать','Tap or hold to cuddle')}<span data-pet-stroke-detail>${stroke.waiting ? L('Настроение: ', 'Mood: ') + stroke.detail : ''}</span></p>` : ''}
       </div>
       <div class="pc-meters pc-sticker-meters">${meter(L('Сытость', 'Food'), p.hunger, 'hunger')}${meter(L('Вода', 'Water'), p.thirst, 'thirst')}${meter(L('Настроение', 'Mood'), p.mood, 'mood')}</div>
+      ${!reunion ? `<div class="pc-main-trip"><button type="button" class="pc-cta" ${away ? 'data-pet-early-return' : 'data-pet-action="expedition"'} ${away || canTrip ? '' : 'disabled'}>${icon('trip')}${away ? L('Вернуть досрочно','Return early') : L('В поход','Go exploring')}</button>
+        <small>${away ? L('Можно заняться своими делами — питомец вернётся сам.','Your pet will return on its own.') : canTrip ? p.development.rules.expedition_hours + L(' ч · находка и сувенир из леса',' h · loot and a forest souvenir') : L('Для похода восстанови сытость и воду до ', 'For a trip, restore food and water to ') + (p.min_needs ?? 50) + '%'}</small></div>` : ''}
       <details class="pc-care-more" data-retain-open="pet-care-more"><summary>${L('Ещё об уходе', 'More care options')}</summary>
         <div class="pc-more-list">
           <button type="button" class="text-btn" data-open-pet-shop>${L('Магазин', 'Shop')}</button>
@@ -322,16 +334,9 @@ window.NoraPet = (() => {
   }
 
   function tripPanel(p) {
-    const away = !!p.expedition_until;
-    const hours = p.development.rules.expedition_hours;
     const history = p.history || [];
     return `<div class="pc-room">
-      <section class="pc-card"><div class="pc-heading"><h2>${L('Походы', 'Expeditions')}</h2>${question('expedition', L('Правила похода', 'Expedition rules'))}</div>
-        <div class="pc-trip-action"><div><strong>${careStatus(p).text}</strong><p>${away ? `<time data-pet-trip-until="${esc(p.expedition_until)}">${L('В пути', 'On the trail')}</time>`
-          : hours + L(' ч · сытость и вода от ', ' h · food and water at least ') + p.min_needs + '%'}</p></div>
-          <button type="button" class="pc-cta" ${away ? 'data-pet-early-return' : 'data-pet-action="expedition"'} ${away || (p.enabled && !p.needs_care) ? '' : 'disabled'}>${away ? L('Вернуть досрочно', 'Return early') : L('Отправить в поход', 'Start a trip')}</button></div>
-      </section>
-      <details class="pc-card pc-trip-history"><summary>${L('История походов', 'Expedition history')}</summary>
+      <section class="pc-card pc-trip-history"><div class="pc-heading"><h2>${L('История походов', 'Expedition history')}</h2>${question('expedition',L('Правила похода','Expedition rules'))}</div>
         ${p.last_find && !history.length ? `<p class="pc-hint">${L('Последняя находка · ', 'Last find · ')}${esc(NoraI18n.server(p.last_find))}</p>` : ''}
         <p class="pc-hint">${L('За поход можно найти от 1 до 10 печенек. Настроение при отправлении влияет на находку.', 'Find 1–10 cookies on a trip. Your pet’s mood at departure affects the result.')}</p>
         ${history.length ? `<ul class="pc-history">${history.map(trip => `<li><span class="pc-emblem">${icon(trip.amount ? 'cookie' : 'trip')}</span><div><strong>
@@ -339,7 +344,7 @@ window.NoraPet = (() => {
               : trip.label ? esc(NoraI18n.server(trip.label)) : L('Без находки', 'No find')}</strong>
             <time datetime="${esc(trip.finished_at)}">${esc(new Date(trip.finished_at).toLocaleString(NoraI18n.locale, {dateStyle:'medium',timeStyle:'short'}))}</time></div></li>`).join('')}</ul>`
           : `<p class="pc-hint">${L('История пока пуста.', 'No expeditions recorded yet.')}</p>`}
-      </details></div>`;
+      </section></div>`;
   }
 
   function screen() {
@@ -356,7 +361,7 @@ window.NoraPet = (() => {
       <section class="pc-sticker-more" aria-label="${L('Разделы питомца','Pet sections')}">
         ${fold('progress',L('Развитие','Progress'),developmentPanel(p))}
         ${fold('abilities',L('Способности','Abilities'),abilitiesPanel(p))}
-        ${fold('trips',L('Походы','Expeditions'),tripPanel(p))}
+        ${fold('trips',L('История походов','Expedition history'),tripPanel(p))}
         ${p.room?.catalog ? fold('room',L('Обстановка','Furnishings'),roomPanel(p)) : ''}
       </section>
       <button class="text-btn pc-guide" data-pet-help="all">${L('Справка о питомце', 'Pet handbook')}</button>
@@ -459,7 +464,7 @@ window.NoraPet = (() => {
   let strokeClock;
   function updateStrokeClock() {
     clearTimeout(strokeClock);
-    const button = document.querySelector('#app[data-screen="pet"] [data-stroke-on-profile]');
+    const button = document.querySelector('#app[data-screen="pet"] [data-pet-touch]');
     const p = data?.pet;
     if (!button || !p || document.hidden) return;
     if (busy) {
@@ -467,8 +472,9 @@ window.NoraPet = (() => {
       return;
     }
     const stroke = strokeInfo(p);
-    button.disabled = stroke.blocked;
-    button.querySelector('small').textContent = stroke.detail;
+    button.disabled = !p.enabled;
+    const detail = document.querySelector('#app[data-screen="pet"] [data-pet-stroke-detail]');
+    if (detail) detail.textContent = stroke.waiting ? L('Настроение: ', 'Mood: ') + stroke.detail : '';
     if (stroke.waiting) {
       const next = stroke.left <= 60000 ? stroke.left : stroke.left % 60000 || 60000;
       strokeClock = setTimeout(updateStrokeClock, next + 25);
@@ -502,7 +508,7 @@ window.NoraPet = (() => {
     });
     const quickButtons = result.stats.map(stat => {
       const pair = actions[stat];
-      return pair && document.querySelector('#app .pc-quick:is([data-pet-action="' + pair[0] + '"],[data-product="' + pair[1] + '"])');
+      return pair && document.querySelector('#app :is(.pc-quick,.pc-bowl):is([data-pet-action="' + pair[0] + '"],[data-product="' + pair[1] + '"])');
     }).filter(Boolean);
     quickButtons.forEach(button => {button.dataset.careConfirmed = 'true';});
     // Each stat gets its own reaction, including both halves of a combined refill.
@@ -520,6 +526,51 @@ window.NoraPet = (() => {
     }, 1350);
     if (result.stats.length > 1) setTimeout(() => {delete stage.dataset.reaction;}, result.stats.length * 1220 + 100);
   }
+
+  let affectionTimer;
+  let lastAffection = 0;
+  let affectionIndex = 0;
+  function affection(kind = 'pet') {
+    const stage = document.querySelector('#app[data-screen="pet"] .pc-pet-touch');
+    if (!stage || document.hidden || !data.pet?.enabled || data.pet.expedition_until || busy || Date.now() - lastAffection < 450) return;
+    lastAffection = Date.now();
+    clearTimeout(affectionTimer);
+    stage.dataset.reaction = kind;
+    tg?.HapticFeedback?.impactOccurred?.('soft');
+    affectionTimer = setTimeout(() => { if (stage.isConnected) delete stage.dataset.reaction; }, 1250);
+  }
+  async function interact(button, cuddle = false) {
+    if (busy || tab !== 'pet' || button.disabled || !data.pet?.enabled || data.pet.expedition_until) return;
+    if (!strokeInfo(data.pet).blocked) { await strokeOnProfile(button); return; }
+    affection(cuddle ? 'pet' : ['peek','hop','pet'][affectionIndex++ % 3]);
+  }
+  let touch = null;
+  let suppressedClick = null;
+  function cancelTouch() {
+    if (touch) clearTimeout(touch.timer);
+    touch = null;
+  }
+  document.addEventListener('pointerdown', event => {
+    const button = event.target.closest?.('[data-pet-touch]');
+    if (!button || button.disabled || tab !== 'pet' || !event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    cancelTouch();
+    touch = {button, x:event.clientX, y:event.clientY, id:event.pointerId, timer:setTimeout(() => {
+      if (!touch || !button.isConnected || document.hidden || tab !== 'pet') return;
+      suppressedClick = {button,until:Date.now()+1500};
+      cancelTouch();
+      void interact(button,true);
+    },480)};
+  });
+  document.addEventListener('pointermove',event => {
+    if (touch && event.pointerId === touch.id && Math.hypot(event.clientX-touch.x,event.clientY-touch.y)>12) {
+      suppressedClick = {button:touch.button,until:Date.now()+1000};
+      cancelTouch();
+    }
+  },{passive:true});
+  document.addEventListener('pointerup',cancelTouch);
+  document.addEventListener('pointercancel',cancelTouch);
+  document.addEventListener('contextmenu',event => { if (event.target.closest?.('[data-pet-touch]')) event.preventDefault(); });
+  document.addEventListener('visibilitychange',() => { if(document.hidden) cancelTouch(); });
 
   async function strokeOnProfile(button) {
     if (busy || button.disabled || tab !== 'pet') return;
@@ -541,7 +592,7 @@ window.NoraPet = (() => {
       loadAvatar();
     } catch (e) {
       toast(committed ? L('Поглаживание сохранено. Данные обновятся при следующем открытии.', 'Petting was saved. Your stats will refresh next time.') : e.message);
-    } finally { busy = false; updateStrokeClock(); }
+    } finally { busy = false; if(button.isConnected && button.hasAttribute('data-pet-touch')) button.disabled = !data.pet?.enabled; updateStrokeClock(); }
   }
 
   document.addEventListener('click', event => {
@@ -556,6 +607,15 @@ window.NoraPet = (() => {
       window.NoraPetSendoff?.closeReunion();
       render();
       document.querySelector('#app[data-screen="pet"] .pc-sticker-identity h1')?.focus({preventScroll:true});
+      return;
+    }
+    if (tab === 'pet' && button.hasAttribute('data-pet-touch')) {
+      if (suppressedClick?.button === button && Date.now() < suppressedClick.until) { suppressedClick=null; return; }
+      void interact(button); return;
+    }
+    if (tab === 'pet' && button.hasAttribute('data-pet-toy')) {
+      affection('hop');
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) button.animate?.([{transform:'rotate(0)'},{transform:'translateX(12px) rotate(35deg)'},{transform:'rotate(0)'}],{duration:650});
       return;
     }
     if (button.hasAttribute('data-stroke-on-profile')) { void strokeOnProfile(button); return; }
