@@ -634,3 +634,29 @@ async def test_gift_refresh_and_visibility_hints_are_owner_only(env, monkeypatch
     get_gifts.assert_awaited_with(None, 9, refresh=False)
     assert "public_gifts" not in result
     assert "public_avatar" not in result
+
+
+async def test_profile_pet_uses_avatar_visibility_and_exposes_only_public_look(env):
+    from community_bot.profile_visibility import set_fields
+
+    assert (await env.db.purchase_pet(9, "fox", "Лис", 1))[0]
+    await env.db.set_bot_state(
+        "pet_room:9", '{"owned":["scarf","halo"],"equipped":{"accessory":"scarf","decor":"scarf"}}',
+    )
+
+    async def read(uid=8, target=9):
+        return json.loads((await profile(Request(env, uid=uid, target=str(target)))).text)
+
+    expected = {"name": "Лис", "species": "fox", "level": 1, "equipped": {"accessory": "scarf"}}
+    assert (await read())["pet"] == expected
+    assert "pet" not in await read(target=7)
+    await env.db.update_profile(9, "profile_private", 1)
+    assert "pet" not in await read()
+    assert (await read(uid=9))["pet"] == expected
+    assert await set_fields(env.db, 9, {"avatar": True})
+    assert (await read())["pet"] == expected
+    await env.db.set_bot_state("ban_reset:9", '{"active":true}')
+    assert "pet" not in await read()
+    await env.db.set_bot_state("ban_reset:9", '{}')
+    await env.db.execute("UPDATE feature_flags SET enabled=0 WHERE key='tamagotchi'")
+    assert "pet" not in await read()

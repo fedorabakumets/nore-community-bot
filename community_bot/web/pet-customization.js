@@ -11,6 +11,24 @@ window.NoraPetStyle = (() => {
   let gallery={items:[],offset:0,next:null,q:'',loading:false,error:''}, comparison=null, requestId=0;
   const catalog = () => data.pet?.room?.catalog || [];
   const equipment = p => ({...(p.room?.equipped || p.equipped || {})});
+  function profileBadge(p, own = false) {
+    if (!p || !kinds.has(p.species)) return '';
+    const art = window.NoraPetSticker?.(p.species, ornament(p.species, equipment(p).accessory, false));
+    if (!art) return '';
+    const label = tr('Открыть питомца', 'Open pet') + ': ' + p.name;
+    return `<button type="button" class="pc-profile-pet-badge pc-sticker" data-species="${p.species}"
+      ${own ? 'data-tab="pet"' : 'data-profile-pet'} title="${esc(label)}" aria-label="${esc(label)}">${art}</button>`;
+  }
+
+  function publicView(p, owner) {
+    return `<section class="pc-public-pet" id="person-pet" tabindex="-1">
+      <button type="button" class="text-btn" data-profile-pet-back>‹ ${text('К профилю','Back to profile')}</button>
+      ${portrait(p, equipment(p), true)}
+      <h2>${esc(p.name)}</h2>
+      <p class="sub">${text('Питомец','Companion')} · ${esc(owner)} · ${text('Уровень','Level')} ${number(p.level || 1)}</p>
+    </section>`;
+  }
+
   const placements = {
     scarf: [79, 139, 73, 35], collar: [85, 140, 62, 33],
     crown: [83, 28, 73, 50], halo: [77, 20, 84, 37],
@@ -224,5 +242,5 @@ window.NoraPetStyle = (() => {
     if(event.target.id!=='pet-gallery-search'||tab!=='pet')return;
     event.preventDefault();gallery.q=new FormData(event.target).get('q').trim();void loadGallery();
   });
-  return {dressed,actions,panel,screen};
+  return {dressed,actions,panel,screen,profileBadge,publicView};
 })();

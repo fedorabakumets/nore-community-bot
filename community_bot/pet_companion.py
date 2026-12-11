@@ -45,6 +45,17 @@ async def room_state(connection, uid):
     return await state(connection, f"pet_room:{uid}", {"owned": [], "equipped": {}})
 
 
+async def public_pet_appearance(connection, pet):
+    """Only the public look; never personal care, inventory or expedition state."""
+    room = await room_state(connection, pet["user_id"])
+    equipped = {
+        slot: item for slot, item in room.get("equipped", {}).items()
+        if item in ROOM_ITEMS and ROOM_ITEMS[item][0] == slot
+    }
+    return {"name": pet["name"], "species": pet["species"], "level": pet["level"],
+            "equipped": equipped}
+
+
 async def finish_trip(connection, uid, until, finished_at, *, loot=None, pet_created_at=None):
     key = f"pet_trips:{uid}"
     history = await state(connection, key, [])

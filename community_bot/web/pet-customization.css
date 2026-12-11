@@ -15,7 +15,7 @@
 .pc-jewel-flare { fill:#fff3ce; opacity:0; transform-box:fill-box; transform-origin:center; }
 .pc-moon-trace { fill:none; stroke:#96caff; stroke-width:1; stroke-dasharray:13 87; stroke-linecap:round; opacity:.38; }
 .pc-moon-spark { fill:#e7f6ff; opacity:.72; }
-.pc-pet-still :is(.ps-fig,.ps-tail,.ps-head,.ps-eyes-open,.ps-eyes-closed) { animation:none; }
+.pc-pet-still:not(.pc-public-pet *) :is(.ps-fig,.ps-tail,.ps-head,.ps-eyes-open,.ps-eyes-closed) { animation:none; }
 .pc-gallery-card .pc-placed-furniture[data-equipped="basket"], .pc-compare-one .pc-placed-furniture[data-equipped="basket"] { left:-7%; width:40%; }
 .pc-gallery-card .pc-placed-decor, .pc-compare-one .pc-placed-decor, .pc-compare-one .pc-dressed-pet[data-furniture="basket"] .pc-placed-decor { right:-2%; width:23%; }
 .pc-style-actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
@@ -97,3 +97,22 @@
 .pc-item-turn .pc-turn-frames { position:absolute; inset:0 auto auto 0; width:400%; height:300%; max-width:none; pointer-events:none; }
 .pc-item-inspection > label { display:grid; gap:7px; width:min(100%,260px); color:var(--muted); font-size:12px; }
 .pc-item-inspection input[type="range"] { min-height:32px; width:100%; padding:0; accent-color:var(--red); }
+
+
+/* A compact, separate tap target; animate only the sticker, not the profile. */
+.pc-sticker.pc-profile-pet-badge {
+  flex:0 0 46px; width:46px; height:46px; min-height:0; margin:0;
+  display:inline-grid; place-items:center; padding:2px; border:1px solid var(--line,#ffffff20);
+  border-radius:14px; background:var(--profile-button,var(--panel,#202026)); cursor:pointer;
+}
+.pc-sticker.pc-profile-pet-badge > svg { pointer-events:none; }
+.pc-profile-pet-badge:focus-visible, .pc-public-pet button:focus-visible {
+  outline:2px solid currentColor; outline-offset:3px;
+}
+#nora-swipe-preview .pc-profile-pet-badge svg * { animation-play-state:paused; }
+body:has(dialog[open]) #app .pc-profile-pet-badge svg * { animation-play-state:paused; }
+.pc-public-pet {
+  text-align:center; width:min(100%,440px); margin-inline:auto; padding:16px;
+}
+.pc-public-pet > button { display:block; margin-inline-end:auto; margin-bottom:12px; }
+.pc-public-pet > .pc-dressed-pet { margin-bottom:8px; }

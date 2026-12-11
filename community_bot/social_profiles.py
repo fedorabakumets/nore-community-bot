@@ -29,7 +29,7 @@ from community_bot.music_library import (
     set_public,
     track_id,
 )
-from community_bot.profile_fields import PROFILE_LINKS, profile_age
+from community_bot.profile_fields import PROFILE_LINKS, app_profile_ready, profile_age
 from community_bot.profile_track import get_track, track_key
 from community_bot.profile_visibility import STATE_JOIN, public_fields, public_sql, set_fields, visible_fields
 from community_bot.track_disk_cache import TrackResponse
@@ -235,6 +235,18 @@ async def profile(request):
 
         likes, theme = await appearance(db, target["user_id"])
         result["theme"] = theme
+        if (app_profile_ready(target) and await db.feature_enabled("tamagotchi")
+                and not db.ban_is_active(await db.ban_reset_state(target["user_id"]))):
+            from community_bot.pet_companion import public_pet_appearance
+
+            async with db.connect() as connection:
+                pet = await (await connection.execute(
+                    "SELECT p.user_id,p.name,p.species,COALESCE(d.level,1) level FROM pets p "
+                    "LEFT JOIN pet_development d ON d.user_id=p.user_id WHERE p.user_id=?",
+                    (target["user_id"],),
+                )).fetchone()
+                if pet:
+                    result["pet"] = await public_pet_appearance(connection, pet)
         if not target["profile_private"] or uid == target["user_id"]:
             result["likes"] = likes
     return web.json_response(result)
