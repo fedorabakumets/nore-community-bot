@@ -5632,7 +5632,7 @@ body:not(.nora-desktop) #app[data-screen="games"] > #interactive-content{
 .dot-shop-items .dot-life-item{grid-column:1/-1;flex-direction:row;gap:12px;min-height:62px;text-align:left;padding:10px 14px;justify-content:flex-start}.dot-life-icon{color:var(--red);font-size:28px;text-shadow:0 0 12px color-mix(in srgb,var(--red) 33%,transparent)}.dot-revive-actions{width:100%;display:grid;gap:7px}.dot-revive-actions[hidden],.dot-overlay-card>.dot-start[hidden]{display:none!important}.dot-revive-decline{min-height:34px;border-radius:12px;background:#ffffff0b;color:#d4cbdc;font:600 12px system-ui,sans-serif}
 
 /* Clip both swipe pages at the viewport edges. The preview shares the app layout above. */
-html.nora-page-swiping { overflow-x: clip; }
+html.nora-page-swiping, html:has(.nora-swipe-viewport[data-opening]) { overflow-x: clip; }
 .nora-swipe-viewport { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 2; }
 #nora-swipe-preview { position: absolute; inset: 0 0 auto; will-change: transform; }
 .nora-swipe-viewport[data-back], #app.nora-back-outgoing {

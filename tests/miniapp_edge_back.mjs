@@ -25,6 +25,7 @@ try {
   const touch = await page.context().newCDPSession(page);
   const backLayer = page.locator('.nora-swipe-viewport[data-back], .nora-back-dialog, .music-wave-back-active, .nora-player-back-preview');
   async function swipe({x=8, y=240, dx=155, dy=0, cancel=false, slow=false, reveal, modal, wavePreview=false, playerPreview, communityPreview=false, tabPreview} = {}) {
+    await page.locator('.nora-swipe-viewport[data-opening]').waitFor({state:'detached'});
     const send = (type, touchPoints) => touch.send('Input.dispatchTouchEvent', {type, touchPoints});
     await send('touchStart', [{x, y}]);
     for (let step=1; step<=5; step++) {
@@ -86,6 +87,10 @@ try {
     return position;
   });
   await screen('wallet');
+  const opening = page.locator('.nora-swipe-viewport[data-opening]');
+  await opening.locator('[data-screen=lk]').waitFor();
+  assert.equal(await opening.evaluate(el => el.inert), true);
+  assert.ok(await page.locator('#app').evaluate(el => new DOMMatrix(getComputedStyle(el).transform).m41 > 0));
   await swipe({x: 180, dx: 36, slow: true, reveal: 'lk'});
   assert.equal(await page.locator('#app').getAttribute('data-screen'), 'wallet');
   await swipe({x: 180, dx: 24, dy: 110});

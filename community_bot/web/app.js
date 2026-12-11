@@ -519,7 +519,9 @@ function rememberViewScroll() {
     viewScroll.set(renderedViewKey, window.scrollY);
     if (viewScroll.size > 12) viewScroll.delete(viewScroll.keys().next().value);
   }
+  const changed = Boolean(renderedViewKey && key !== renderedViewKey);
   renderedViewKey = key;
+  return changed;
 }
 let cancelPageSwipe, pageTouchInProgress;
 
@@ -577,7 +579,8 @@ if(tab==='dice')content='<section id="dice-root"><p class="sub">DICE…</p></sec
 if(tab==='poker')content=("<section id=\"poker-root\"><p class=\"sub\">" + NoraI18n.html("Открываем стол…") + "</p></section>");
 if(tab==='durak')content=("<section id=\"durak-root\"><p class=\"sub\">" + NoraI18n.html("Открываем карточный стол…") + "</p></section>");
 const app=$('#app'), html=screenHTML(content);
-rememberViewScroll();
+const changedView = rememberViewScroll();
+const openingPreview = changedView && !swiped ? captureOpeningPage(app) : null;
 if(tab!=='pet'){window.NoraPetSendoff?.leave();window.NoraPetSendoff?.closeReunion();}
 const winterFocus = document.activeElement?.closest('[data-winter-action]');
 const sameProfile = tab === 'lk' && app.dataset.screen === 'lk' && renderedProfile === html;
@@ -612,7 +615,7 @@ if(expanded?.size)for(const el of app.querySelectorAll('details[data-retain-open
   if(expanded.has(el.dataset.retainOpen))el.open=true;
 }
 if(tab==='admin')window.NoraAdmin?.mount();
-const selected = navSection(tab);renderNav(selected,name);window.NoraShop?.syncBack();window.NoraInteractive?.mount();window.NoraSea?.mount?.();window.NoraCommunity?.mount();window.NoraStaffChat?.mount();window.NoraEvents?.mount();loadAvatar();animateRouteChange(app,selected,swiped === true);window.NoraPetRoam?.sync(tab,data.pet,()=>goToTab('pet',null,true),u.user_id)}
+const selected = navSection(tab);renderNav(selected,name);window.NoraShop?.syncBack();window.NoraInteractive?.mount();window.NoraSea?.mount?.();window.NoraCommunity?.mount();window.NoraStaffChat?.mount();window.NoraEvents?.mount();loadAvatar();animateRouteChange(app,selected,swiped === true,openingPreview);window.NoraPetRoam?.sync(tab,data.pet,()=>goToTab('pet',null,true),u.user_id)}
 
 
 // Animate route changes only. Refreshes and game-internal renders should remain still.
@@ -624,9 +627,53 @@ function navSection(view) {
   return ['lk', 'wallet', 'history', 'notices', 'admin', 'pet'].includes(view) ? 'lk' : 'community';
 }
 let previousRouteKey = null, previousRouteSection = null, routeMotion = null;
-function animateRouteChange(app, selected, swiped) {
-  const category = tab === 'shop' ? (window.NoraShop?.route()?.category || '') : '';
-  const key = tab + ':' + category;
+function captureOpeningPage(app) {
+  const from = app.dataset.screen;
+  if (!from || app.inert || navReducedMotion.matches || typeof app.animate !== 'function' ||
+      routeMotionExcluded.has(from) || routeMotionExcluded.has(tab) || $('dialog[open]')) return null;
+  const fromIndex = routeMotionOrder.indexOf(from), toIndex = routeMotionOrder.indexOf(tab);
+  const paging = fromIndex >= 0 && toIndex >= 0;
+  if (!paging && toIndex >= 0) return null;
+  const page = app.cloneNode(true);
+  page.id = 'nora-swipe-preview';
+  page.classList.remove('app-enter', 'nora-back-outgoing');
+  page.style.transform = '';
+  page.style.top = -window.scrollY + 'px';
+  page.querySelectorAll('video[autoplay],audio[autoplay]').forEach(media => media.removeAttribute('autoplay'));
+  return {page, paging, direction: paging && toIndex < fromIndex ? -1 : 1};
+}
+function playOpeningPage(app, {page, paging, direction}) {
+  const layer = document.createElement('div');
+  layer.className = 'nora-swipe-viewport';
+  layer.dataset.back = '';
+  layer.dataset.opening = '';
+  layer.inert = true;
+  layer.setAttribute('aria-hidden', 'true');
+  layer.append(page);
+  app.after(layer);
+  app.classList.remove('app-enter');
+  app.classList.add('nora-back-outgoing');
+  const width = document.documentElement.clientWidth;
+  const timing = {duration:290, easing:'cubic-bezier(.22,.72,.25,1)'};
+  const slide = (element, start, end) => element.animate([
+    {transform:`translate3d(${start}px,0,0)`}, {transform:`translate3d(${end}px,0,0)`}
+  ], timing);
+  const animations = [
+    slide(app, direction * width, 0),
+    slide(page, 0, -direction * width * (paging ? 1 : .22)),
+  ];
+  const motion = {opening:true, cancel() {
+    if (routeMotion !== motion) return;
+    routeMotion = null;
+    animations.forEach(animation => animation.cancel());
+    layer.remove();
+    app.classList.remove('nora-back-outgoing');
+  }};
+  routeMotion = motion;
+  Promise.all(animations.map(animation => animation.finished)).then(motion.cancel, motion.cancel);
+}
+function animateRouteChange(app, selected, swiped, openingPreview) {
+  const key = renderedViewKey;
   if (key === previousRouteKey) return;
   cancelPageSwipe?.();
   const oldKey = previousRouteKey, oldSection = previousRouteSection;
@@ -635,6 +682,7 @@ function animateRouteChange(app, selected, swiped) {
   routeMotion?.cancel();
   routeMotion = null;
   if (swiped || !oldKey || routeMotionExcluded.has(tab) || navReducedMotion.matches || typeof app.animate !== 'function') return;
+  if (openingPreview) { playOpeningPage(app, openingPreview); return; }
   const from = routeMotionOrder.indexOf(oldSection), to = routeMotionOrder.indexOf(selected);
   const distance = from >= 0 && to >= 0 && from !== to ? (to > from ? 14 : -14) : 0;
   const rise = distance ? 2 : 10;
@@ -1751,6 +1799,7 @@ window.NoraPrefix = p => {
     if (settling || touch || event.touches.length !== 1) return;
     const p = event.touches[0], target = event.target;
     if (!(target instanceof Element) || target.closest(excluded)) return;
+    if (routeMotion?.opening) routeMotion.cancel();
     let kind, surface;
     const inBounds = !atBackSwipeEdge(p.clientX) && p.clientX < innerWidth - 22;
     const dialog = target.closest('dialog[open]');
