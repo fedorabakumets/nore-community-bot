@@ -269,7 +269,14 @@ window.NoraInteractive = (() => {
       <div class="games-catalog">
         <div class="game-shortcuts" role="group" aria-label="${NoraI18n.html("Выбор игры")}">${gameShortcuts(false, false)}</div>
         ${noraGameCard()}
-        <button type="button" class="secondary" id="games-diorama">${NoraI18n.html("Грибная поляна")}</button>
+        <button type="button" class="secondary" id="games-diorama">
+          <svg aria-hidden="true" viewBox="0 0 64 48" width="48" height="36">
+            <path fill="#94d3a2" d="M4 28q12 2 17 14H9Zm54-5Q45 28 41 42h10Z"/>
+            <path fill="#ffe4bc" d="M24 19h11l5 18q-8 9-21 1Z"/>
+            <path fill="#ff655e" stroke="#ffafa1" stroke-width="2" d="M9 22Q27-13 50 19Q35 28 9 22Z"/>
+            <g fill="#fff3d4"><circle cx="23" cy="15" r="3"/><circle cx="35" cy="12" r="4"/><circle cx="42" cy="18" r="2"/></g>
+            <path fill="#fadb87" d="m54 2 2 5 5 2-5 2-2 5-2-5-5-2 5-2Z"/>
+          </svg>${NoraI18n.html("Грибная поляна")}<span aria-hidden="true">→</span></button>
       </div>
       <section class="game-lobbies" aria-labelledby="game-lobbies-title">
         <div class="game-lobbies-head"><h2 id="game-lobbies-title">${NoraI18n.html("Лобби")}</h2>

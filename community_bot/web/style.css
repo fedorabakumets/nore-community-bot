@@ -5386,7 +5386,7 @@ body:not(.nora-desktop) #app[data-screen="games"] > #interactive-content{
 #app[data-screen="games"] .games-heading h1{font-size:clamp(26px,7vw,34px);line-height:1.12}
 #app[data-screen="games"] .games-heading .play-back{min-height:40px;white-space:nowrap}
 #app[data-screen="games"] .games-catalog{
-  --game-gap:6px;--game-button-height:clamp(46px,8dvh,62px);--game-banner-height:76px;
+  --game-gap:6px;--game-button-height:clamp(48px,calc(16dvh - 49px),90px);--game-banner-height:76px;
   --game-button-grid-height:calc(2 * var(--game-button-height) + var(--game-gap));
   min-height:calc(var(--game-button-grid-height) + var(--game-banner-height) + var(--game-gap));
   margin:0;display:grid;grid-template-rows:var(--game-button-grid-height) var(--game-banner-height);
@@ -5398,12 +5398,83 @@ body:not(.nora-desktop) #app[data-screen="games"] > #interactive-content{
 #app[data-screen="games"] .game-shortcut{
   position:relative;grid-template-rows:auto auto;align-content:center;gap:3px;
   aspect-ratio:auto;min-height:0;height:100%;width:100%;border-radius:11px;
-  padding:3px 1px;background:#1f1f23;border-color:#ffffff20;
+  padding:3px 1px;
+  --game-accent:rgb(var(--light));
+  background:
+    radial-gradient(ellipse at 50% 20%,rgb(var(--light) / .29),transparent 74%),
+    linear-gradient(160deg,#292931,#16161d);
+  border-color:rgb(var(--light) / .34);
+  box-shadow:inset 0 1px #ffffff18,inset 0 -3px #0003,0 3px 5px #0002;
+}
+.games-catalog .game-durak{--light:255 111 128}
+.games-catalog .game-barricade{--light:255 188 92}
+.games-catalog .game-poker{--light:95 228 179}
+.games-catalog .game-dot{--light:89 212 255}
+.games-catalog .game-dice{--light:195 154 255}
+.games-catalog .game-uno{--light:255 156 88}
+.games-catalog .game-chess{--light:255 220 167}
+.games-catalog .game-rocket{--light:143 160 255}
+.games-catalog .game-shortcut::after{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(115deg,transparent 35%,#fff2 49%,transparent 63%);
+  transform:translateX(-110%);
+}
+.games-catalog .game-durak svg g:last-child rect{fill:#fff0df;stroke:#fff}
+.games-catalog .game-poker svg rect{fill:#174a40}
+.games-catalog .game-rocket svg path:nth-child(2){fill:#e2ebff}
+.games-catalog .game-rocket svg path:last-child{fill:#ffb254}
+.games-catalog .game-shortcut svg{
+  color:rgb(var(--light));filter:drop-shadow(0 3px 2px #0006);
+}
+#app[data-screen="games"] .game-shortcut:is(:hover,:focus-visible){
+  border-color:var(--game-accent);
+}
+#app[data-screen="games"] #games-diorama{
+  display:flex;align-items:center;justify-content:center;gap:8px;
+  position:relative;min-height:44px;padding:3px 36px;
+  background:radial-gradient(ellipse at 30% 110%,#48705580,transparent 65%),#192922;
+  border:1px solid #93d99955;color:#edffeb;border-radius:13px;
+}
+#games-diorama span{position:absolute;right:14px;color:#b9efbc;font-size:20px}
+.games-screen-fit .lobby-tool{border:1px solid #ffffff24;box-shadow:inset 0 2px #ffffff14}
+#app[data-screen="games"] #games-create{
+  background:linear-gradient(#ff8694,#ff5c73);color:#28121b;
+}
+.games-screen-fit .lobby-entry{border-radius:10px}
+.games-screen-fit .lobby-entry:is(:hover,:focus-visible){background:#ffffff0b}
+@media (prefers-reduced-motion:no-preference){
+  .games-catalog .game-shortcut::after{animation:arcade-glint 9s ease-in-out infinite}
+  .games-catalog .game-shortcut:nth-child(even)::after{animation-delay:.45s}
+  .games-catalog .game-shortcut:nth-child(n+5)::after{animation-direction:reverse;animation-delay:-3s}
+  .games-catalog .game-uno svg rect:first-child{transform-origin:41px 51px;animation:arcade-roll 4s ease-in-out -2s infinite}
+  .games-catalog .game-durak svg g:first-child{
+    transform-origin:52px 73px;animation:arcade-deal 5s ease-in-out infinite;
+  }
+  .games-catalog .game-barricade svg circle:last-child{animation:arcade-step 6s ease infinite}
+  .games-catalog .game-poker svg circle{animation:arcade-chip 5s ease-in-out -2s infinite}
+  .games-catalog .game-dot svg circle{animation:arcade-dot 3s ease-in-out infinite alternate}
+  .games-catalog .game-dice svg g:last-child{transform-origin:75px 63px;animation:arcade-roll 6s ease-in-out -1s infinite}
+  .games-catalog .game-chess svg,#games-diorama svg{animation:arcade-hop 5s ease-in-out -3s infinite}
+  .games-catalog .game-rocket svg g{animation:arcade-flight 3s ease-in-out infinite alternate}
+  #games-refresh[aria-busy=true] svg{animation:arcade-spin 1s linear infinite}
+  #games-create svg{transition:transform .3s}
+  #games-create:is(:hover,:active) svg{transform:rotate(90deg)}
+  .games-catalog .game-shortcut:active svg{scale:.87}
+}
+@keyframes arcade-glint{16%,100%{transform:translateX(110%)}}
+@keyframes arcade-deal{12%,24%{rotate:12deg}}
+@keyframes arcade-step{15%,42%{translate:0 -12px}}
+@keyframes arcade-chip{12%,28%{translate:-6px -9px;rotate:-18deg;transform-origin:36px 70px}}
+@keyframes arcade-dot{0%{translate:-13px 10px}100%{translate:12px -6px}}
+@keyframes arcade-roll{12%{rotate:-13deg}23%{rotate:8deg}}
+@keyframes arcade-hop{12%{translate:0 -7%;rotate:5deg}}
+@keyframes arcade-flight{from{translate:-4% 1%}to{translate:5% -5%}}
+@keyframes arcade-spin{to{rotate:360deg}
 }
 #app[data-screen="games"] .game-shortcut-art{
-  position:static;width:auto;height:clamp(19px,3.8dvh,27px);min-height:0;padding:0;overflow:visible;
+  position:static;width:auto;height:calc(var(--game-button-height) - 24px);min-height:0;padding:0;overflow:visible;
 }
-#app[data-screen="games"] .game-shortcut-art svg{width:auto;height:100%;overflow:visible}
+#app[data-screen="games"] .game-shortcut-art svg{width:auto;height:100%;max-width:100%;overflow:visible}
 #app[data-screen="games"] .game-shortcut-name{
   min-width:0;min-height:0;padding:0 1px;
   font-size:clamp(10px,2.9vw,13px);line-height:1.15;
@@ -5419,7 +5490,7 @@ body:not(.nora-desktop) #app[data-screen="games"] > #interactive-content{
 #app[data-screen="games"] .nora-game-card .nora-game-logo{font-size:clamp(30px,9vw,48px)}
 #app[data-screen="games"] .nora-game-card-bottom{padding:3px 7px;font-size:10px;gap:7px}
 #app[data-screen="games"] .game-lobbies{
-  min-height:0;margin:0;display:flex;flex-direction:column;padding:4px 9px 5px;overflow:hidden;
+  background:linear-gradient(145deg,#292931,#19191f);border-radius:16px;min-height:0;margin:0;display:flex;flex-direction:column;padding:6px 9px 7px;overflow:hidden;
   max-height:100%;align-self:start;
 }
 #app[data-screen="games"] .game-lobbies-head{flex:none;padding-bottom:3px}
@@ -5431,6 +5502,10 @@ body:not(.nora-desktop) #app[data-screen="games"] > #interactive-content{
 #app[data-screen="games"] .lobby-entry{min-height:44px}
 @media (max-height:570px){
   #app[data-screen="games"] .games-screen-fit{gap:5px}
+  #app[data-screen="games"] .game-shortcut{gap:1px;padding:1px}
+  #app[data-screen="games"] .game-shortcut-art{height:28px}
+  #app[data-screen="games"] .game-lobbies{padding-block:2px}
+  #app[data-screen="games"] .lobby-status{padding-block:2px}
   #app[data-screen="games"] .games-catalog{
     --game-gap:5px;--game-button-height:44px;--game-banner-height:62px;
   }

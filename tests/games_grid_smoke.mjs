@@ -19,7 +19,7 @@ try {
   for (const [width, height, mode] of cases) {
     const page = await browser.newPage({
       viewport: { width, height }, isMobile: mode !== 'desktop', hasTouch: mode !== 'desktop',
-      reducedMotion: 'reduce', deviceScaleFactor: 1,
+      reducedMotion: width === 390 ? 'no-preference' : 'reduce', deviceScaleFactor: 1,
     });
     try {
       await page.setContent(`<!doctype html><html lang="ru" data-app-theme="black">
@@ -41,6 +41,10 @@ try {
           if (button) window.routes.push(button.dataset.tab||button.dataset.openChess||button.id);
         });
       ` });
+      const animated = await page.locator('.games-catalog .game-shortcut').evaluateAll(
+        buttons => buttons.every(button => button.querySelector('svg').getAnimations({ subtree: true }).length > 0)
+      );
+      assert.equal(animated, width === 390);
       const snapshot = await page.evaluate(() => {
         const rect = element => element.getBoundingClientRect().toJSON();
         const grid = document.querySelector('.games-catalog .game-shortcuts');
@@ -64,7 +68,7 @@ try {
       assert.equal(banner.height, mode === 'desktop' ? 132 : height <= 570 ? 62 : 76);
       const rows = new Map();
       for (const { box, svg, name, clipped } of tiles) {
-        assert(box.height >= 44 && box.height <= 62);
+        assert(box.height >= 44 && box.height <= (height <= 570 ? 44 : 90));
         assert(Math.abs(tiles[0].box.width - box.width) < 1);
         assert.equal(tiles[0].box.height, box.height);
         assert(svg.bottom <= name.top + 1 && !clipped);
