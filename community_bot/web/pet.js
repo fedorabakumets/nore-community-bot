@@ -210,8 +210,8 @@ window.NoraPet = (() => {
     const stroke = strokeInfo(p);
     const status = careStatus(p);
     return `<section class="pc-sticker-home">
-      <div class="pc-sticker-identity">${portrait(p)}
-        <h1>${NoraPrefix(p.prefix)}${esc(p.name)}</h1>
+      <div class="pc-sticker-identity"><div data-pet-sendoff-slot>${(p.expedition_until && window.NoraPetSendoff?.wait(p)) || window.NoraPetSendoff?.reunion(p,data.user?.user_id) || portrait(p)}</div>
+        <h1 tabindex="-1">${NoraPrefix(p.prefix)}${esc(p.name)}</h1>
         <p class="pc-sticker-feeling" role="status" data-care-attention="${!!status.attention}">${status.text}</p>
       </div>
       <div class="pc-actions pc-sticker-actions" aria-label="${L('Уход', 'Care')}">
@@ -243,6 +243,7 @@ window.NoraPet = (() => {
       : previewItem?.owned ? ['equip',L('Поставить','Equip')]
       : ['prepare',L('Купить','Buy') + ' · ' + number(previewItem?.price || 0) + ' 🍪'];
     return `<section class="pc-card">
+      ${window.NoraPetSendoff?.shelf(p) || ''}
       ${previewItem ? `<div class="pc-preview">
         <img src="${roomArt(previewItem.id)}" width="72" height="52" alt="">
         <div><small>${L('Предпросмотр','Preview')}</small><strong>${name(previewItem)}</strong></div>
@@ -347,7 +348,7 @@ window.NoraPet = (() => {
       ${L('Здесь будет жить твой питомец', 'Your pet will live here')}</h2><button class="primary" data-open-pet-shop>${L('Выбрать питомца', 'Choose a pet')}</button></section>`;
     if (!p.development) return '<h1>' + L('Питомец', 'Pet') + '</h1><p>' + L('Обновляем данные питомца…', 'Loading your pet…') + '</p>';
     trackStage(p);
-    queueMicrotask(() => { clock(); updateStrokeClock(); observeScene(); playReaction(); });
+    queueMicrotask(() => { window.NoraPetSendoff?.sync(data.pet); clock(); updateStrokeClock(); observeScene(); playReaction(); });
     const entering = !document.querySelector('#app[data-screen="pet"] .pc-profile');
     const fold = (id, label, content) => `<details class="pc-fold" data-retain-open="pet-${id}"><summary>${label}</summary>${content}</details>`;
     return `<div class="pc pc-profile pc-sticker-profile${entering ? ' pc-enter' : ''}">
@@ -423,13 +424,15 @@ window.NoraPet = (() => {
       reset.textContent = minutes ? NoraI18n.t('Новые через ') + Math.floor(minutes / 60) + ':' + String(minutes % 60).padStart(2, '0')
         : NoraI18n.t('Обновляем задания…');
     }
-    const trip = root.querySelector('[data-pet-trip-until]');
+    const trips = [...root.querySelectorAll('[data-pet-trip-until]')];
+    const trip = trips[0];
     if (!trip) return;
     const until = Date.parse(trip.dataset.petTripUntil);
     const minutes = Math.max(0, Math.ceil((until - Date.now()) / 60000));
-    trip.textContent = minutes
+    const label = minutes
       ? L('Осталось ', 'Remaining ') + Math.floor(minutes / 60) + ':' + String(minutes % 60).padStart(2, '0')
       : L('Возвращается…', 'Returning…');
+    trips.forEach(time => {time.textContent = label;});
     if (!minutes && !refreshingTrip) {
       refreshingTrip = true;
       setTimeout(async () => {
@@ -545,6 +548,16 @@ window.NoraPet = (() => {
     const button = event.target.closest?.('button');
     const p = data?.pet;
     if (!button || !p?.development) return;
+    if (tab === 'pet' && button.hasAttribute('data-pet-reunion-open')) {
+      window.NoraPetSendoff?.greet(p,data.user?.user_id,button);
+      return;
+    }
+    if (tab === 'pet' && button.hasAttribute('data-pet-reunion-close')) {
+      window.NoraPetSendoff?.closeReunion();
+      render();
+      document.querySelector('#app[data-screen="pet"] .pc-sticker-identity h1')?.focus({preventScroll:true});
+      return;
+    }
     if (button.hasAttribute('data-stroke-on-profile')) { void strokeOnProfile(button); return; }
     if (button.dataset.petRoom) { void roomAction(button.dataset.petRoom, button); return; }
     if (button.dataset.petPreview || button.hasAttribute('data-pet-preview-clear')) {

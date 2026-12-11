@@ -22,6 +22,7 @@ ROOM_ITEMS = {
 }
 ROOM_ITEM_PREFIX = "pet_room:"
 HISTORY_LIMIT = 20
+FOREST_MARKS = ("leaf", "cone", "stone")
 
 
 async def state(connection, key, default):
@@ -42,7 +43,7 @@ async def room_state(connection, uid):
     return await state(connection, f"pet_room:{uid}", {"owned": [], "equipped": {}})
 
 
-async def finish_trip(connection, uid, until, finished_at, *, loot=None):
+async def finish_trip(connection, uid, until, finished_at, *, loot=None, pet_created_at=None):
     key = f"pet_trips:{uid}"
     history = await state(connection, key, [])
     history.insert(0, {
@@ -51,6 +52,21 @@ async def finish_trip(connection, uid, until, finished_at, *, loot=None):
         "label": loot.label() if loot else None,
     })
     await save(connection, key, history[:HISTORY_LIMIT])
+
+    # Cosmetic only; in the same transaction as the existing expedition settlement.
+    if loot is not None and pet_created_at:
+        key = f"pet_forest:{uid}"
+        forest = await state(connection, key, {})
+        if forest.get("pet_created_at") != pet_created_at:
+            forest = {"pet_created_at": pet_created_at, "marks": [], "next": 0}
+        index = forest["next"]
+        mark = FOREST_MARKS[index]
+        if mark not in forest["marks"]:
+            forest["marks"].append(mark)
+        forest["next"] = (index + 1) % len(FOREST_MARKS)
+        forest["last"] = {"mark": mark, "finished_at": finished_at}
+        await save(connection, key, forest)
+
 
 
 async def abilities(db, settings, user, pet, today, private_access):
@@ -77,6 +93,7 @@ async def companion_data(db, settings, user, pet, *, private_access=True):
     async with db.connect() as connection:
         room = await room_state(connection, uid)
         history = await state(connection, f"pet_trips:{uid}", [])
+        forest = await state(connection, f"pet_forest:{uid}", {})
     if len(history) < HISTORY_LIMIT:
         # Earlier versions kept only cookie finds in the shared ledger.
         rows = await db.fetchall(
@@ -94,6 +111,14 @@ async def companion_data(db, settings, user, pet, *, private_access=True):
                 "amount": row["amount"], "label": loot.label() if loot else None,
             })
         history.sort(key=lambda trip: trip["finished_at"], reverse=True)
+    if forest.get("pet_created_at") != pet.get("created_at"):
+        forest = {}
+    last = forest.get("last")
+    reunion = (
+        last if last and history and not pet["expedition_until"]
+        and not history[0]["returned_early"] and last["finished_at"] == history[0]["finished_at"]
+        else None
+    )
     room["catalog"] = [
         {"id": key, "slot": slot, "label": label, "en": en, "price": price, "owned": key in room["owned"]}
         for key, (slot, label, en, price) in ROOM_ITEMS.items()
@@ -104,6 +129,8 @@ async def companion_data(db, settings, user, pet, *, private_access=True):
     return {
         "room": room,
         "history": history[:HISTORY_LIMIT],
+        "forest_marks": forest.get("marks", []),
+        "forest_return": reunion,
         "ability_status": await abilities(db, settings, user, pet, today, private_access),
         "daily_bonus": {
             "eligible": bool(settings.community_chat_id and eligible_for_daily_chat(settings, user)),

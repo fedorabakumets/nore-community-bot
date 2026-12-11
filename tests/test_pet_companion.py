@@ -128,3 +128,48 @@ async def test_readout_reports_actual_admission_provider_and_quota_locks(db):
     await db.set_bot_state("nora_ai_daily:1", '{"day":"' + now.date().isoformat() + '","used":100}')
     assert (await pet_companion.abilities(db, settings, u, pet, now.date(), True))["ai"] == "quota"
     assert pet["development"]["rules"]["video_daily_limit"] == VIDEO_DAILY_LIMIT
+
+
+async def test_forest_mementos_are_cosmetic_and_survive_trip_history_rollover(db, monkeypatch):
+    settings = SimpleNamespace(community_chat_id=-100, is_owner=lambda _: False)
+    monkeypatch.setattr(expedition, "roll_expedition_loot", lambda _=None: expedition.ExpeditionLoot("cookies", 0))
+    now = datetime.now(UTC)
+    started = now - timedelta(days=1, seconds=1)
+    starting_balance = (await db.get_user(1))["cookies"]
+
+    async def companion(uid):
+        return await pet_companion.companion_data(db, settings, await db.get_user(uid), await db.get_pet(uid))
+
+    await db.execute("UPDATE pets SET expedition_until=? WHERE user_id=1", ((now + timedelta(hours=1)).isoformat(),))
+    assert (await companion(1))["forest_return"] is None
+    for i, mark in enumerate(("leaf", "cone", "stone", "leaf")):
+        until = (started + timedelta(seconds=i)).isoformat()
+        await db.execute("UPDATE pets SET expedition_until=?, expedition_loot=NULL WHERE user_id=1", (until,))
+        await asyncio.gather(db.settle_pet(1), db.settle_pet(1))
+        info = await companion(1)
+        assert info["forest_return"]["mark"] == mark
+        assert info["forest_marks"] == ["leaf", "cone", "stone"][:i + 1]
+    assert (await db.get_user(1))["cookies"] == starting_balance
+    assert (await companion(2))["forest_marks"] == []
+
+    async with db.connect() as connection:
+        # Simulates later history entries after the original souvenirs roll off the journal.
+        await pet_companion.save(connection, "pet_trips:1", [])
+        await connection.commit()
+    assert (await companion(1))["forest_marks"] == ["leaf", "cone", "stone"]
+    assert (await companion(1))["forest_return"] is None
+    await db.execute("UPDATE pets SET created_at=? WHERE user_id=1", ((now + timedelta(days=1)).isoformat(),))
+    assert (await companion(1))["forest_marks"] == []
+    assert (await companion(1))["forest_return"] is None
+
+
+async def test_early_return_does_not_create_forest_memento(db):
+    assert (await db.start_expedition(1))[0]
+    pet = await db.get_pet(1, settle=False)
+    assert (await db.cancel_expedition(1, pet["expedition_until"]))[0]
+    info = await pet_companion.companion_data(
+        db, SimpleNamespace(community_chat_id=-100, is_owner=lambda _: False), await db.get_user(1),
+        await db.get_pet(1),
+    )
+    assert info["forest_marks"] == []
+    assert info["forest_return"] is None

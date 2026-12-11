@@ -290,10 +290,12 @@ window.NoraCabinet=(()=>{
     buttons.forEach(([el])=>el.disabled=true);
     const pet=data.pet;
     try{
-      const data={action,...(name?{name}:{}),...(action==='return'?{expedition_until:pet?.expedition_until}:{})};
-      const q=await api('pet/prepare',data);
+      const requestBody={action,...(name?{name}:{}),...(action==='return'?{expedition_until:pet?.expedition_until}:{})};
+      const q=await api('pet/prepare',requestBody);
       const result=await perform('pet/action',{token:q.token},undefined,r=>window.NoraPet?.recordCare(pet?.created_at,r.care_gain));
-      if(result?.ok && action==='expedition' && tab==='pet') window.NoraPetSendoff?.open(pet?.species);
+      if(result?.ok && action==='expedition' && tab==='pet' && data.pet?.created_at===pet?.created_at) {
+        window.NoraPetSendoff?.open(data.pet);
+      }
     }catch(e){toast(e.message)}
     finally{pending=false;buttons.forEach(([el,disabled])=>{if(el.isConnected)el.disabled=disabled})}
   }

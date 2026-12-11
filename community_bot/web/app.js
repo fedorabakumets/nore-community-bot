@@ -538,6 +538,7 @@ if(tab==='history')content=window.NoraCabinet?.historyScreen()||'';
 if(tab==='notices')content=window.NoraCabinet?.noticesScreen()||'';
 if(window.NoraSea?.handles(tab))content=NoraSea.screen(tab);else if(window.NoraInteractive?.handles(tab))content=NoraInteractive.screen(tab);
 const app=$('#app'), html=screenHTML(content);
+if(tab!=='pet'){window.NoraPetSendoff?.leave();window.NoraPetSendoff?.closeReunion();}
 const winterFocus = document.activeElement?.closest('[data-winter-action]');
 const sameProfile = tab === 'lk' && app.dataset.screen === 'lk' && renderedProfile === html;
 renderedProfile = tab === 'lk' ? html : null;
@@ -571,7 +572,7 @@ if(expanded?.size)for(const el of app.querySelectorAll('details[data-retain-open
   if(expanded.has(el.dataset.retainOpen))el.open=true;
 }
 if(tab==='admin')window.NoraAdmin?.mount();
-const selected = navSection(tab);renderNav(selected,name);window.NoraShop?.syncBack();window.NoraInteractive?.mount();window.NoraSea?.mount?.();window.NoraCommunity?.mount();window.NoraStaffChat?.mount();window.NoraEvents?.mount();loadAvatar();animateRouteChange(app,selected,swiped === true);window.NoraPetRoam?.sync(tab,data.pet,()=>goToTab('pet',null,true))}
+const selected = navSection(tab);renderNav(selected,name);window.NoraShop?.syncBack();window.NoraInteractive?.mount();window.NoraSea?.mount?.();window.NoraCommunity?.mount();window.NoraStaffChat?.mount();window.NoraEvents?.mount();loadAvatar();animateRouteChange(app,selected,swiped === true);window.NoraPetRoam?.sync(tab,data.pet,()=>goToTab('pet',null,true),u.user_id)}
 
 
 // Animate route changes only. Refreshes and game-internal renders should remain still.

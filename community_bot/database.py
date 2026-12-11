@@ -3405,7 +3405,9 @@ class Database:
                 )
             if expedition_due:
                 loot = parse_loot(str(pet.get("expedition_loot") or "")) or roll_expedition_loot()
-                await finish_trip(db, user_id, expedition_until, now, loot=loot)
+                await finish_trip(
+                    db, user_id, expedition_until, now, loot=loot, pet_created_at=pet["created_at"],
+                )
                 loot_payload = loot.to_json()
                 reward = int(loot.amount) if loot.kind == "cookies" else 0
                 if reward:

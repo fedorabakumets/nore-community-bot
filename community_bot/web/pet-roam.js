@@ -9,7 +9,7 @@ window.NoraPetRoam = (() => {
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const between = (lo, hi) => lo + Math.random() * (hi - lo);
   const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
-  let screen, pet, openPet, timer = null, walk = null, readyAt = 0, last;
+  let screen, pet, openPet, timer = null, walk = null, readyAt = 0, last, uid, reunion;
   const isEligible = () => Object.hasOwn(anchors,screen) && pet?.enabled === true &&
     !pet.sleeping && !pet.expedition_until && supported.has(pet.species) && !document.hidden &&
     !motion.matches && typeof Element.prototype.animate === 'function' && typeof window.NoraPetSticker === 'function';
@@ -86,9 +86,12 @@ window.NoraPetRoam = (() => {
     const root = document.createElement('div');
     root.className = 'pc-sticker pet-roam';
     root.dataset.species = pet.species;
+    if (reunion) root.dataset.forestReturn = 'true';
     const sprite = document.createElement('button');
     sprite.type = 'button';
-    sprite.setAttribute('aria-label', window.NoraI18n?.t('Питомец') || 'Питомец');
+    sprite.setAttribute('aria-label', reunion
+      ? (window.NoraI18n?.language === 'en' ? 'Greet your pet' : 'Встретить питомца')
+      : window.NoraI18n?.t('Питомец') || 'Питомец');
     sprite.disabled = true;
     sprite.className = 'pet-roam-sprite';
     sprite.style.width = size + 'px';
@@ -133,19 +136,25 @@ window.NoraPetRoam = (() => {
     };
     try {
       if (!await step('walk',[frame(startX,y+12,0),{...frame(startX+(x-startX)*.27,y+4,1),offset:.27},frame(x,y,1)],between(620,880),'linear')) return;
-      if (!await step('peek',[frame(x,y,1),{...frame(x,y-2,1),offset:.44},frame(x,y,1)],between(3800,5500),'ease-in-out')) return;
+      const rest = reunion ? [frame(x,y,1),frame(x,y,1)]
+        : [frame(x,y,1),{...frame(x,y-2,1),offset:.44},frame(x,y,1)];
+      if (!await step('peek',rest,reunion ? 5500 : between(3800,5500),'ease-in-out')) return;
       await step('walk',[frame(x,y,1),{...frame(x+(exitX-x)*.66,y+2,1),offset:.66},frame(exitX,y+10,0)],between(640,950),'linear');
     } finally { if (walk === active && active.openTimer === null) { stopWalk(); schedule(0); } }
   }
 
-  function sync(next, companion, onOpen) {
-    const change = next !== screen || companion?.species !== pet?.species || companion?.created_at !== pet?.created_at;
+  function sync(next, companion, onOpen, nextUid) {
+    const pending = !!window.NoraPetSendoff?.pending(companion,nextUid);
+    if (pending && !reunion) readyAt = 0;
+    const change = uid !== nextUid || pending !== reunion || next !== screen || companion?.species !== pet?.species || companion?.created_at !== pet?.created_at;
     screen = next;
+    uid = nextUid;
+    reunion = pending;
     pet = companion;
     openPet = onOpen;
     if (change || !isEligible()) cancel();
     else if (walk && !walk.target.isConnected) interrupt();
-    if (isEligible()) schedule(between(5000,9000));
+    if (isEligible()) schedule(reunion ? 2000 : between(5000,9000));
   }
 
   function interrupt() {

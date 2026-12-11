@@ -134,20 +134,24 @@ html.pc-page-hidden .pc-sticker > svg *{animation-play-state:paused!important}
 @keyframes petRoam-peek { 0%,100% { transform:none; } 44%,60% { transform:rotate(9deg) translateY(-2px); } }
 @media(prefers-reduced-motion:reduce) { .pc-sticker.pet-roam { display:none; } }
 
-/* A lightweight, optional sendoff inside Nora’s regular sheet. */
-.pet-sendoff { display:grid; gap:9px; }
+/* A lightweight, optional sendoff inline on the pet screen. */
+.pet-sendoff { display:grid; gap:9px; width:100%; margin-bottom:16px; }
+[data-pet-sendoff-slot] { scroll-margin-block-start:18px; }
 .pet-sendoff-caption { color:var(--muted); min-height:1.35em; margin:0 0 4px; font-size:14px; }
-#sheet .pet-sendoff-field {
+.pet-sendoff-field {
   position:relative; isolation:isolate; display:block; min-width:0; width:100%;
   height:clamp(140px,40vw,186px); overflow:hidden; padding:0;
   background:#243639; border:0; border-radius:14px; touch-action:manipulation; opacity:1;
 }
 .pet-sendoff-field > svg { position:absolute; inset:0; width:100%; height:100%; }
 .pet-sendoff .pet-sendoff-pet {
-  position:absolute; left:-33px; bottom:14%; margin:0; width:72px; height:62px;
-  will-change:transform; z-index:2;
+  position:absolute; left:-33px; bottom:11%; margin:0; width:82px; height:72px;
+  will-change:transform; z-index:2; appearance:none; padding:0; border:0;
+  background:transparent; color:inherit; touch-action:manipulation; opacity:1;
 }
-.pet-sendoff-field:disabled .pet-sendoff-pet { left:calc(30% - 33px); }
+.pet-sendoff[data-phase="ready"] .pet-sendoff-pet { left:calc(23% - 33px); }
+.pet-sendoff .pet-sendoff-sticker { display:block; margin:0; width:100%; height:100%;
+}
 .pet-sendoff-obstacle,.pet-sendoff-bush { position:absolute; bottom:14%; left:-20px; width:40px; height:30px; z-index:1; }
 .pet-sendoff-obstacle[hidden] { display:none; }
 .pet-sendoff-obstacle svg,.pet-sendoff-bush svg { width:100%; height:100%; }
@@ -164,4 +168,31 @@ html.pc-page-hidden .pc-sticker > svg *{animation-play-state:paused!important}
 .pc-quick[data-care-confirmed="true"] > svg { animation:pcCarePulse .7s ease-out; }
 @keyframes pcCarePulse { 35% { transform:scale(1.23); } }
 @media(prefers-reduced-motion:reduce) { .pc-quick[data-care-confirmed="true"] > svg { animation:none; } }
-#sheet .pet-sendoff-skip { width:auto; justify-self:end; }
+.pet-sendoff .pet-sendoff-skip { min-height:40px; width:auto; justify-self:center; font-size:13px; }
+
+/* The return is on the same trail as the sendoff; movement stops after one beat. */
+.pet-reunion .pet-sendoff-pet { left:calc(65% - 41px); will-change:auto; }
+.pet-reunion[data-revealed="false"] .pet-sendoff-pet:active { transform:scale(.94); }
+.pet-reunion[data-revealed="true"] .pet-sendoff-pet:disabled { opacity:1; }
+.pet-forest-find,.pet-reunion-spark { position:absolute; z-index:4; pointer-events:none; }
+.pet-reunion-spark { left:calc(65% + 15px); bottom:60%; color:#f3ce9f; font-size:18px; }
+.pet-forest-find { left:calc(65% - 26px); bottom:57%; width:52px; height:52px; }
+.pet-forest-find svg,.pet-forest-shelf svg { display:block; width:100%; height:100%; }
+.pet-forest-label { font-size:14px; }
+.pet-forest-shelf ul { display:flex; flex-wrap:wrap; gap:8px; list-style:none; padding:0; margin:0; }
+.pet-forest-shelf li { display:flex; flex:1 1 74px; gap:4px; flex-direction:column; align-items:center;
+  text-align:center; min-width:0; padding:8px 4px; border:1px solid var(--line); border-radius:12px; font-size:12px; }
+.pet-forest-shelf svg { width:42px; height:42px; }
+.pet-roam[data-forest-return="true"][data-gait="peek"] .pet-roam-sprite::after {
+  content:"✦"; position:absolute; right:1px; top:0; color:#f3ce9f; font-size:16px; pointer-events:none;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .pet-reunion[data-revealed="true"] .pet-forest-find { animation:petFindLift .5s ease-out both; }
+  .pet-reunion[data-revealed="true"][data-forest-mark="leaf"] .pet-sendoff-pet { animation:petReturnShake .5s ease-out; }
+  .pet-reunion[data-revealed="true"][data-forest-mark="cone"] .pet-forest-find { animation:petFindRoll .55s ease-out both; }
+  .pet-reunion[data-revealed="true"][data-forest-mark="stone"] .pet-sendoff-pet { animation:petReturnHop .5s ease-out; }
+}
+@keyframes petReturnShake { 22%,62% { transform:rotate(-8deg) } 42%,79% { transform:rotate(8deg) } }
+@keyframes petReturnHop { 42% { transform:translateY(-18px) } 82% { transform:scaleY(.9) } }
+@keyframes petFindLift { from { opacity:0; transform:translateY(17px) scale(.8) } to { opacity:1; transform:none } }
+@keyframes petFindRoll { from { opacity:0; transform:translate(-17px,12px) rotate(-65deg) } to { opacity:1; transform:none } }
