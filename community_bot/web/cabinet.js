@@ -40,6 +40,7 @@ window.NoraCabinet=(()=>{
         <div class="lk-person-meta">
           ${NoraPrefix(p.prefix)||`<span class="lk-role">${esc(NoraI18n.t(p.role))}</span>`}
           <span class="social-like-count" aria-label="${NoraI18n.html("Лайки:")} ${number(p.likes??0)}">${profileLikeText(p.likes)}</span>
+          ${window.NoraPetStyle?.profileBadge(data.pet, true) || ''}
         </div>
       </div>
       <div class="lk-profile-audio">

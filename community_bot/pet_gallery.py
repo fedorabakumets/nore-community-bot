@@ -4,7 +4,7 @@ from aiohttp import web
 
 from community_bot.community_api import _people
 from community_bot.miniapp import actor
-from community_bot.pet_companion import ROOM_ITEMS, room_state
+from community_bot.pet_companion import public_pet_appearance
 from community_bot.profile_visibility import visible_fields
 
 
@@ -41,15 +41,9 @@ async def gallery(request):
     items = []
     async with db.connect() as connection:
         for owner, pet in candidates[offset:offset + limit]:
-            room = await room_state(connection, pet["user_id"])
-            equipped = {
-                slot: item for slot, item in room.get("equipped", {}).items()
-                if item in ROOM_ITEMS and ROOM_ITEMS[item][0] == slot
-            }
             items.append({
                 "owner": {"id": pet["user_id"], "name": owner},
-                "pet": {"name": pet["name"], "species": pet["species"], "level": pet["level"],
-                        "equipped": equipped},
+                "pet": await public_pet_appearance(connection, pet),
             })
     return web.json_response({
         "items": items, "next_offset": offset + limit if offset + limit < len(candidates) else None,

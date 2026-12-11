@@ -1,7 +1,7 @@
 'use strict';
 window.NoraPeople = (() => {
   const session=crypto.randomUUID();
-  let seq=0,started=false,heartbeatTimer=null,person=null,avatarMedia=null,generation=0,loading=false,privacyRequest=0;
+  let seq=0,started=false,heartbeatTimer=null,person=null,avatarMedia=null,generation=0,loading=false,privacyRequest=0, petProfileScroll=0;
   function presenceLine(p) {
     if(!p?.visible)return NoraI18n.t("Активность скрыта");
     if(p.online)return NoraI18n.t("В сети");
@@ -44,7 +44,7 @@ window.NoraPeople = (() => {
       field(NoraI18n.t("репутация"), number(p.reputation) + ' / 100 · ' + esc(NoraI18n.t(p.tier)));
     const cookies = p.cookies == null ? '' : field(NoraI18n.t("печеньки"), number(p.cookies) + ' 🍪');
     const stats = reputation || cookies ? `<div class="tg-profile-fields person-stats">${reputation}${cookies}</div>` : '';
-    return `<div id="person-profile" data-person-id="${p.id}" data-profile-theme="${profileTheme(p)}" data-gifts-visible="${Boolean(p.gifts_visible)}" tabindex="-1" autofocus><div class="profile-heading"><button type="button" class="profile-photo person-photo" data-view-avatar aria-label="${NoraI18n.html("Открыть фото профиля")}" disabled>${esc(initials)}</button><div><div class="person-name-line"><h2>${esc(p.name)}</h2>${profileSocialLinks(p)}</div>${p.hidden?'':`<p class="person-presence ${p.presence?.online?'online':''}" title="${NoraI18n.html("Это активность в миниапке, не статус Telegram")}">${esc(presenceLine(p.presence))}</p>`}<div class="person-profile-meta">${p.prefix?NoraPrefix(p.prefix):p.role?esc(p.role):NoraI18n.t("Участник Норы")}${p.likes==null?'':`<span class="social-like-count" data-person-likes aria-label="${NoraI18n.html("Лайки:")} ${number(p.likes)}">${profileLikeText(p.likes)}</span>`}</div></div></div>${p.hidden?("<section class=\"card person-locked\"><h3>" + NoraI18n.html("Профиль скрыт") + "</h3><p class=\"sub\">" + NoraI18n.html("Владелец ограничил просмотр профиля.") + "</p></section>"):`${NoraProfileTrack.html(p.track, '/api/people/'+p.id+'/track')}${p.music_library_public?NoraProfileTrack.libraryButton(p.id):''}<div class="tg-profile-fields person-details">${p.username?field(NoraI18n.t("имя пользователя"),'@'+esc(p.username)):''}${Object.hasOwn(p,"bio")?field(NoraI18n.t("о себе"),esc(p.bio||NoraI18n.t("Пока без описания."))):''}${Object.hasOwn(p,"age")?field(NoraI18n.t("возраст"),p.age?number(p.age):NoraI18n.t("Не указан")):''}${Object.hasOwn(p,"city")?field(NoraI18n.t("город"),esc(p.city||NoraI18n.t("Не указан"))):''}${p.private?field(NoraI18n.t("приватность"),NoraI18n.t("Закрытый профиль")):''}</div>`}${p.hidden&&p.username?`<div class="tg-profile-fields person-details">${field(NoraI18n.t("имя пользователя"),'@'+esc(p.username))}</div>`:''}${stats}<div class="person-actions tg-profile-actions">${p.friend?`<button type="button" class="primary" data-friend-transfer="${p.id}" data-friend-name="${esc(p.name)}">${NoraI18n.html("перевести")}</button><button type="button" class="secondary" data-friend-play="${p.id}">${NoraI18n.html("Позвать в игру")}</button>`:`<button type="button" class="secondary" data-person-add="${p.id}">${NoraI18n.html("в друзья")}</button>`}</div></div>`;
+    return `<div id="person-profile" data-person-id="${p.id}" data-profile-theme="${profileTheme(p)}" data-gifts-visible="${Boolean(p.gifts_visible)}" tabindex="-1" autofocus><div class="profile-heading"><button type="button" class="profile-photo person-photo" data-view-avatar aria-label="${NoraI18n.html("Открыть фото профиля")}" disabled>${esc(initials)}</button><div><div class="person-name-line"><h2>${esc(p.name)}</h2>${profileSocialLinks(p)}</div>${p.hidden?'':`<p class="person-presence ${p.presence?.online?'online':''}" title="${NoraI18n.html("Это активность в миниапке, не статус Telegram")}">${esc(presenceLine(p.presence))}</p>`}<div class="person-profile-meta">${p.prefix?NoraPrefix(p.prefix):p.role?esc(p.role):NoraI18n.t("Участник Норы")}${p.likes==null?'':`<span class="social-like-count" data-person-likes aria-label="${NoraI18n.html("Лайки:")} ${number(p.likes)}">${profileLikeText(p.likes)}</span>`}${!p.hidden ? window.NoraPetStyle?.profileBadge(p.pet) || '' : ''}</div></div></div>${p.hidden?("<section class=\"card person-locked\"><h3>" + NoraI18n.html("Профиль скрыт") + "</h3><p class=\"sub\">" + NoraI18n.html("Владелец ограничил просмотр профиля.") + "</p></section>"):`${NoraProfileTrack.html(p.track, '/api/people/'+p.id+'/track')}${p.music_library_public?NoraProfileTrack.libraryButton(p.id):''}<div class="tg-profile-fields person-details">${p.username?field(NoraI18n.t("имя пользователя"),'@'+esc(p.username)):''}${Object.hasOwn(p,"bio")?field(NoraI18n.t("о себе"),esc(p.bio||NoraI18n.t("Пока без описания."))):''}${Object.hasOwn(p,"age")?field(NoraI18n.t("возраст"),p.age?number(p.age):NoraI18n.t("Не указан")):''}${Object.hasOwn(p,"city")?field(NoraI18n.t("город"),esc(p.city||NoraI18n.t("Не указан"))):''}${p.private?field(NoraI18n.t("приватность"),NoraI18n.t("Закрытый профиль")):''}</div>`}${p.hidden&&p.username?`<div class="tg-profile-fields person-details">${field(NoraI18n.t("имя пользователя"),'@'+esc(p.username))}</div>`:''}${stats}<div class="person-actions tg-profile-actions">${p.friend?`<button type="button" class="primary" data-friend-transfer="${p.id}" data-friend-name="${esc(p.name)}">${NoraI18n.html("перевести")}</button><button type="button" class="secondary" data-friend-play="${p.id}">${NoraI18n.html("Позвать в игру")}</button>`:`<button type="button" class="secondary" data-person-add="${p.id}">${NoraI18n.html("в друзья")}</button>`}</div></div>`;
   }
   async function avatar(p,version) {
     if(!p.has_avatar||p.hidden){discardAvatar();return}
@@ -77,16 +77,47 @@ window.NoraPeople = (() => {
       $('#person-profile')?.focus({preventScroll:true});avatar(p,version);
     } catch(e){toast(e.message)}finally{loading=false}
   }
+  function showPublicPet() {
+    if (!person?.pet || !$('#person-profile')) return;
+    const dialog = $('#sheet');
+    petProfileScroll = dialog.scrollTop;
+    sheet(window.NoraPetStyle.publicView(person.pet, person.name));
+    dialog.scrollTop = 0;
+    $('#person-pet')?.focus({preventScroll:true});
+  }
+  function returnFromPet() {
+    if (!person || !$('#person-pet')) return false;
+    sheet(profileHTML(person));
+    avatar(person,generation);
+    $('#sheet').scrollTop = petProfileScroll;
+    $('#person-profile [data-profile-pet]')?.focus({preventScroll:true});
+    return true;
+  }
+  $('#sheet').addEventListener('cancel',e=>{
+    if (returnFromPet()) e.preventDefault();
+  });
+  document.addEventListener('click',e=>{
+    if (e.target.closest('#person-profile [data-profile-pet]')) showPublicPet();
+    if (e.target.closest('#person-pet [data-profile-pet-back]')) returnFromPet();
+  });
   setInterval(async()=>{
-    if(document.hidden||!$('#sheet').open||!document.querySelector('#person-profile')||loading||!person)return;
+    if(document.hidden||!$('#sheet').open||(!$('#person-profile')&&!$('#person-pet'))||loading||!person)return;
     const version=generation;
     try {
       const p=await api('people/'+person.id);
-      const profile=$('#person-profile');
-      if(version!==generation||!$('#sheet').open||!profile)return;
+      const profile=$('#person-profile'), petView=$('#person-pet');
+      if(version!==generation||!$('#sheet').open||(!profile&&!petView))return;
+      const petChanged=JSON.stringify(p.pet)!==JSON.stringify(person.pet);
+      if(petView){
+        const ownerChanged=p.name!==person.name;
+        person=p;
+        if(!p.pet||p.hidden) returnFromPet();
+        else if(petChanged||ownerChanged) sheet(window.NoraPetStyle.publicView(p.pet,p.name),{animate:false});
+        return;
+      }
       const changed = ['tg_channel_url', 'twitch_url', 'age', 'bio', 'city', 'role', 'hidden', 'private',
         'friend', 'has_avatar', 'avatar_revision', 'gifts_visible', 'theme', 'music_library_public', 'cookies', 'reputation', 'tier'].some(field => p[field] !== person[field]);
-      if(changed||p.track?.revision!==person.track?.revision||JSON.stringify(p.prefix)!==JSON.stringify(person.prefix)){
+      if(changed||petChanged||p.track?.revision!==person.track?.revision||JSON.stringify(p.prefix)!==JSON.stringify(person.prefix)){
         person=p;$('#sheet-content').innerHTML=profileHTML(p);avatar(p,version);
       } else {
         person=p;
@@ -104,7 +135,9 @@ window.NoraPeople = (() => {
         const el=document.querySelector('.person-presence');
         if(el){el.textContent=presenceLine(p.presence);el.classList.toggle('online',!!p.presence?.online)}
       }
-    }catch{discardAvatar();person=null;$('#sheet-content').innerHTML=("<h2>" + NoraI18n.html("Профиль недоступен") + "</h2><p class=\"sub\">" + NoraI18n.html("Доступ или настройки приватности изменились.") + "</p>")}
+    }catch{
+      if(version!==generation||!$('#sheet').open||(!$('#person-profile')&&!$('#person-pet')))return;
+      discardAvatar();person=null;$('#sheet-content').innerHTML=("<h2>" + NoraI18n.html("Профиль недоступен") + "</h2><p class=\"sub\">" + NoraI18n.html("Доступ или настройки приватности изменились.") + "</p>")}
   },15000);
   document.addEventListener('close',e=>{if(e.target!==$('#sheet'))return;generation++;privacyRequest++;person=null;discardAvatar()},true);
   document.addEventListener('click',e=>{
@@ -201,7 +234,7 @@ window.NoraPeople = (() => {
     }
   });
   queueMicrotask(()=>{if(typeof data!=='undefined'&&data?.user)start()});
-  return {start,visit,presenceLine};
+  return {start,visit,presenceLine,returnFromPet};
 })();
 
 /* Profile gifts: mount only into real profiles, not the swipe preview. */

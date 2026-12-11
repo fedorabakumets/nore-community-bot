@@ -22,7 +22,7 @@ from tests.test_miniapp import signed
 NAMES = ["Ася", "Марк", "Лера", "Лев", "Ника", "Ян", "Иван", "Мира", "Вера", "Кир", "Рита", "Лина"]
 
 
-async def fixture(folder):
+async def fixture(folder, *, profile_pets=False):
     db = Database(folder / "isolated.sqlite3")
     await db.initialize()
     token = secrets.token_urlsafe(32)
@@ -46,6 +46,12 @@ async def fixture(folder):
         if uid > 1:
             await db.execute("INSERT INTO mini_friendships VALUES(1,?,1,'accepted',?,'now','now',0,0)",
                              (uid, f"fixture-{uid}"))
+    if profile_pets:
+        assert (await db.purchase_pet(1, "fox", "Лис Аси", 1))[0]
+        assert (await db.purchase_pet(2, "cat", "Кот Марка", 1))[0]
+        assert (await db.purchase_pet(3, "dog", "Пёс Леры", 1))[0]
+        await db.update_profile(3, "profile_private", 1)
+        await db.set_bot_state("pet_room:1", '{"owned":["scarf"],"equipped":{"accessory":"scarf"}}')
     app = create_app(db, settings, None)
 
     @web.middleware
@@ -99,5 +105,8 @@ async def fixture(folder):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=18761)
+    parser.add_argument("--profile-pets", action="store_true")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="nora-durak-web-") as tmp:
-        web.run_app(fixture(Path(tmp)), host="127.0.0.1", port=parser.parse_args().port, access_log=None)
+        app = fixture(Path(tmp), profile_pets=args.profile_pets)
+        web.run_app(app, host="127.0.0.1", port=args.port, access_log=None)
