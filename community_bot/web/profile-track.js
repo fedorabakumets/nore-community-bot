@@ -733,10 +733,10 @@ window.NoraProfileTrack = (() => {
 
   let artistProfileReturn = null;
 
-  function back() {
+  function back({animate = true} = {}) {
     const dialog = $('#sheet');
     if (!dialog.open) return false;
-    if ($('#nora-now-playing')) return closeNowPlaying({animate:true});
+    if ($('#nora-now-playing')) return closeNowPlaying({animate});
     if (artistProfileReturn && $('#person-profile')) {
       const {panel, scrollTop} = artistProfileReturn;
       artistProfileReturn = null;
@@ -747,7 +747,7 @@ window.NoraProfileTrack = (() => {
     }
     const library = $('#music-library-profile');
     if (!library) return false;
-    if (library.musicBack?.()) return true;
+    if (library.musicBack?.({animate})) return true;
     const origin = libraryReturn;
     libraryReturn = null;
     if (origin) {
@@ -849,7 +849,7 @@ window.NoraProfileTrack = (() => {
       panel.querySelector('[data-library-count]').textContent = libraryCount(rows.length);
       paintArtistSave(ids);
     }
-    function setMode(next, {fromInput = false, direction = 0} = {}) {
+    function setMode(next, {fromInput = false, direction = 0, animate = true} = {}) {
       if (next === mode) return;
       const previousMode = mode;
       mode = next;
@@ -868,7 +868,7 @@ window.NoraProfileTrack = (() => {
         if (mode === 'home') pane = previousMode === 'artist' ? artistCard : content.querySelector('[data-music-cards]');
         if (mode === 'artist') pane = artist;
         paneMotion?.cancel();
-        paneMotion = animateContent(pane, distance * 14);
+        paneMotion = animate ? animateContent(pane, distance * 14) : null;
       }
       if (mode === 'artist') {
         artist.querySelector('h2').focus({preventScroll:true});
@@ -887,9 +887,9 @@ window.NoraProfileTrack = (() => {
       if (next) setMode(next, {direction});
       return Boolean(next);
     };
-    panel.musicBack = () => {
+    panel.musicBack = ({animate = true} = {}) => {
       if (mode === 'home') return false;
-      setMode('home');
+      setMode('home', {animate});
       return true;
     };
 

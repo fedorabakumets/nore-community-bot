@@ -1,6 +1,5 @@
 #music-library-profile.music-wave-active > .profile-library-header,
-#sheet[open]:has(#music-library-profile.music-wave-active) > #dismiss,
-#sheet.native-profile-back .music-wave-header > button { display:none; }
+#sheet[open]:has(#music-library-profile.music-wave-active) > #dismiss { display:none; }
 
 @property --wave-hue {
   syntax:"<number>";
@@ -157,7 +156,7 @@
   touch-action:manipulation;
   -webkit-tap-highlight-color:transparent;
 }
-#sheet .music-wave .music-wave-surface:disabled { opacity:1; }
+#sheet .music-wave .music-wave-surface:disabled { opacity:1; pointer-events:none; }
 #sheet .music-wave .music-wave-surface:focus-visible {
   outline:2px solid var(--wave-ink);
   outline-offset:6px;

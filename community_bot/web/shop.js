@@ -353,6 +353,7 @@ window.NoraShop=(()=>{
   function goBack(dialog,{swiped=false,scrollY=0}={}){
     if(backBlocked())return;
     if(dialog){
+      if(swiped&&dialog===profileDialog&&window.NoraProfileTrack?.back({animate:false}))return;
       // Respect each dialog's Escape handler, including busy confirmations.
       if(dialog.requestClose)dialog.requestClose();
       else if(dialog.dispatchEvent(new Event('cancel',{cancelable:true})))dialog.close();

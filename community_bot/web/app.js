@@ -1498,7 +1498,7 @@ window.NoraPrefix = p => {
 (() => {
   const app = $('#app'), player = $('#sheet'), mini = $('#nora-mini-player');
   const excluded = 'input,textarea,select,video,audio,canvas,[contenteditable]:not([contenteditable="false"]),[data-no-swipe]';
-  const backExcluded = '#nora-mini-player,.nora-now-playing-art,.nora-now-head,.staff-chat-bubble,.pc-item-turn';
+  const backExcluded = '#nora-mini-player,.staff-chat-bubble,.pc-item-turn';
   const curve = 'cubic-bezier(.22,.72,.25,1)';
   let touch = null, settling = false, suppressUntil = 0, pageSwipe = null, trackMotion = null;
   const full = () => player.open && !!player.querySelector('#nora-now-playing');
@@ -1750,8 +1750,9 @@ window.NoraPrefix = p => {
       kind = 'back';
     } else if (full() && player.contains(target)) {
       surface = target.closest('.nora-now-playing-art');
-      if (!surface && !target.closest('.nora-now-head')) return;
-      kind = 'close';
+      if (surface || target.closest('.nora-now-head')) kind = 'close';
+      else if (back) kind = 'back';
+      else return;
     } else if (miniReady() && mini.contains(target)) {
       surface = mini;
       kind = 'open';
@@ -1762,8 +1763,8 @@ window.NoraPrefix = p => {
     else return;
     touch = {kind, surface, id:p.identifier, x:p.clientX, y:p.clientY, start:performance.now(),
       from:tab, locked:false, offset:0, dy:0, dx:0, frame:0};
-    if (kind === 'back') Object.assign(touch, {
-      dialog, inBounds, href: location.href,
+    if (back) Object.assign(touch, {
+      back, dialog, inBounds, href: location.href,
       sheetContent: dialog === player && $('#sheet-content').firstElementChild,
     });
   }
@@ -1783,6 +1784,8 @@ window.NoraPrefix = p => {
       const horizontal = Math.abs(dx) > Math.abs(dy) * 1.25;
       const vertical = Math.abs(dy) > Math.abs(dx) * 1.25;
       if (!horizontal && !vertical) return;
+      // Own horizontal gestures in music keep their leftward action. Rightward is Back.
+      if (horizontal && dx > 0 && t.back && backReady(t)) t.kind = 'back';
       if (t.kind === 'back' && horizontal && dx < 0 && t.inBounds && pageReady()) t.kind = 'page';
       if (t.kind === 'page' && horizontal && dx > 0 && pageReady() && neighbor(1)) {
         t.kind = 'back';

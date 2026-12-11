@@ -108,6 +108,66 @@ try {
   await swipe({x: 175, modal:'#sheet'});
   assert.equal(await page.locator('#sheet').evaluate(el => el.open), false);
 
+  const musicTracks = ['fixture-first', 'fixture-second'].map(id => ({
+    id, revision:'one', title:id, artist:'Fixture', duration:30,
+  }));
+  // Silent PCM keeps the gesture test independent of streaming or catalog services.
+  const silence = Buffer.alloc(44 + 30 * 8000);
+  silence.write('RIFF', 0);
+  silence.writeUInt32LE(silence.length - 8, 4);
+  silence.write('WAVEfmt ', 8);
+  silence.writeUInt32LE(16, 16);
+  silence.writeUInt16LE(1, 20);
+  silence.writeUInt16LE(1, 22);
+  silence.writeUInt32LE(8000, 24);
+  silence.writeUInt32LE(8000, 28);
+  silence.writeUInt16LE(1, 32);
+  silence.writeUInt16LE(8, 34);
+  silence.write('data', 36);
+  silence.writeUInt32LE(silence.length - 44, 40);
+  silence.fill(128, 44);
+  await page.route('**/api/music-library', route => route.fulfill({json:{tracks:musicTracks}}));
+  await page.route('**/api/music-library/wave*', route => route.fulfill({json:{tracks:[],artists:[]}}));
+  await page.route('**/api/music-library/fixture-*', route => route.fulfill(
+    new URL(route.request().url()).searchParams.has('check') ? {status:204} : {body:silence,contentType:'audio/wav'},
+  ));
+  const library = page.locator('#music-library-profile');
+  const wave = page.locator('[data-music-wave]');
+  const fromCenter = async locator => locator.evaluate(el => {
+    const r = el.getBoundingClientRect();
+    return {x:r.x+r.width/2,y:r.y+r.height/2};
+  });
+  await page.evaluate(() => NoraProfileTrack.showLibrary());
+  const libraryCenter = await fromCenter(library.locator('.profile-library-header h2'));
+  await swipe({...libraryCenter, dx:-145});
+  await library.locator('[data-music-tab=mine][aria-pressed=true]').waitFor();
+  await swipe({...libraryCenter, modal:'#sheet'});
+  await library.locator('[data-music-tab=home][aria-pressed=true]').waitFor();
+
+  await library.locator('[data-track-toggle]').first().tap();
+  await page.locator('#nora-mini-player [data-mini-open]').tap();
+  const art = page.locator('.nora-now-playing-art');
+  await art.waitFor();
+  await page.waitForFunction(() => !document.querySelector('#sheet').getAnimations().length);
+  await swipe({...await fromCenter(art), dx:-145});
+  await page.locator('#nora-now-playing h2').getByText('fixture-second', {exact:true}).waitFor();
+  await swipe({...await fromCenter(art), modal:'#sheet'});
+  await library.waitFor();
+  await page.locator('#nora-now-playing').waitFor({state:'detached'});
+
+  const waveCard = library.locator('[data-music-go=wave]');
+  await waveCard.tap();
+  await wave.waitFor();
+  assert.equal(await wave.locator('[data-wave-like]').isDisabled(), true);
+  await swipe({...await fromCenter(wave.locator('[data-wave-like]')), modal:'#sheet'});
+  await wave.waitFor({state:'hidden'});
+  await waveCard.tap();
+  await page.locator('#sheet.native-profile-back [data-wave-back]').tap();
+  await wave.waitFor({state:'hidden'});
+  assert.equal(await library.isVisible(), true);
+  await swipe({...libraryCenter, modal:'#sheet'});
+  assert.equal(await page.locator('#sheet').evaluate(el => el.open), false);
+
   await page.evaluate(() => {
     sheet('<details><summary>Выбор</summary></details><button id="pay">Подтвердить</button>');
     $('#pay').onclick = () => perform('fixture-confirm', {});
@@ -152,7 +212,7 @@ try {
   await swipe({x: from.x + from.width/2, y: from.y + from.height/2, dx: to.x - from.x, dy: to.y - from.y});
   await page.locator('.nch-history').getByText('e4', {exact: false}).first().waitFor();
   assert.deepEqual(errors, []);
-  console.log('PASS center and edge swipes, full destination preview, scroll restoration, dialogs, haptics and games');
+  console.log('PASS center and edge swipes, previews, scroll restoration, dialogs, music, Wave, haptics and games');
 } finally {
   await browser.close();
 }
