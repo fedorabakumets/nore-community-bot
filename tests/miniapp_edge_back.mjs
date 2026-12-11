@@ -24,7 +24,7 @@ try {
   page.setDefaultTimeout(10000);
   const touch = await page.context().newCDPSession(page);
   const backLayer = page.locator('.nora-swipe-viewport[data-back], .nora-back-dialog, .music-wave-back-active, .nora-player-back-preview');
-  async function swipe({x=8, y=240, dx=155, dy=0, cancel=false, slow=false, reveal, modal, wavePreview=false, playerPreview, communityPreview=false} = {}) {
+  async function swipe({x=8, y=240, dx=155, dy=0, cancel=false, slow=false, reveal, modal, wavePreview=false, playerPreview, communityPreview=false, tabPreview} = {}) {
     const send = (type, touchPoints) => touch.send('Input.dispatchTouchEvent', {type, touchPoints});
     await send('touchStart', [{x, y}]);
     for (let step=1; step<=5; step++) {
@@ -58,6 +58,10 @@ try {
       await behind.locator(playerPreview).waitFor();
       assert.equal(await behind.evaluate(el=>el.inert), true);
       assert.equal(await page.locator('#nora-now-playing').isVisible(), true);
+    }
+    if (tabPreview) {
+      await page.locator('.nora-swipe-viewport:not([data-back]) > main[data-screen="' + tabPreview + '"]').waitFor();
+      assert.equal(await backLayer.count(), 0, 'Main tabs use the pager in both directions');
     }
     if (communityPreview) {
       const community = page.locator('#nora-swipe-preview[data-screen=community]');
@@ -112,13 +116,17 @@ try {
   assert.equal(new URL(page.url()).searchParams.has('category'), false);
   await swipe({x: 170, reveal:'community'});
   await screen('community');
-  await swipe({x: 170, y: 85, reveal:'home'});
+  await swipe({x: 120, y: 85, dx:185, tabPreview:'home'});
   await screen('home');
-  await swipe({x: 310, y: 240, dx: -185, communityPreview:true});
+  await swipe({x: 310, y: 240, dx:-185, tabPreview:'community', communityPreview:true});
   await screen('community');
   await page.evaluate(() => goToTab('lk'));
-  await swipe({x: 170, y: 240, reveal:'community', communityPreview:true});
+  await swipe({x: 160, y: 240, dx:185, tabPreview:'community', communityPreview:true});
   await screen('community');
+  await page.evaluate(() => goToTab('lk'));
+  await swipe({x: 8, y: 210, reveal:'home'});
+  await screen('home');
+  await page.evaluate(() => goToTab('community'));
 
   await page.evaluate(() => {
     sheet('<h2>Проверка</h2><button>Готово</button>');

@@ -1537,7 +1537,7 @@ window.NoraPrefix = p => {
     (!t.dialog || (t.dialog.open && t.dialog.contains(document.activeElement))) &&
     (!t.sheetContent || t.sheetContent === $('#sheet-content').firstElementChild) &&
     (!t.layers || t.layers.isActive()) &&
-    (t.tabBack ? pageReady() && neighbor(1) === t.tabBack : window.NoraShop?.canSwipeBack(t.dialog));
+    window.NoraShop?.canSwipeBack(t.dialog);
   const backShift = (t, offset) => {
     const travel = t.layers ? Math.min(16, t.width * .04) : t.width * .22;
     return (offset / t.width - 1) * travel;
@@ -1549,7 +1549,7 @@ window.NoraPrefix = p => {
   const backLayers = t => t.layers || {front:app, behind:preview};
   function prepareBack(t) {
     if (!t.dialog) {
-      const {view, variant} = t.tabBack ? {view:t.tabBack} : window.NoraShop.backRoute();
+      const {view, variant} = window.NoraShop.backRoute();
       t.scrollY = viewScroll.get(viewKey(view, variant)) || 0;
       if (!navReducedMotion.matches) {
         preview.dataset.screen = view;
@@ -1623,8 +1623,7 @@ window.NoraPrefix = p => {
       if (commit && backReady(t)) {
         uiHaptic('soft');
         const options = {swiped:true, scrollY:t.scrollY};
-        if (t.tabBack) goToTab(t.tabBack, undefined, true, options);
-        else if (window.NoraShop.goBack(t.dialog, options)) return;
+        if (window.NoraShop.goBack(t.dialog, options)) return;
       }
       cancelPageSwipe();
     };
@@ -1772,13 +1771,13 @@ window.NoraPrefix = p => {
       kind = 'open';
     } else if (player.open && inBounds && !scrollsSideways && (surface = target.closest('.music-discovery'))?.musicSwipe) {
       kind = 'library';
-    } else if (back) kind = 'back';
-    else if (pageReady() && app.contains(target) && inBounds && !scrollsSideways) kind = 'page';
+    } else if (pageReady() && app.contains(target) && inBounds && !scrollsSideways) kind = 'page';
+    else if (back) kind = 'back';
     else return;
     touch = {kind, surface, id:p.identifier, x:p.clientX, y:p.clientY, start:performance.now(),
       from:tab, locked:false, offset:0, dy:0, dx:0, frame:0};
-    if (back) Object.assign(touch, {
-      back, dialog, inBounds, href: location.href,
+    if (back && kind !== 'page') Object.assign(touch, {
+      back, dialog, href: location.href,
       sheetContent: dialog === player && $('#sheet-content').firstElementChild,
     });
   }
@@ -1800,12 +1799,6 @@ window.NoraPrefix = p => {
       if (!horizontal && !vertical) return;
       // Own horizontal gestures in music keep their leftward action. Rightward is Back.
       if (horizontal && dx > 0 && t.back && backReady(t)) t.kind = 'back';
-      if (t.kind === 'back' && horizontal && dx < 0 && t.inBounds && pageReady()) t.kind = 'page';
-      if ((t.kind === 'page' || t.kind === 'back') && horizontal && dx > 0 && pageReady() && neighbor(1)) {
-        t.kind = 'back';
-        t.tabBack = neighbor(1);
-        t.href = location.href;
-      }
       if (t.kind === 'back' && !(horizontal && dx > 0 && backReady(t))) { touch = null; return; }
       if (horizontal && t.surface && (t.kind === 'open' || t.kind === 'close')) t.kind = 'track';
       if ((t.kind === 'page' && (!horizontal || !pageReady())) ||
