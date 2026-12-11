@@ -168,8 +168,9 @@ try {
   await swipe({...await fromCenter(art), dx:-145});
   await page.locator('#nora-now-playing h2').getByText('fixture-second', {exact:true}).waitFor();
   await swipe({...await fromCenter(art), playerPreview:'[data-music-cards]', cancel:true});
+  await swipe({...await fromCenter(art), dx:0, dy:28, slow:true, playerPreview:'[data-music-cards]'});
   assert.equal(await art.isVisible(), true);
-  await swipe({...await fromCenter(art), playerPreview:'[data-music-cards]'});
+  await swipe({...await fromCenter(art), dx:0, dy:150, playerPreview:'[data-music-cards]'});
   await library.waitFor();
   await page.locator('#nora-now-playing').waitFor({state:'detached'});
 
@@ -178,7 +179,7 @@ try {
   await waveCard.tap();
   await wave.waitFor();
   await page.evaluate(() => NoraProfileTrack.openNowPlaying({animatePanel:false}));
-  await swipe({...await fromCenter(art), playerPreview:'[data-music-wave]'});
+  await swipe({...await fromCenter(art), dx:0, dy:120, playerPreview:'[data-music-wave]'});
   await wave.waitFor();
   assert.equal(await wave.locator('[data-wave-like]').isDisabled(), true);
   const waveScroll = await page.locator('#sheet-content').evaluate(el => {

@@ -1729,8 +1729,8 @@ window.NoraPrefix = p => {
   }
   function movePlayer(t, dy) {
     t.offset = Math.max(0, Math.min(t.height, t.kind === 'open' ? t.origin + dy : dy));
-    shift(player, 0, t.offset);
-    shade(t.offset, t.height);
+    shift(t.layers?.front || player, 0, t.offset);
+    if (!t.layers) shade(t.offset, t.height);
   }
   function openFromMini(miniTop) {
     window.NoraProfileTrack?.openNowPlaying({animatePanel:false});
@@ -1828,13 +1828,17 @@ window.NoraPrefix = p => {
         if (!t.dialog && !navReducedMotion.matches) document.documentElement.classList.add('nora-page-swiping');
         if (t.kind === 'back') prepareBack(t);
       } else if (t.kind === 'open' || t.kind === 'close') {
-        player.classList.add('nora-player-dragging');
+        if (t.kind === 'close') {
+          t.height = Math.max(1, player.offsetHeight);
+          if (!navReducedMotion.matches) t.layers = player.querySelector('#nora-now-playing')?.previewMusicBack?.();
+        }
+        if (!t.layers) player.classList.add('nora-player-dragging');
         if (t.kind === 'open') {
           const opened = openFromMini(mini.getBoundingClientRect().top);
           if (!opened) { resetPlayer(); touch = null; return; }
           Object.assign(t, opened);
           movePlayer(t, dy);
-        } else t.height = Math.max(1, player.offsetHeight);
+        }
       }
     }
     if (event.cancelable) event.preventDefault();
@@ -1899,13 +1903,19 @@ window.NoraPrefix = p => {
       const close = t.kind === 'close'
         ? passed(t.dy, Math.min(104,t.height * .18))
         : !passed(-t.dy, Math.min(105,t.height * .18));
-      if (!full()) { resetPlayer(); done(); return; }
+      if (!full()) { t.layers?.clear(); resetPlayer(); done(); return; }
       const end = close ? t.height + 12 : 0;
-      shade(end, t.height);
+      if (!t.layers) shade(end, t.height);
       // Vertical movement settles from the exact dragged position.
-      animate(player, 0, t.offset, 0, end, 300, () => {
+      const front = t.layers?.front || player;
+      animate(front, 0, t.offset, 0, end, 300, () => {
         resetPlayer();
-        if (close && full() && !window.NoraProfileTrack?.closeNowPlaying?.()) player.close();
+        if (close && full() && (!t.layers || t.layers.isActive()) &&
+            !window.NoraProfileTrack?.closeNowPlaying?.()) player.close();
+        if (t.layers) {
+          front.style.removeProperty('transform');
+          t.layers.clear();
+        }
         done();
       });
     }
