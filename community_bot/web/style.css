@@ -5901,6 +5901,22 @@ body:has(#app[data-screen="poker"]) :is(#nav,#nora-mini-player,#scroll-jump){dis
 #sheet:has(#nora-now-playing) > #nora-mini-player:not([hidden]) {
   position:absolute; bottom:0; opacity:0!important; pointer-events:none; animation:none;
 }
+#sheet[open].nora-player-back-active:has(#nora-now-playing) {
+  inset:0; height:100dvh; padding:0; border-radius:0; overflow:hidden;
+  animation:none; background:var(--poster-bg, #111013);
+}
+#sheet.nora-player-back-active::before { display:none; }
+#sheet[open].nora-player-back-active:has(#music-library-profile) > #sheet-content {
+  position:absolute; z-index:2; inset:var(--player-back-top) 0 0;
+  box-sizing:border-box; width:100%; max-width:none; height:auto; margin:0;
+  padding:var(--player-back-padding) var(--player-back-inset) 0;
+  background:var(--nora-background, #111013); border-radius:24px 24px 0 0;
+  box-shadow:-10px 0 26px rgb(0 0 0 / .24);
+}
+.nora-player-back-preview {
+  position:absolute; inset:0; overflow:hidden; pointer-events:none;
+}
+.nora-player-back-preview > #music-library-profile { max-width:520px; margin-inline:auto; }
 /* The handle and cover own gestures; the rest of the sheet can scroll. */
 .nora-now-playing-art {touch-action:none;}
 #sheet:has(#nora-now-playing) input[type="range"] {touch-action:pan-y;}

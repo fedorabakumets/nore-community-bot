@@ -1562,7 +1562,7 @@ window.NoraPrefix = p => {
         app.classList.add('nora-back-outgoing');
       }
     } else if (!navReducedMotion.matches) {
-      t.layers = t.sheetContent?.previewWaveBack?.();
+      t.layers = t.sheetContent?.previewMusicBack?.();
       if (!t.layers) t.dialog.classList.add('nora-back-dialog');
     }
   }

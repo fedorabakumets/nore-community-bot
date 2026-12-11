@@ -901,7 +901,7 @@ window.NoraProfileTrack = (() => {
       setMode('home', {animate});
       return true;
     };
-    panel.previewWaveBack = () => {
+    panel.previewMusicBack = () => {
       if (mode !== 'wave') return null;
       const scrollTop = scroller.scrollTop;
       const padding = getComputedStyle(panel).padding;
@@ -1311,7 +1311,7 @@ window.NoraProfileTrack = (() => {
   let visibleLibrary = null;
   function updateLibraryVisibility() {
     const dialog = $('#sheet');
-    const panel = !document.hidden && dialog.open && dialog.querySelector('#music-library-profile');
+    const panel = !document.hidden && dialog.open && $('#sheet-content > #music-library-profile');
     if (panel === visibleLibrary) return;
     visibleLibrary?.dispatchEvent?.(new Event('music-library-hidden'));
     visibleLibrary = panel || null;
@@ -1411,8 +1411,8 @@ window.NoraProfileTrack = (() => {
 
   function syncMiniHost() {
     const dialog = $('#sheet');
-    const library = dialog.open && dialog.querySelector('#music-library-profile');
     const full = dialog.open && dialog.querySelector('#nora-now-playing');
+    const library = dialog.open && !full && dialog.querySelector('#music-library-profile');
     const docked = Boolean(library && active);
     mini.inert = Boolean(full && !dialog.classList.contains('nora-player-dragging'));
     const wasDocked = dialog.classList.contains('music-mini-docked');
@@ -1901,7 +1901,7 @@ window.NoraProfileTrack = (() => {
   function openNowPlaying({animatePanel = true, trackChanged = false} = {}) {
     const state = active;
     if (!state || closeMotion) return;
-    const dialog = $('#sheet'), library = dialog.querySelector('#music-library-profile');
+    const dialog = $('#sheet'), library = $('#sheet-content > #music-library-profile');
     if (dialog.open && library) {
       const focus = document.activeElement;
       playerReturn = {panel:library, libraryReturn, scrollTop:$('#sheet-content').scrollTop,
@@ -1929,6 +1929,32 @@ window.NoraProfileTrack = (() => {
         '<button type="button" class="nora-mini-share" data-now-share aria-label="' + t("Поделиться треком в чате") + '">' +
         icon('send', 'nora-mini-send') + icon('check', 'nora-mini-sent') + '</button></div></section>', {animate:false});
     const panel = $('#nora-now-playing');
+    panel.previewMusicBack = () => {
+      const saved = playerReturn;
+      if (!saved) return null;
+      const front = $('#sheet-content');
+      const sheetRect = dialog.getBoundingClientRect(), contentRect = front.getBoundingClientRect();
+      const behind = document.createElement('div');
+      behind.className = 'nora-player-back-preview';
+      behind.inert = true;
+      behind.setAttribute('aria-hidden', 'true');
+      dialog.style.setProperty('--player-back-top', sheetRect.top + 'px');
+      dialog.style.setProperty('--player-back-padding', Math.max(0, contentRect.top - sheetRect.top) + 'px');
+      dialog.style.setProperty('--player-back-inset', contentRect.left + 'px');
+      dialog.classList.add('nora-player-back-active');
+      behind.append(saved.panel);
+      front.after(behind);
+      behind.scrollTop = saved.scrollTop;
+      return {
+        front, behind,
+        isActive:() => playerReturn === saved && panel.isConnected,
+        clear() {
+          behind.remove();
+          dialog.classList.remove('nora-player-back-active');
+          for (const prop of ['top', 'padding', 'inset']) dialog.style.removeProperty('--player-back-' + prop);
+        },
+      };
+    };
     if (!trackChanged) {
       $('#sheet').scrollTop = 0;
       $('#sheet-content').scrollTop = 0;
