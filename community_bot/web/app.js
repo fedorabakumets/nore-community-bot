@@ -488,12 +488,39 @@ function mountBarricade() {
 
 const mainTabScreens = {
   home: () => window.NoraHome?.screen(),
-  shop: () => window.NoraShop?.screen(),
+  shop: category => window.NoraShop?.screen(category),
   community: () => window.NoraCommunity?.screen(),
-  events: () => window.NoraEvents?.screen(),
-  lk: () => profileScreen(data.user)
+  events: variant => window.NoraEvents?.screen(variant === 'list'),
+  lk: () => profileScreen(data.user),
+  commands: () => window.NoraCommands?.screen(),
+  staffchat: () => window.NoraStaffChat?.screen() || ("<section class=\"nora-staff-chat\"><h1>" + NoraI18n.html("Чат Норы") + "</h1><p class=\"sub\">" + NoraI18n.html("Экран чата не загрузился. Закрой и заново открой Нору.") + "</p><button type=\"button\" data-tab=\"community\" class=\"secondary\">" + NoraI18n.html("Назад") + "</button></section>"),
+  admin: () => window.NoraAdmin?.render() || ("<p>" + NoraI18n.html("Открываем админ-панель…") + "</p>"),
+  wallet: () => window.NoraCabinet?.walletScreen(),
+  pet: () => window.NoraPet?.screen(),
+  history: () => window.NoraCabinet?.historyScreen(),
+  notices: () => window.NoraCabinet?.noticesScreen(),
 };
+function viewContent(view, variant) {
+  if (Object.hasOwn(mainTabScreens, view)) return mainTabScreens[view](variant) || '';
+  if (window.NoraSea?.handles(view)) return NoraSea.screen(view);
+  if (window.NoraInteractive?.handles(view)) return NoraInteractive.screen(view);
+  return '';
+}
 const screenHTML = content => `${demo?("<div class=\"demo\">" + NoraI18n.html("Демонстрация · пример данных, покупки отключены") + "</div>"):''}${content}`;
+const viewKey = (view, variant) => view + ':' + (variant ?? '');
+const viewScroll = new Map();
+let renderedViewKey;
+function rememberViewScroll() {
+  const variant = tab === 'shop' ? window.NoraShop?.currentCategory() :
+    tab === 'events' ? (window.NoraEvents?.editorOpen() ? 'editor' : 'list') : null;
+  const key = viewKey(tab, variant);
+  if (renderedViewKey && key !== renderedViewKey && !routeMotionExcluded.has($('#app').dataset.screen)) {
+    viewScroll.delete(renderedViewKey);
+    viewScroll.set(renderedViewKey, window.scrollY);
+    if (viewScroll.size > 12) viewScroll.delete(viewScroll.keys().next().value);
+  }
+  renderedViewKey = key;
+}
 let cancelPageSwipe, pageTouchInProgress;
 
 function renderAppPreview() {
@@ -542,22 +569,15 @@ function renderAppPreview() {
 
 let renderedProfile = null;
 let unoInviteCode;
-function render(swiped = false){if(!data)return;applyProfileTheme(data.profile);if(data.onboarding){showApplication(data.onboarding);return}if(data.preview){renderAppPreview();return}if (tab === 'dice' && data.beta_games_available !== true) tab='games';if(tab==='uno' && data.uno_available!==true)tab='games';if(profileTabLocked(tab))tab='lk';window.NoraCabinet?.syncHistory();window.NoraShop?.preloadSeasonal();window.NoraPeople?.start();const u=data.user,name=u.profile_name||u.telegram_name||NoraI18n.t("Друг");let content=Object.hasOwn(mainTabScreens,tab)?mainTabScreens[tab]()||'':'';
-if(tab==='commands')content=NoraCommands.screen();
-if(tab==='staffchat')content=window.NoraStaffChat?.screen()||("<section class=\"nora-staff-chat\"><h1>" + NoraI18n.html("Чат Норы") + "</h1><p class=\"sub\">" + NoraI18n.html("Экран чата не загрузился. Закрой и заново открой Нору.") + "</p><button type=\"button\" data-tab=\"community\" class=\"secondary\">" + NoraI18n.html("Назад") + "</button></section>");
-if(tab==='admin')content=window.NoraAdmin?.render()||("<p>" + NoraI18n.html("Открываем админ-панель…") + "</p>");
-if(tab==='wallet')content=window.NoraCabinet?.walletScreen()||'';
-if(tab==='pet')content=window.NoraPet?.screen()||'';
+function render(swiped = false){if(!data)return;applyProfileTheme(data.profile);if(data.onboarding){showApplication(data.onboarding);return}if(data.preview){renderAppPreview();return}if (tab === 'dice' && data.beta_games_available !== true) tab='games';if(tab==='uno' && data.uno_available!==true)tab='games';if(profileTabLocked(tab))tab='lk';window.NoraCabinet?.syncHistory();window.NoraShop?.preloadSeasonal();window.NoraPeople?.start();const u=data.user,name=u.profile_name||u.telegram_name||NoraI18n.t("Друг");let content=viewContent(tab);
 if(tab==='barricade')content=("<section id=\"barricade-root\"><p class=\"sub\">" + NoraI18n.html("Открываем Баррикаду…") + "</p></section>");
 if(tab==='dot')content=window.NoraDot?.screen()||("<p>" + NoraI18n.html("DOT не загрузилась. Открой Нору заново.") + "</p>");
 if(tab==='uno')content='<section id="uno-root" aria-label="UNO"><p class="sub">UNO…</p></section>';
 if(tab==='dice')content='<section id="dice-root"><p class="sub">DICE…</p></section>';
 if(tab==='poker')content=("<section id=\"poker-root\"><p class=\"sub\">" + NoraI18n.html("Открываем стол…") + "</p></section>");
 if(tab==='durak')content=("<section id=\"durak-root\"><p class=\"sub\">" + NoraI18n.html("Открываем карточный стол…") + "</p></section>");
-if(tab==='history')content=window.NoraCabinet?.historyScreen()||'';
-if(tab==='notices')content=window.NoraCabinet?.noticesScreen()||'';
-if(window.NoraSea?.handles(tab))content=NoraSea.screen(tab);else if(window.NoraInteractive?.handles(tab))content=NoraInteractive.screen(tab);
 const app=$('#app'), html=screenHTML(content);
+rememberViewScroll();
 if(tab!=='pet'){window.NoraPetSendoff?.leave();window.NoraPetSendoff?.closeReunion();}
 const winterFocus = document.activeElement?.closest('[data-winter-action]');
 const sameProfile = tab === 'lk' && app.dataset.screen === 'lk' && renderedProfile === html;
@@ -706,7 +726,7 @@ function bookEvent(button) {
   sheet(`<span class="eyebrow">${NoraI18n.html("Встретимся?")}</span><h2>${esc(event.title)}</h2><p class="sub">${event.price?NoraI18n.t("Стоимость билета"):NoraI18n.t("Участие бесплатное")}</p><div class="amount">${event.price?number(event.price)+' 🍪':'0 🍪'}</div><button class="primary" id="pay">${event.price?NoraI18n.t("Подтвердить оплату"):NoraI18n.t("Подтвердить участие")}</button>`);
   $('#pay').onclick = () => perform('events/join', payload);
 }
-function goToTab(next, prepare, refreshAfter = false, {swiped = false, dock = false, after} = {}) {
+function goToTab(next, prepare, refreshAfter = false, {swiped = false, dock = false, after, scrollY = 0} = {}) {
   if (data?.preview) {
     if (next === 'home') return;
     $('#complete-pre-profile')?.click();
@@ -727,7 +747,7 @@ function goToTab(next, prepare, refreshAfter = false, {swiped = false, dock = fa
     tab = next;
     NoraShop.tabChanged(tab, from);
     render(swiped);
-    window.scrollTo(0, 0);
+    window.scrollTo({top: scrollY, behavior:'instant'});
     if (next === 'notices') window.NoraCabinet?.refreshCurrent();
     if ((dock || swiped) && navSection(from) !== navSection(tab)) {
       uiHaptic('selection');
@@ -1513,26 +1533,43 @@ window.NoraPrefix = p => {
   preview.id = 'nora-swipe-preview';
   previewViewport.append(preview);
 
-  const backCue = document.createElement('div');
-  backCue.className = 'nora-edge-back-cue';
-  backCue.setAttribute('aria-hidden', 'true');
   const backReady = t => !blocked() && t.from === tab && t.href === location.href &&
     (!t.dialog || (t.dialog.open && t.dialog.contains(document.activeElement))) &&
     (!t.sheetContent || t.sheetContent === $('#sheet-content').firstElementChild) &&
-    window.NoraShop?.canSwipeBack(t.dialog);
-  function clearBack(t) {
-    backCue.remove();
+    (t.tabBack ? pageReady() && neighbor(1) === t.tabBack : window.NoraShop?.canSwipeBack(t.dialog));
+  const backShift = (t, offset) => (offset - t.width) * .22;
+  const backShade = (t, offset) => 1 - offset / t.width;
+  const slideAcross = (el, from, to, timing) => el.animate([
+    {transform: `translate3d(${from}px,0,0)`}, {transform: `translate3d(${to}px,0,0)`}
+  ], timing);
+  function prepareBack(t) {
     if (!t.dialog) {
-      app.style.removeProperty('transform');
-      document.documentElement.classList.remove('nora-page-swiping');
+      const {view, variant} = t.tabBack ? {view:t.tabBack} : window.NoraShop.backRoute();
+      t.scrollY = viewScroll.get(viewKey(view, variant)) || 0;
+      if (!navReducedMotion.matches) {
+        preview.dataset.screen = view;
+        preview.innerHTML = screenHTML(viewContent(view, variant));
+        preview.style.top = -t.scrollY + 'px';
+        paintOwnAvatar(preview);
+        previewViewport.dataset.back = '';
+        previewViewport.hidden = false;
+        app.after(previewViewport);
+        app.classList.add('nora-back-outgoing');
+      }
+    } else if (!navReducedMotion.matches) {
+      t.dialog.classList.add('nora-back-dialog');
     }
   }
   function drawBack(t) {
-    const progress = Math.max(0, Math.min(1, t.dx / t.limit));
-    t.offset = Math.max(0, Math.min(t.dx * .65, 92));
-    backCue.style.setProperty('--back-progress', String(progress));
-    backCue.classList.toggle('is-ready', progress === 1);
-    if (!t.dialog) shift(app, t.offset, 0);
+    t.offset = Math.max(0, Math.min(t.dx, t.width));
+    if (navReducedMotion.matches) return;
+    if (t.dialog) {
+      t.dialog.style.setProperty('--back-offset', t.offset + 'px');
+      t.dialog.style.setProperty('--back-shade', backShade(t, t.offset));
+    } else {
+      shift(app, t.offset, 0);
+      shift(preview, backShift(t, t.offset), 0);
+    }
   }
 
   // Keep the content mounted through the touch and the WebView's scroll momentum.
@@ -1541,23 +1578,63 @@ window.NoraPrefix = p => {
   pageTouchInProgress = () => touch?.kind === 'page' || touch?.kind === 'back' || Boolean(pageSwipe) ||
     window.NoraPortrait?.isPanning() || performance.now() - lastPageScroll < 150;
   cancelPageSwipe = () => {
-    if (touch?.kind === 'back') {
-      cancelAnimationFrame(touch.frame);
-      if (touch.locked) clearBack(touch);
-      touch = null;
-    }
-    if (touch?.kind === 'page') touch = null;
+    if (touch?.kind === 'page' || touch?.kind === 'back') touch = null;
     if (!pageSwipe) return;
     cancelAnimationFrame(pageSwipe.frame);
     pageSwipe.animations?.forEach(animation => animation.cancel());
+    const dialog = pageSwipe.dialog;
+    if (dialog) {
+      dialog.classList.remove('nora-back-dialog', 'nora-back-dialog-settling');
+      dialog.style.removeProperty('--back-offset');
+      dialog.style.removeProperty('--back-shade');
+    }
     pageSwipe = null;
     previewViewport.remove();
+    delete previewViewport.dataset.back;
     preview.replaceChildren();
     preview.dataset.screen = '';
+    preview.style.removeProperty('top');
+    app.classList.remove('nora-back-outgoing');
     app.style.removeProperty('transform');
     document.documentElement.classList.remove('nora-page-swiping');
     settling = false;
   };
+  function settleBack(t, cancelled) {
+    const velocity = performance.now() - t.sampleAt < 90 ? t.velocity : 0;
+    const distance = Math.min(112, t.width * .28);
+    const commit = !cancelled && backReady(t) && t.dx > Math.abs(t.dy) * 1.25 &&
+      (t.dx >= distance || (t.dx >= 38 && t.dx + velocity * 140 >= distance && velocity > .3));
+    const end = commit ? t.width : 0;
+    const complete = () => {
+      if (pageSwipe !== t) return;
+      if (commit && backReady(t)) {
+        uiHaptic('soft');
+        const options = {swiped:true, scrollY:t.scrollY};
+        if (t.tabBack) goToTab(t.tabBack, undefined, true, options);
+        else if (window.NoraShop.goBack(t.dialog, options)) return;
+      }
+      cancelPageSwipe();
+    };
+    if (navReducedMotion.matches || typeof app.animate !== 'function' || t.offset === end) {
+      complete();
+      return;
+    }
+    if (t.dialog) {
+      t.dialog.classList.add('nora-back-dialog-settling');
+      t.dialog.style.setProperty('--back-shade', backShade(t, end));
+    }
+    const duration = commit ? Math.max(165, Math.min(275, 160 + (end - t.offset) * .28)) : 220;
+    const timing = {duration, easing: curve, fill:'forwards'};
+    if (t.dialog) {
+      t.animations = [t.dialog.animate([{translate: t.offset + 'px 0'}, {translate: end + 'px 0'}], timing)];
+    } else {
+      t.animations = [
+        slideAcross(app, t.offset, end, timing),
+        slideAcross(preview, backShift(t, t.offset), backShift(t, end), timing),
+      ];
+    }
+    Promise.all(t.animations.map(animation => animation.finished)).then(complete, complete);
+  }
 
   function movePage(t, dx) {
     const direction = Math.sign(dx);
@@ -1600,14 +1677,11 @@ window.NoraPrefix = p => {
     }
     const remaining = Math.abs(end - t.offset);
     const duration = Math.min(340, Math.max(180, 160 + remaining * .45));
-    const slide = (el, from, to) => el.animate([
-      {transform: `translate3d(${from}px,0,0)`},
-      {transform: `translate3d(${to}px,0,0)`}
-    ], {duration, easing: 'cubic-bezier(.22,.72,.28,1)', fill: 'forwards'});
-    t.animations = [slide(app, t.offset, end)];
+    const timing = {duration, easing:'cubic-bezier(.22,.72,.28,1)', fill:'forwards'};
+    t.animations = [slideAcross(app, t.offset, end, timing)];
     if (!previewViewport.hidden && previewViewport.isConnected) {
       const base = -direction * t.width;
-      t.animations.push(slide(preview, base + t.offset, base + end));
+      t.animations.push(slideAcross(preview, base + t.offset, base + end, timing));
     }
     Promise.all(t.animations.map(animation => animation.finished)).then(complete, complete);
   }
@@ -1667,9 +1741,12 @@ window.NoraPrefix = p => {
     let kind, surface;
     const inBounds = !atBackSwipeEdge(p.clientX) && p.clientX < innerWidth - 22;
     const dialog = target.closest('dialog[open]');
-    if (atBackSwipeEdge(p.clientX) && !blocked() && !target.closest(backExcluded) &&
+    const scrollsSideways = horizontalScroller(target);
+    const back = p.clientX < innerWidth - 22 && !blocked() && !target.closest(backExcluded) &&
+        (dialog?.id !== 'home-story-viewer' || atBackSwipeEdge(p.clientX)) &&
         (dialog || app.contains(target) || target === document.body || target === document.documentElement) &&
-        !horizontalScroller(target) && window.NoraShop?.canSwipeBack(dialog)) {
+        !scrollsSideways && window.NoraShop?.canSwipeBack(dialog);
+    if (back && !inBounds) {
       kind = 'back';
     } else if (full() && player.contains(target)) {
       surface = target.closest('.nora-now-playing-art');
@@ -1678,15 +1755,15 @@ window.NoraPrefix = p => {
     } else if (miniReady() && mini.contains(target)) {
       surface = mini;
       kind = 'open';
-    } else if (player.open && inBounds && (surface = target.closest('.music-discovery'))) {
-      if (!surface.musicSwipe || horizontalScroller(target)) return;
+    } else if (player.open && inBounds && !scrollsSideways && (surface = target.closest('.music-discovery'))?.musicSwipe) {
       kind = 'library';
-    } else if (pageReady() && app.contains(target) && inBounds && !horizontalScroller(target)) kind = 'page';
+    } else if (back) kind = 'back';
+    else if (pageReady() && app.contains(target) && inBounds && !scrollsSideways) kind = 'page';
     else return;
     touch = {kind, surface, id:p.identifier, x:p.clientX, y:p.clientY, start:performance.now(),
       from:tab, locked:false, offset:0, dy:0, dx:0, frame:0};
     if (kind === 'back') Object.assign(touch, {
-      dialog, href: location.href, limit: Math.min(104, innerWidth * .28),
+      dialog, inBounds, href: location.href,
       sheetContent: dialog === player && $('#sheet-content').firstElementChild,
     });
   }
@@ -1706,6 +1783,12 @@ window.NoraPrefix = p => {
       const horizontal = Math.abs(dx) > Math.abs(dy) * 1.25;
       const vertical = Math.abs(dy) > Math.abs(dx) * 1.25;
       if (!horizontal && !vertical) return;
+      if (t.kind === 'back' && horizontal && dx < 0 && t.inBounds && pageReady()) t.kind = 'page';
+      if (t.kind === 'page' && horizontal && dx > 0 && pageReady() && neighbor(1)) {
+        t.kind = 'back';
+        t.tabBack = neighbor(1);
+        t.href = location.href;
+      }
       if (t.kind === 'back' && !(horizontal && dx > 0 && backReady(t))) { touch = null; return; }
       if (horizontal && t.surface && (t.kind === 'open' || t.kind === 'close')) t.kind = 'track';
       if ((t.kind === 'page' && (!horizontal || !pageReady())) ||
@@ -1717,13 +1800,7 @@ window.NoraPrefix = p => {
       t.locked = true;
       trackMotion?.cancel();
       trackMotion = null;
-      if (t.kind === 'back') {
-        routeMotion?.cancel(); routeMotion = null;
-        if (!t.dialog && !navReducedMotion.matches) document.documentElement.classList.add('nora-page-swiping');
-        backCue.style.setProperty('--back-y', Math.max(29, Math.min(innerHeight - 29, t.y)) + 'px');
-        (t.dialog || document.body).append(backCue);
-        drawBack(t);
-      } else if (t.kind === 'page') {
+      if (t.kind === 'page' || t.kind === 'back') {
         routeMotion?.cancel(); routeMotion = null;
         app.classList.remove('app-enter');
         pageSwipe = t;
@@ -1731,7 +1808,8 @@ window.NoraPrefix = p => {
         t.sampleX = t.x;
         t.sampleAt = t.start;
         t.velocity = 0;
-        if (!navReducedMotion.matches) document.documentElement.classList.add('nora-page-swiping');
+        if (!t.dialog && !navReducedMotion.matches) document.documentElement.classList.add('nora-page-swiping');
+        if (t.kind === 'back') prepareBack(t);
       } else if (t.kind === 'open' || t.kind === 'close') {
         player.classList.add('nora-player-dragging');
         if (t.kind === 'open') {
@@ -1743,8 +1821,9 @@ window.NoraPrefix = p => {
       }
     }
     if (event.cancelable) event.preventDefault();
-    if (t.kind === 'page') {
-      if (!pageReady() || tab !== t.from) { finish(null, true); return; }
+    if (t.kind === 'page' || t.kind === 'back') {
+      const ready = t.kind === 'back' ? backReady(t) : pageReady() && t.from === tab;
+      if (!ready) { finish(null, true); return; }
       const now = performance.now();
       if (now > t.sampleAt) {
         const speed = (p.clientX - t.sampleX) / (now - t.sampleAt);
@@ -1788,15 +1867,7 @@ window.NoraPrefix = p => {
     const done = () => { settling = false; };
     const direction = t.dx < 0 ? 1 : -1;
     if (t.kind === 'back') {
-      const commit = t.dx > Math.abs(t.dy) * 1.25 && passed(t.dx, t.limit) && backReady(t);
-      clearBack(t);
-      if (commit) {
-        uiHaptic('soft');
-        window.NoraShop.goBack(t.dialog);
-      } else if (!t.dialog && t.offset > 0 && backReady(t)) {
-        routeMotion = animate(app, t.offset, 0, 0, 0, 180, () => {});
-      }
-      done();
+      settleBack(t, cancelled);
     } else if (t.kind === 'page') {
       settlePage(t, cancelled);
     } else if (t.kind === 'library') {

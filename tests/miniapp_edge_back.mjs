@@ -23,16 +23,28 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   page.setDefaultTimeout(10000);
   const touch = await page.context().newCDPSession(page);
-  async function swipe({x=8, y=240, dx=155, dy=0, cancel=false, slow=false, cue=false} = {}) {
+  const backLayer = page.locator('.nora-swipe-viewport[data-back], .nora-back-dialog');
+  async function swipe({x=8, y=240, dx=155, dy=0, cancel=false, slow=false, reveal, modal} = {}) {
     const send = (type, touchPoints) => touch.send('Input.dispatchTouchEvent', {type, touchPoints});
     await send('touchStart', [{x, y}]);
     for (let step=1; step<=5; step++) {
       await send('touchMove', [{x: x+dx*step/5, y: y+dy*step/5}]);
       if (slow) await page.waitForTimeout(80);
     }
-    if (cue) assert.equal(await page.locator('.nora-edge-back-cue').count(), 1);
+    if (reveal) {
+      const destination = page.locator('.nora-swipe-viewport[data-back] > main[data-screen="' + reveal + '"]');
+      await destination.waitFor();
+      assert.equal(await destination.locator('xpath=..').evaluate(el => el.inert), true);
+      assert.ok(await destination.locator(':scope > *').count(), 'A real destination is drawn during the drag');
+      assert.equal(await page.locator('#app').evaluate(el => el.classList.contains('nora-back-outgoing')), true);
+      assert.ok(await page.locator('#app').evaluate(el => new DOMMatrix(getComputedStyle(el).transform).m41 > 0));
+    }
+    if (modal) {
+      await page.locator(modal + '.nora-back-dialog').waitFor();
+      assert.equal(await page.locator(modal).evaluate(el => el.open), true, 'Keep the dialog alive until release');
+    }
     await send(cancel ? 'touchCancel' : 'touchEnd', []);
-    if (cue) assert.equal(await page.locator('.nora-edge-back-cue').count(), 0);
+    if (reveal || modal) await backLayer.waitFor({state:'detached'});
   }
   async function screen(view) {
     await page.locator('#app[data-screen="'+view+'"]').waitFor({state:'visible'});
@@ -41,29 +53,46 @@ try {
   await screen('lk');
   await page.locator('#nora-intro').waitFor({state:'hidden'});
 
-  await page.evaluate(() => goToTab('wallet'));
+  const profileScroll = await page.evaluate(() => {
+    window.scrollTo({top:120, behavior:'instant'});
+    const position = scrollY;
+    goToTab('wallet');
+    return position;
+  });
   await screen('wallet');
-  await swipe({dx: 36, slow: true, cue: true});
+  await swipe({x: 180, dx: 36, slow: true, reveal: 'lk'});
   assert.equal(await page.locator('#app').getAttribute('data-screen'), 'wallet');
-  await swipe({dx: 24, dy: 110});
+  await swipe({x: 180, dx: 24, dy: 110});
   await page.waitForTimeout(380); // Let Chromium release native scroll latching.
   assert.equal(await page.locator('#app').getAttribute('data-screen'), 'wallet');
-  await swipe({cancel: true, cue: true});
+  await swipe({cancel: true, reveal: 'lk'});
   assert.equal(await page.locator('#app').getAttribute('data-screen'), 'wallet');
-  await swipe({cue: true});
+  await swipe({x: 180, reveal: 'lk'});
   await screen('lk');
+  assert.equal(await page.evaluate(() => scrollY), profileScroll);
   assert.equal(await page.evaluate(() => haptics.at(-1)), 'soft');
+
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.evaluate(() => goToTab('wallet'));
+  await swipe({x: 180});
+  await screen('lk');
+  assert.equal(await backLayer.count(), 0, 'Reduced motion still navigates without a moving layer');
+  await page.emulateMedia({reducedMotion:'no-preference'});
 
   await page.evaluate(() => goToTab('pet'));
   await screen('pet');
-  await swipe();
+  await swipe({x: 160, reveal:'lk'});
   await screen('lk');
 
   await page.evaluate(() => goToTab('shop'));
   await page.evaluate(() => NoraShop.openCategory(data.categories[0].id));
-  await swipe();
+  await swipe({x: 170, reveal:'shop'});
   assert.equal(new URL(page.url()).searchParams.has('category'), false);
-  await swipe();
+  await swipe({x: 170, reveal:'community'});
+  await screen('community');
+  await swipe({x: 170, y: 170, reveal:'home'});
+  await screen('home');
+  await swipe({x: 310, y: 240, dx: -185});
   await screen('community');
 
   await page.evaluate(() => {
@@ -73,10 +102,10 @@ try {
     extra.innerHTML = '<button>Закрыть</button>';
     extra.showModal();
   });
-  await swipe({cue: true});
+  await swipe({x: 185, modal:'#test-extra'});
   assert.equal(await page.locator('#test-extra').evaluate(el => el.open), false);
   assert.equal(await page.locator('#sheet').evaluate(el => el.open), true);
-  await swipe({cue: true});
+  await swipe({x: 175, modal:'#sheet'});
   assert.equal(await page.locator('#sheet').evaluate(el => el.open), false);
 
   await page.evaluate(() => {
@@ -100,7 +129,7 @@ try {
 
   await page.evaluate(() => goToTab('durak'));
   await screen('durak');
-  await swipe();
+  await swipe({x: 180});
   assert.equal(await page.locator('#game-exit').evaluate(el => el.open), false);
   assert.equal(await page.locator('#app').getAttribute('data-screen'), 'durak');
   await page.evaluate(() => tg.BackButton.click());
@@ -113,9 +142,9 @@ try {
   await page.locator('#nora-intro').waitFor({state:'hidden'});
   await page.locator('[data-open-chess]').first().click();
   await page.locator('dialog.nch[open]').waitFor();
-  await swipe();
+  await swipe({x: 180});
   assert.equal(await page.locator('dialog.nch[open]').count(), 1);
-  assert.equal(await page.locator('.nora-edge-back-cue').count(), 0);
+  assert.equal(await backLayer.count(), 0);
   await page.locator('.nch [data-do="local"]').tap();
   const square = name => page.locator('.nch-board [data-square="' + name + '"]').first();
   await square('e2').waitFor();
@@ -123,7 +152,7 @@ try {
   await swipe({x: from.x + from.width/2, y: from.y + from.height/2, dx: to.x - from.x, dy: to.y - from.y});
   await page.locator('.nch-history').getByText('e4', {exact: false}).first().waitFor();
   assert.deepEqual(errors, []);
-  console.log('PASS edge back, cancellation, nested dialogs, Telegram haptic and game protection');
+  console.log('PASS center and edge swipes, full destination preview, scroll restoration, dialogs, haptics and games');
 } finally {
   await browser.close();
 }

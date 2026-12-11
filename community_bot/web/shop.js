@@ -13,8 +13,13 @@ window.NoraShop=(()=>{
 
   function cards(list){return list.length?`<div class="grid shop-products">${list.map(p=>`<button class="product ${p.buyable?'':'product-unavailable'}" data-product="${esc(p.sku)}"><span class="icon">${svg(p.category)}</span><h3>${esc(title(NoraI18n.t(p.title)))}</h3><span class="product-summary">${esc(p.description||'')}</span><span class="cost">${price(p)}</span><span class="plus" aria-hidden="true">${arrow()}</span></button>`).join('')}</div>`:("<div class=\"card empty\">" + NoraI18n.html("На этой полке пока пусто.") + "<br>" + NoraI18n.html("Скоро здесь появится что-нибудь приятное.") + "</div>")}
   function featured(){const f=data.featured,p=f&&data.products.find(p=>p.sku===f.sku);if(!p)return '';return `<button class="category-card shop-featured" data-product="${esc(p.sku)}"><span class="category-symbol">${svg(p.category)}</span><span><small class="eyebrow">${NoraI18n.html("На витрине")}${f.stock?NoraI18n.t(" · осталось ")+esc(f.stock):''}</small><b>${esc(title(f.title||NoraI18n.t(p.title)))}</b><small>${price(p)}${f.until?NoraI18n.t(" · до ")+esc(new Date(f.until).toLocaleString(NoraI18n.locale)):''}</small></span><span class="category-arrow">${arrow()}</span></button>`}
-  function screen(){const u=data.user;if(category==='__cookies'&&!data.cookie_shop?.enabled)category=null;const c=data.categories.find(c=>c.id===category);if(category&&category!=='__cookies'&&!c)category=null;const intro=`<div class="shop-balance"><span>${NoraI18n.html("Твой баланс")} <b>${number(u.cookies)} 🍪</b></span></div>`;if(category==='__cookies')return `<button class="text-btn shop-back" data-shop-root>${NoraI18n.html("← Все категории")}</button><p class="eyebrow">${NoraI18n.html("В общий кошелёк")}</p><h1>${NoraI18n.html("Больше")}<br><em>${NoraI18n.html("печенек")}</em></h1>${intro}<p class="sub">${esc(NoraI18n.t(data.cookie_shop.intro))}<br>1 🍪 = ${number(data.cookie_shop.rate_rub)} ${NoraI18n.html("₽. Пакеты без скидки репутации.")}</p><div class="cookie-packs">${data.cookie_shop.packs.map(n=>`<button class="category-card" data-topup="${n}"><span class="category-symbol">${svg('cookies')}</span><span><b>${number(n)} 🍪</b><small>${number(n*data.cookie_shop.rate_rub)} ₽</small></span><span class="category-arrow">${arrow()}</span></button>`).join('')}</div><p class="footer-note">${NoraI18n.html("Оплата через СБП. Квитанцию можно отправить здесь.")}<br>${NoraI18n.html("Начисление — после проверки администратором.")}</p>`;
-    if(category&&c)return `<button class="text-btn shop-back" data-shop-root>${NoraI18n.html("← Все категории")}</button><p class="eyebrow">${NoraI18n.html("Магазин Норы")}</p><h1>${esc(title(NoraI18n.t(c.title)))}</h1>${intro}<p class="sub shop-intro">${esc(NoraI18n.t(c.description))}</p>${category==='pets'&&data.pet?`<section class="card shop-pet"><b>${esc(data.pet.name)}</b><p>${NoraI18n.html("Сытость")} ${number(data.pet.hunger)} ${NoraI18n.html("/ 100 · Вода")} ${number(data.pet.thirst)} / 100</p></section>`:''}${cards(data.products.filter(p=>p.category===category))}<p class="footer-note">${NoraI18n.html("Та же полка и цены, что в боте.")}<br>${NoraI18n.html("Списание — только после подтверждения.")}</p>`;
+  function screen(requested){
+    const u=data.user, selected=requested===undefined?category:requested;
+    const c=data.categories.find(c=>c.id===selected);
+    const shown=selected==='__cookies'&&data.cookie_shop?.enabled?'__cookies':c?.id??null;
+    if(requested===undefined)category=shown;
+    const intro=`<div class="shop-balance"><span>${NoraI18n.html("Твой баланс")} <b>${number(u.cookies)} 🍪</b></span></div>`;if(shown==='__cookies')return `<button class="text-btn shop-back" data-shop-root>${NoraI18n.html("← Все категории")}</button><p class="eyebrow">${NoraI18n.html("В общий кошелёк")}</p><h1>${NoraI18n.html("Больше")}<br><em>${NoraI18n.html("печенек")}</em></h1>${intro}<p class="sub">${esc(NoraI18n.t(data.cookie_shop.intro))}<br>1 🍪 = ${number(data.cookie_shop.rate_rub)} ${NoraI18n.html("₽. Пакеты без скидки репутации.")}</p><div class="cookie-packs">${data.cookie_shop.packs.map(n=>`<button class="category-card" data-topup="${n}"><span class="category-symbol">${svg('cookies')}</span><span><b>${number(n)} 🍪</b><small>${number(n*data.cookie_shop.rate_rub)} ₽</small></span><span class="category-arrow">${arrow()}</span></button>`).join('')}</div><p class="footer-note">${NoraI18n.html("Оплата через СБП. Квитанцию можно отправить здесь.")}<br>${NoraI18n.html("Начисление — после проверки администратором.")}</p>`;
+    if(c)return `<button class="text-btn shop-back" data-shop-root>${NoraI18n.html("← Все категории")}</button><p class="eyebrow">${NoraI18n.html("Магазин Норы")}</p><h1>${esc(title(NoraI18n.t(c.title)))}</h1>${intro}<p class="sub shop-intro">${esc(NoraI18n.t(c.description))}</p>${shown==='pets'&&data.pet?`<section class="card shop-pet"><b>${esc(data.pet.name)}</b><p>${NoraI18n.html("Сытость")} ${number(data.pet.hunger)} ${NoraI18n.html("/ 100 · Вода")} ${number(data.pet.thirst)} / 100</p></section>`:''}${cards(data.products.filter(p=>p.category===shown))}<p class="footer-note">${NoraI18n.html("Та же полка и цены, что в боте.")}<br>${NoraI18n.html("Списание — только после подтверждения.")}</p>`;
     return `<div class="shop-root-heading nora-page-heading"><h1>${NoraI18n.html("Магазин")}</h1>${intro}</div>${repButton()}${data.header?.enabled?`<section class="card shop-header"><h2>${esc(data.header.title)}</h2><p class="sub">${esc(data.header.text)}</p></section>`:''}${featured()}<section class="shop-shelf" aria-labelledby="shop-shelf-title"><h2 id="shop-shelf-title">${NoraI18n.html("Категории")}</h2><div class="shop-categories">${data.categories.map(c=>`<button class="category-card" data-shop-category="${esc(c.id)}"><span class="category-symbol">${svg(c.id)}</span><span><b>${esc(title(NoraI18n.t(c.title)))}</b><small>${catSub(c,data.products.filter(p=>p.category===c.id).length)}</small></span><span class="category-arrow">${arrow()}</span></button>`).join('')}${data.cookie_shop?.enabled?`<button class="category-card" data-shop-category="__cookies"><span class="category-symbol">${svg('cookies')}</span><span><b>${NoraI18n.html("Купить печеньки")}</b><small>${NoraI18n.html("Пакеты через СБП · в общий кошелёк")}</small></span><span class="category-arrow">${arrow()}</span></button>`:''}</div></section>${seasonalCards()}`}
 
   let seasonalPending=false;
@@ -182,11 +187,11 @@ window.NoraShop=(()=>{
   document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-seasonal-new'))seasonalEdit(null);if(b.hasAttribute('data-seasonal-edit'))seasonalEdit(b.dataset.seasonalEdit);if(b.hasAttribute('data-seasonal-action'))seasonalAction(b.dataset.seasonalAction);if(b.hasAttribute('data-seasonal-manage'))seasonalManage(b.dataset.seasonalManage,Number(b.dataset.offset||0))});
 
   function route(){const u=new URL(location.href),view=u.searchParams.get('view');if(view)return {view,category:u.searchParams.get('category')};try{if(location.hash.startsWith('#shop/'))return {view:'shop',category:decodeURIComponent(location.hash.slice(6))};const legacy=location.hash.match(/^#(home|shop|pet|lk|wallet|history|notices|admin|interactive|games|friends|community|events|mafia|rocket|sea|durak|barricade)(?:[&?]|$)/);return {view:legacy?.[1]||memberStartTab,category:null}}catch{return {view:memberStartTab,category:null}}}
-  let backPending=false, afterGameBack, closingGuard=false;
-  function writeRoute(next,push=false,petFrom=null){const u=new URL(location.href);u.searchParams.set('view',next);if(next==='shop'&&category)u.searchParams.set('category',category);else u.searchParams.delete('category');if(/^#(?:home|shop|pet|lk|wallet|history|notices|admin|interactive|games|friends|community|events|mafia|rocket|sea|durak|barricade)(?:\/[^&?]*)?$/.test(u.hash))u.hash='';history[push?'pushState':'replaceState']({noraView:next,petFrom},'',u)}
-  function navigate(next,push=true){
+  let backPending=false, swipeHistory, afterGameBack, closingGuard=false;
+  function writeRoute(next,push=false,petFrom=null){const u=new URL(location.href);u.searchParams.set('view',next);if(next==='shop'&&category)u.searchParams.set('category',category);else u.searchParams.delete('category');if(/^#(?:home|shop|pet|lk|wallet|history|notices|admin|interactive|games|friends|community|events|mafia|rocket|sea|durak|barricade)(?:\/[^&?]*)?$/.test(u.hash))u.hash='';history[push?'pushState':'replaceState']({noraView:next,petFrom,petCategory:petFrom==='shop'?category:null},'',u)}
+  function navigate(next,push=true,{swiped=false,scrollY=0}={}){
     leaveGameTo('shop',()=>{
-      category=next;tab='shop';writeRoute(tab,push);render();window.scrollTo(0,0);syncBack();
+      category=next;tab='shop';writeRoute(tab,push);render(swiped);window.scrollTo({top:scrollY,behavior:'instant'});syncBack();
     });
   }
   function parent(){return tab==='pet'?(history.state?.petFrom||'lk'):
@@ -302,12 +307,15 @@ window.NoraShop=(()=>{
   document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.shopCategory!==undefined)navigate(b.dataset.shopCategory);if(b.hasAttribute('data-shop-root'))navigate(null);if(b.dataset.topup)topup(Number(b.dataset.topup));if(b.dataset.tab)queueMicrotask(syncBack)});
   function applyHistoryRoute(){
     backPending=false;
+    const swipe=swipeHistory;
+    swipeHistory=null;
     if(!data)return;
     const next=route(), from=tab;
     tab=['home','commands','shop','pet','lk','wallet','history','notices','admin','interactive','games','friends','community','events','mafia','rocket','sea','durak','barricade','dot','poker','dice','uno'].includes(next.view)?next.view:memberStartTab;
     category=tab==='shop'?next.category:null;
     if($('#sheet').open)$('#sheet').close();
-    render();
+    render(Boolean(swipe));
+    if(swipe)window.scrollTo({top:swipe.scrollY,behavior:'instant'});
     if (from === 'uno') refresh();
   }
   window.addEventListener('popstate',()=>{
@@ -327,12 +335,22 @@ window.NoraShop=(()=>{
     applyHistoryRoute();
   });
   function backBlocked(){return !data||backPending||afterGameBack||$('#game-exit').open}
+  function backRoute(){
+    if(window.NoraEvents?.editorOpen())return {view:'events',variant:'list'};
+    if(tab==='shop'&&category)return {view:'shop',variant:null};
+    const view=parent();
+    if(!view)return null;
+    const variant=view==='shop'?history.state?.petCategory??null:view==='events'?'list':null;
+    return {view,variant};
+  }
   function canSwipeBack(dialog){
     if(backBlocked()||currentGame()||$('dialog[open]:is(.nch,.diorama)'))return false;
     if(dialog)return dialog.matches('dialog[open]:modal, #sheet[open]')&&dialog.id!=='nora-app-tour';
-    return !$('dialog[open]')&&Boolean(window.NoraEvents?.editorOpen()||parent());
+    if(tab==='events'&&window.NoraEvents?.editorBusy())return false;
+    const destination=!$('dialog[open]')&&backRoute();
+    return Boolean(destination&&!profileTabLocked(destination.view));
   }
-  function goBack(dialog){
+  function goBack(dialog,{swiped=false,scrollY=0}={}){
     if(backBlocked())return;
     if(dialog){
       // Respect each dialog's Escape handler, including busy confirmations.
@@ -347,15 +365,16 @@ window.NoraShop=(()=>{
     if(window.NoraGame?.isOpen?.()){exitGameView(window.NoraGame.close);return}
     if(tab==='durak'&&window.NoraDurak?.back())return;
     if(tab==='barricade'&&barricadeView?.back())return;
-    if(window.NoraEvents?.back())return;
+    if(window.NoraEvents?.back({swiped,scrollY}))return;
     if(tab==='pet'&&history.state?.petFrom){
       backPending=true;
+      swipeHistory=swiped?{scrollY}:null;
       history.back();
-      return;
+      return true;
     }
-    const next=parent();
-    if(tab==='shop'&&category)navigate(null);
-    else if(next)goToTab(next);
+    const destination=backRoute();
+    if(tab==='shop'&&category)navigate(null,true,{swiped,scrollY});
+    else if(destination)goToTab(destination.view,undefined,false,{swiped,scrollY});
   }
   tg?.BackButton?.onClick?.(()=>goBack());
   // Profile is a dialog over the current route, not a separate history entry.
@@ -373,5 +392,5 @@ window.NoraShop=(()=>{
       goBack();
     }
   });
-  return {screen,cards,product,resume,syncBack,svg,route,tabChanged,preloadSeasonal,openCategory:navigate,leaveGameTo,exitGameView,canSwipeBack,goBack};
+  return {screen,cards,product,resume,syncBack,svg,route,tabChanged,preloadSeasonal,openCategory:navigate,leaveGameTo,exitGameView,canSwipeBack,backRoute,goBack,currentCategory:()=>category};
 })();
