@@ -2156,6 +2156,12 @@ nav button.active .nav-profile-photo:has(img,video){border:0;box-shadow:none}
 :is(#app,#nora-swipe-preview) .home-story-trigger.is-viewed {
   background: transparent;
 }
+:is(#app,#nora-swipe-preview) .home-story-trigger.guide-launch {
+  place-items: center;
+  background: linear-gradient(145deg,#2c2026,#101013);
+  color: #ff5269;
+  border: 1px solid #ff52694d;
+}
 .home-story-trigger:focus-visible + .home-feed-story-label {
   text-decoration: underline 2px;
   text-underline-offset: 3px;

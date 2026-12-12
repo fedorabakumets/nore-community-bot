@@ -89,7 +89,12 @@ window.NoraStories = (() => {
       '" data-home-story="nora" aria-label="' +
       NoraI18n.html(stories.nora.label) + '" aria-haspopup="dialog" aria-controls="home-story-viewer">' +
       '<img src="' + stories.nora.cover + '" alt="" width="52" height="52"></button>' +
-      '<span class="home-feed-story-label">НОРА</span></div>' + NoraI18n.button() + '</div>';
+      '<span class="home-feed-story-label">НОРА</span></div>' +
+      '<div class="home-feed-story"><button type="button" class="home-story-trigger guide-launch" data-guide-launch aria-haspopup="dialog" aria-label="' +
+      (NoraI18n.language === 'en' ? 'Start guide' : 'Запустить гайд') + '">' +
+      '<svg viewBox="0 0 32 32" width="32" height="32" fill="none" aria-hidden="true"><circle cx="16" cy="16" r="13" stroke="currentColor" stroke-width="1.6"/><path d="m23 9-4 10-10 4 4-10z" fill="currentColor"/><circle cx="16" cy="16" r="2" fill="#121215"/></svg></button>' +
+      '<span class="home-feed-story-label">' + (NoraI18n.language === 'en' ? 'GUIDE' : 'ГАЙД') + '</span></div>' +
+      NoraI18n.button() + '</div>';
   }
 
   function coverFor(story) {
@@ -664,6 +669,7 @@ window.NoraStories = (() => {
     } else resumePlayback();
   });
   document.addEventListener('click', event => {
+    if (event.target.closest('#app [data-guide-launch]')) return window.NoraAppTour.replay();
     const trigger = event.target.closest('#app [data-home-story]');
     if (trigger?.dataset.homeStory === 'nora') open(feed, trigger);
   });
