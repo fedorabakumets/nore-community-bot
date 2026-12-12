@@ -2161,9 +2161,10 @@ nav button.active .nav-profile-photo:has(img,video){border:0;box-shadow:none}
   border-radius: 50%;
   object-fit: cover;
 }
-.home-story-trigger[data-home-story="install"] img {
+.home-story-trigger[data-home-story="nora"] img,
+.home-story-avatar[src="/intro/nora-home-icon.svg"] {
   padding: 4px;
-  background: var(--poster-bg);
+  background: #101013;
   object-fit: contain;
 }
 
@@ -4214,77 +4215,46 @@ body:has(#staff-chat-draft:focus) #app[data-screen="staffchat"] .staff-chat-comp
 .person-name-line h2{margin:0;min-width:0;overflow-wrap:anywhere}
 
 
-/* The Dedzytwo action keeps its heart-to-Telegram motion. */
+/* Keep the title and the call to action outside the full 9:16 video. */
+.home-story-card:has(.home-story-action) {
+  --story-foot: calc(76px + var(--safe-bottom, 0px));
+  padding: calc(var(--story-top) + 60px) 0 var(--story-foot);
+  box-sizing: border-box;
+  background: #0b0b0d;
+  touch-action: none;
+}
 #home-story-viewer .home-story-action {
   position: absolute;
-  z-index: 3;
-  top: 76%;
   left: 50%;
-  translate: -50% -50%;
-  width: 70px;
-  height: 70px;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  border: 1px solid rgba(255,255,255,.28);
-  border-radius: 50%;
-  background: rgba(19,17,22,.58);
-  color: #fff;
-  box-shadow: 0 10px 36px rgba(0,0,0,.18);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  cursor: pointer;
-  transition: background .35s ease, border-color .35s ease, transform .35s ease;
+  bottom: calc(14px + var(--safe-bottom, 0px));
+  translate: -50% 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  width: max-content;
+  max-width: 92%;
+  min-height: 48px;
+  padding: 0 23px;
+  border: 1px solid #ffffff40;
+  border-radius: 999px;
+  background: linear-gradient(115deg,#f32843,#dc1541);
+  box-shadow: inset 0 1px 0 #ffffff31,0 5px 22px #ef143632;
+  font: 650 16px/1.2 var(--body-font,system-ui);
+  color: white;
+  transition: transform .22s cubic-bezier(.2,.8,.25,1.3),opacity .15s ease;
 }
-#home-story-viewer .home-story-action:disabled { opacity: .8; cursor: wait; }
-#home-story-viewer .home-story-action:active { transform: scale(.94); }
-#home-story-viewer .home-story-action.is-telegram {
-  background: rgba(25,42,54,.68);
-  border-color: rgba(255,255,255,.36);
+#home-story-viewer .home-story-action::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border: solid currentColor;
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
 }
-#home-story-viewer .home-story-action span {
-  grid-area: 1 / 1;
-  display: grid;
-  place-items: center;
-  transition: opacity .36s ease, transform .45s cubic-bezier(.2,.8,.2,1);
-}
-#home-story-viewer .home-story-action svg { width: 34px; height: 34px; }
-#home-story-viewer .home-story-action .story-icon-heart { opacity: 1; transform: scale(1) rotate(0); }
-#home-story-viewer .home-story-action .story-icon-heart svg { transition: color .18s ease, fill .18s ease, filter .18s ease; }
-#home-story-viewer .home-story-action.is-liked .story-icon-heart svg {
-  color: var(--red);
-  fill: var(--red);
-  filter: drop-shadow(0 0 7px color-mix(in srgb,var(--red) 44%,transparent));
-}
-#home-story-viewer .home-story-action.is-liked:not(.is-telegram) {
-  border-color: color-mix(in srgb,var(--red) 62%,transparent);
-  box-shadow: 0 0 0 3px color-mix(in srgb,var(--red) 12%,transparent), 0 0 23px color-mix(in srgb,var(--red) 20%,transparent);
-}
-/* The like remains visibly red even after the main icon morphs to Telegram. */
-#home-story-viewer .home-story-action.is-liked.is-telegram::after {
-  content: '♥';
-  position: absolute;
-  z-index: 2;
-  top: -7px;
-  right: -7px;
-  display: grid;
-  place-items: center;
-  width: 27px;
-  height: 27px;
-  border: 2px solid var(--red);
-  border-radius: 50%;
-  background: #21171f;
-  color: var(--red);
-  font: 700 19px/1 Arial, sans-serif;
-  box-shadow: 0 0 13px color-mix(in srgb,var(--red) 45%,transparent);
-  pointer-events: none;
-}
-#home-story-viewer .home-story-action .story-icon-tg { opacity: 0; transform: scale(.55) rotate(-20deg); }
-#home-story-viewer .home-story-action.is-telegram .story-icon-heart { opacity: 0; transform: scale(.55) rotate(18deg); }
-#home-story-viewer .home-story-action.is-telegram .story-icon-tg { opacity: 1; transform: scale(1) rotate(0); }
+#home-story-viewer .home-story-action:active { transform: scale(.95); }
 @media (prefers-reduced-motion: reduce) {
-  #home-story-viewer .home-story-action,
-  #home-story-viewer .home-story-action span { transition: none; }
+  #home-story-viewer .home-story-action { transition: none; }
 }
 
 

@@ -7,24 +7,23 @@ window.NoraStories = (() => {
       cover: '/story/cookie-reward-cover.png',
     },
     nora: {
-      title: "Обновление Норы", label: "Смотреть историю обновления Норы",
-      cover: '/intro/nora-update-20261120.jpg',
-      poster: '/intro/nora-update-20261120-start.jpg', video: '/intro/nora-update-20261120.mp4',
-    },
-    dj: {
-      title: "DJ Dedzytwo", label: "Смотреть историю DJ Dedzytwo",
-      cover: '/intro/dedzytwo-story-cover-20261123.svg',
-      poster: '/story/dedzytwo-poster.jpg', video: '/story/dedzytwo.mp4',
+      label: 'Музыка и питомцы НОРЫ', cover: NoraHomeScreen.icon,
     },
     install: {
       title: "Нора на главном экране", label: "История: добавить Нору на экран телефона",
       cover: NoraHomeScreen.icon,
     },
   };
-  const slides = [
-    {story: 'reward'}, {story: 'nora'}, {story: 'dj'},
-    {story: 'install', step: 0, seconds: 12}, {story: 'install', step: 1, seconds: 24},
+  const feed = [
+    {story: 'nora', title: 'Музыка в НОРЕ', target: 'music',
+      video: '/intro/story-music-v6.mp4', poster: '/intro/story-music-v6.jpg'},
+    {story: 'nora', title: 'Питомцы НОРЫ', target: 'pet',
+      video: '/intro/story-pets-v1.mp4', poster: '/intro/story-pets-v1.jpg'},
   ];
+  // Existing deep links are standalone dialogs and never join the home playlist.
+  const install = [{story: 'install', step: 0, seconds: 12}, {story: 'install', step: 1, seconds: 24}];
+  const reward = [{story: 'reward'}];
+  let slides = feed, bars = [], destination = null;
   const dialog = document.querySelector('#home-story-viewer');
   const stage = dialog.querySelector('.home-story-stage');
   const shade = dialog.querySelector('.home-story-shade');
@@ -35,15 +34,18 @@ window.NoraStories = (() => {
   const soundButton = dialog.querySelector('.home-story-sound');
   const closeButton = dialog.querySelector('.home-story-close');
   const progress = dialog.querySelector('.home-story-progress');
-  const bars = slides.map(() => {
-    const track = document.createElement('span');
-    track.setAttribute('aria-hidden', 'true');
-    return track.appendChild(document.createElement('i'));
-  });
   const accessibleProgress = document.createElement('progress');
   accessibleProgress.className = 'sr-only';
   accessibleProgress.max = 1;
-  progress.append(...bars.map(bar => bar.parentElement), accessibleProgress);
+  function setPlaylist(entries) {
+    slides = entries;
+    bars = entries.map(() => {
+      const track = document.createElement('span');
+      track.setAttribute('aria-hidden', 'true');
+      return track.appendChild(document.createElement('i'));
+    });
+    progress.replaceChildren(...bars.map(bar => bar.parentElement), accessibleProgress);
+  }
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const ease = 'cubic-bezier(.2,.72,.22,1)';
   stage.toggleAttribute('data-client-header', ['ios', 'android', 'android_x'].includes(tg?.platform));
@@ -54,10 +56,10 @@ window.NoraStories = (() => {
   // Store views per Telegram account and per content version, not per cover slot.
   const viewKey = 'nora:home-story-views:v1:' + (tg?.initDataUnsafe?.user?.id ?? 'guest');
   const slideKey = entry => {
-    const story = stories[entry.story];
+    const story = {...stories[entry.story], ...entry};
     return JSON.stringify([entry.story, story.video || story.cover, story.poster || '', entry.step ?? null]);
   };
-  const validKeys = new Set(slides.map(slideKey));
+  const validKeys = new Set(feed.map(slideKey));
   const seen = new Set();
   try {
     const stored = JSON.parse(localStorage.getItem(viewKey) || '[]');
@@ -65,10 +67,11 @@ window.NoraStories = (() => {
   } catch { /* Storage can be unavailable in a webview. */ }
   const viewedStyle = 'background:#77777f;box-shadow:none';
   function isViewed(id) {
-    return slides.filter(entry => entry.story === id).every(entry => seen.has(slideKey(entry)));
+    return feed.filter(entry => entry.story === id).every(entry => seen.has(slideKey(entry)));
   }
   function markViewed(index) {
     const entry = slides[index];
+    if (slides !== feed) return;
     const key = slideKey(entry);
     if (seen.has(key)) return;
     seen.add(key);
@@ -82,14 +85,14 @@ window.NoraStories = (() => {
     }
   }
 
-  const storyNames = {reward:"1000🍪",nora:"Новости",dj:"Музыка",install:"Гайд"};
   function triggers() {
-    return '<div class="home-stories">' + Object.entries(stories).map(([id, story]) =>
-      '<div class="home-feed-story"><button type="button" class="home-story-trigger' + (isViewed(id) ? ' is-viewed' : '') +
-      '" style="' + (isViewed(id) ? viewedStyle : '') + '" data-home-story="' + id +
-      '" aria-label="' + NoraI18n.html(story.label) + '" aria-haspopup="dialog" aria-controls="home-story-viewer">' +
-      '<img src="' + story.cover + '" alt="" width="52" height="52"></button><span class="home-feed-story-label">' + NoraI18n.html(storyNames[id]) + '</span></div>'
-    ).join('') + NoraI18n.button() + '</div>';
+    const viewed = isViewed('nora');
+    return '<div class="home-stories"><div class="home-feed-story">' +
+      '<button type="button" class="home-story-trigger' + (viewed ? ' is-viewed' : '') +
+      '" style="' + (viewed ? viewedStyle : '') + '" data-home-story="nora" aria-label="' +
+      NoraI18n.html(stories.nora.label) + '" aria-haspopup="dialog" aria-controls="home-story-viewer">' +
+      '<img src="' + stories.nora.cover + '" alt="" width="52" height="52"></button>' +
+      '<span class="home-feed-story-label">НОРА</span></div>' + NoraI18n.button() + '</div>';
   }
 
   function coverFor(story) {
@@ -205,64 +208,20 @@ window.NoraStories = (() => {
     video.src = story.video;
   }
 
-  function mountArtistAction(slide) {
-    const action = document.querySelector('#home-story-dj-action').content.firstElementChild.cloneNode(true);
-    const switchAt = 4.35;
-    let saving = false;
-    let morphTimer;
-    const isCurrent = () => slide === current && !closing;
-    const label = text => action.setAttribute('aria-label', NoraI18n.t(text));
-    label("Поставить лайк профилю @ourcreator");
-    action.title = NoraI18n.t("Поставить лайк @ourcreator");
-    function showChannel() {
-      if (!isCurrent() || action.classList.contains('is-telegram')) return;
-      action.classList.add('is-telegram');
-      label(action.classList.contains('is-liked')
-        ? "Открыть Telegram-канал артиста. Лайк поставлен" : "Открыть Telegram-канал артиста");
-      action.title = NoraI18n.t("Перейти в Telegram-канал");
-    }
-    function showLike(delay) {
-      if (!isCurrent()) return;
-      action.classList.add('is-liked');
-      if (action.classList.contains('is-telegram') || morphTimer) return;
-      morphTimer = setTimeout(() => {
-        morphTimer = null;
-        showChannel();
-      }, delay);
-    }
-    slide.dispose = () => clearTimeout(morphTimer);
-    slide.video.addEventListener('timeupdate', () => {
-      if (slide.video.currentTime >= switchAt && !saving && !morphTimer) showChannel();
-    });
-    action.addEventListener('click', async () => {
-      if (!isCurrent() || saving) return;
-      if (action.classList.contains('is-telegram')) {
-        const url = 'https://t.me/thededzzyDJ';
-        if (tg?.openTelegramLink) tg.openTelegramLink(url);
-        else window.open(url, '_blank', 'noopener,noreferrer');
-        return;
-      }
-      saving = action.disabled = true;
-      action.classList.add('is-liked');
-      try {
-        const result = await api('story/dedzytwo/like', {});
-        if (result.liked && isCurrent()) {
-          tg?.HapticFeedback?.notificationOccurred?.('success');
-          showLike(520);
-        }
-      } catch (error) {
-        if (!isCurrent()) return;
-        action.classList.remove('is-liked');
-        toast(error.message);
-        if (slide.video.currentTime >= switchAt) showChannel();
-      } finally {
-        saving = action.disabled = false;
-      }
+  function mountAction(slide, target) {
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'home-story-action';
+    const music = target === 'music';
+    const label = music ? 'Открыть музыку' : data.pet ? 'К питомцу' : 'Выбрать питомца';
+    action.textContent = NoraI18n.language === 'en'
+      ? (music ? 'Open music' : data.pet ? 'My pet' : 'Choose a pet') : label;
+    action.addEventListener('click', () => {
+      if (closing || current !== slide) return;
+      destination = target;
+      close();
     });
     slide.card.append(action);
-    api('story/dedzytwo/status').then(result => {
-      if (result.liked && !saving) showLike(420);
-    }).catch(() => { /* A failed status request does not block the like action. */ });
   }
 
   function mountReward(slide, story) {
@@ -430,7 +389,7 @@ window.NoraStories = (() => {
 
   function show(index, drag = 0) {
     const entry = slides[index];
-    const story = stories[entry.story];
+    const story = {...stories[entry.story], ...entry};
     stopPlayback();
     clearSlideMotion();
     const previous = current;
@@ -443,7 +402,7 @@ window.NoraStories = (() => {
     const slide = current;
     if (story.video) {
       mountVideo(slide, story);
-      if (entry.story === 'dj') mountArtistAction(slide);
+      mountAction(slide, entry.target);
     } else if (entry.story === 'reward') {
       mountReward(slide, story);
       markViewed(index);
@@ -477,12 +436,8 @@ window.NoraStories = (() => {
   }
 
   function swipe(direction, drag) {
-    const id = slides[current.index].story;
-    const groups = Object.keys(stories);
-    const neighbor = groups[groups.indexOf(id) + direction];
-    if (neighbor) show(slides.findIndex(slide => slide.story === neighbor), drag);
-    else if (direction > 0) close();
-    else settleDrag();
+    if (direction < 0 && current.index === 0) settleDrag();
+    else advance(direction, drag);
   }
 
   const fullFrame = {transform: 'none', clipPath: 'inset(0px round 0px)', opacity: 1};
@@ -510,8 +465,10 @@ window.NoraStories = (() => {
     windowMotion = [];
   }
 
-  function open(index, trigger) {
-    if (dialog.open || index < 0) return;
+  function open(entries, trigger) {
+    if (dialog.open) return;
+    setPlaylist(entries);
+    const index = entries === feed ? Math.max(0, feed.findIndex(item => !seen.has(slideKey(item)))) : 0;
     opener = trigger;
     muted = paused = false;
     show(index);
@@ -561,7 +518,14 @@ window.NoraStories = (() => {
     current = opener = null;
     closing = false;
     window.NoraShop?.syncBack();
-    returnFocus?.focus({preventScroll: true});
+    const target = destination;
+    destination = null;
+    if (target === 'music') void window.NoraProfileTrack.showLibrary();
+    else if (target === 'pet') {
+      if (data.pet || data.preview) goToTab('pet', null, true);
+      else if (data.profile.fill_percent < 100) toast(NoraI18n.t("Заполни профиль на 100% в ЛК"));
+      else NoraShop.openCategory('pets');
+    } else returnFocus?.focus({preventScroll: true});
   }
 
   function clearGesture() {
@@ -703,14 +667,14 @@ window.NoraStories = (() => {
   });
   document.addEventListener('click', event => {
     const trigger = event.target.closest('#app [data-home-story]');
-    if (trigger) open(slides.findIndex(slide => slide.story === trigger.dataset.homeStory), trigger);
+    if (trigger?.dataset.homeStory === 'nora') open(feed, trigger);
   });
 
   return {
     triggers, isOpen: () => dialog.open,
-    openInstall: () => open(slides.findIndex(slide => slide.story === 'install'), coverFor('install')),
+    openInstall: () => open(install),
     openReward(action) {
-      open(slides.findIndex(slide => slide.story === 'reward'), coverFor('reward'));
+      open(reward);
       current?.rewardAction?.(action);
     },
     back() {
