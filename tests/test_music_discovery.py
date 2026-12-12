@@ -49,7 +49,7 @@ async def test_search_and_import_are_private_and_idempotent(tmp_path, monkeypatc
     song = songs.Song("123", "456", "Test song", "Artist", 123)
     monkeypatch.setattr(songs, "enabled", lambda: True)
     monkeypatch.setattr(songs, "find_songs", AsyncMock(return_value=[song]))
-    monkeypatch.setattr(songs, "song_care_error", AsyncMock(return_value=None))
+    monkeypatch.setattr(songs, "song_care_error", AsyncMock(side_effect=AssertionError("playback checked pet")))
     monkeypatch.setattr(songs, "_quota_error", AsyncMock(side_effect=AssertionError("chat quota must not be used")))
     monkeypatch.setattr(songs, "_remaining", AsyncMock(side_effect=AssertionError("chat cooldown must not be used")))
     deliver = AsyncMock(side_effect=AssertionError("must not send Telegram audio"))
@@ -75,19 +75,19 @@ async def test_search_and_import_are_private_and_idempotent(tmp_path, monkeypatc
     assert deliver.await_count == 0
 
 
-async def test_search_disabled_and_pet_gate(tmp_path, monkeypatch):
+async def test_search_requires_catalog_but_not_pet(tmp_path, monkeypatch):
     db = Database(tmp_path / "gates.sqlite3")
     await db.initialize()
     await db.ensure_user(1, telegram_name="One")
-    find = AsyncMock()
+    find = AsyncMock(return_value=[])
     monkeypatch.setattr(songs, "find_songs", find)
     monkeypatch.setattr(songs, "enabled", lambda: False)
     request = Request(1, db, object(), {"q": "Artist"})
     assert (await discovery.search(request)).status == 503
     monkeypatch.setattr(songs, "enabled", lambda: True)
     monkeypatch.setattr(songs, "song_care_error", AsyncMock(return_value="Pet gate"))
-    assert (await discovery.search(request)).status == 403
-    find.assert_not_awaited()
+    assert (await discovery.search(request)).status == 200
+    find.assert_awaited_once()
 
 
 async def test_many_catalog_tracks_without_chat_quota(tmp_path, monkeypatch):
@@ -97,7 +97,7 @@ async def test_many_catalog_tracks_without_chat_quota(tmp_path, monkeypatch):
     tracks = [songs.Song(str(i), None, "Test", "Artist", 120) for i in range(1, 9)]
     monkeypatch.setattr(songs, "enabled", lambda: True)
     monkeypatch.setattr(songs, "find_songs", AsyncMock(return_value=tracks))
-    monkeypatch.setattr(songs, "song_care_error", AsyncMock(return_value=None))
+    monkeypatch.setattr(songs, "song_care_error", AsyncMock(side_effect=AssertionError("playback checked pet")))
     monkeypatch.setattr(songs, "_quota_error", AsyncMock(side_effect=AssertionError("chat quota")))
     monkeypatch.setattr(songs, "_remaining", AsyncMock(side_effect=AssertionError("chat cooldown")))
     monkeypatch.setattr(songs, "send_song", AsyncMock(side_effect=AssertionError("Telegram delivery")))
@@ -116,7 +116,7 @@ async def test_direct_play_does_not_save_and_reuses_private_history(tmp_path, mo
     song = songs.Song("123", None, "Test", "Artist", 120)
     monkeypatch.setattr(songs, "enabled", lambda: True)
     monkeypatch.setattr(songs, "find_songs", AsyncMock(return_value=[song]))
-    monkeypatch.setattr(songs, "song_care_error", AsyncMock(return_value=None))
+    monkeypatch.setattr(songs, "song_care_error", AsyncMock(side_effect=AssertionError("playback checked pet")))
     monkeypatch.setattr(songs, "_quota_error", AsyncMock(side_effect=AssertionError("chat quota must not be used")))
     monkeypatch.setattr(songs, "_remaining", AsyncMock(side_effect=AssertionError("chat cooldown must not be used")))
     deliver = AsyncMock(side_effect=AssertionError("must not send Telegram audio"))
@@ -197,7 +197,7 @@ async def test_wave_uses_external_metadata_and_personal_taste_without_audio(tmp_
     for uid in (1, 2, 3):
         await db.ensure_user(uid, telegram_name=str(uid))
     monkeypatch.setattr(songs, "enabled", lambda: True)
-    monkeypatch.setattr(songs, "song_care_error", AsyncMock(return_value=None))
+    monkeypatch.setattr(songs, "song_care_error", AsyncMock(side_effect=AssertionError("playback checked pet")))
     monkeypatch.setattr(discovery.random, "choice", lambda values: values[0])
     async def lookup(kind, seed):
         index, name = {("chart", "russia"): (1, "Chart"), ("genre", "pop"): (2, "Pop"),
@@ -236,7 +236,7 @@ async def test_wave_uses_external_metadata_and_personal_taste_without_audio(tmp_
     delivery.assert_not_awaited()
 
 
-async def test_wave_prefix_checks_offer_and_pet_without_preparing_or_downloading(tmp_path, monkeypatch):
+async def test_wave_prefix_checks_offer_without_requiring_pet(tmp_path, monkeypatch):
     db = Database(tmp_path / "wave-prefix.sqlite3")
     await db.initialize()
     await db.ensure_user(1, telegram_name="One")
@@ -261,10 +261,7 @@ async def test_wave_prefix_checks_offer_and_pet_without_preparing_or_downloading
     cache.cached_start.assert_awaited_once_with({"file_id": "catalog:123", "mime": "audio/mpeg"})
     assert not await discovery.read_history(db, 1)
     assert not await get_collection(db, 1)
-    gate.return_value = "Pet gate"
-    with pytest.raises(web.HTTPNotFound):
-        await buffer_for(1)
-    assert cache.cached_start.await_count == 1
+    gate.assert_not_awaited()
 
 
 async def test_wave_preload_downloads_a_cold_track_once_without_writing_history(tmp_path, monkeypatch):
@@ -319,10 +316,7 @@ async def test_wave_preload_downloads_a_cold_track_once_without_writing_history(
             result.lease.close()
         provider.assert_awaited_once()
 
-        gate.side_effect = [None, "Pet gate"]
-        with pytest.raises(web.HTTPNotFound):
-            await discovery.preload(request(1, {"wave": "123"}))
-        provider.assert_awaited_once()
+        gate.assert_not_awaited()
     finally:
         cache.close()
 
@@ -332,7 +326,7 @@ async def test_wave_stations_filter_provider_matches_and_keep_previous_choices(t
     await db.initialize()
     await db.ensure_user(1, telegram_name="Listener")
     monkeypatch.setattr(songs, "enabled", lambda: True)
-    monkeypatch.setattr(songs, "song_care_error", AsyncMock(return_value=None))
+    monkeypatch.setattr(songs, "song_care_error", AsyncMock(side_effect=AssertionError("playback checked pet")))
     monkeypatch.setattr(discovery.random, "sample", lambda values, count: list(values)[:count])
     monkeypatch.setattr(discovery, "_WAVE_GENRES", {"house": ("First", "Second", "Third")})
     names = ["First", "Second", "Third", "Chosen"]
@@ -364,7 +358,7 @@ async def test_short_genre_wave_refills_and_advances_past_repeated_radio_results
     await db.initialize()
     await db.ensure_user(1, telegram_name="Listener")
     monkeypatch.setattr(songs, "enabled", lambda: True)
-    monkeypatch.setattr(songs, "song_care_error", AsyncMock(return_value=None))
+    monkeypatch.setattr(songs, "song_care_error", AsyncMock(side_effect=AssertionError("playback checked pet")))
     monkeypatch.setattr(discovery.random, "sample", lambda values, count: list(values)[:count])
     artists = discovery._WAVE_GENRES["electronic"]
     radio_tracks = [songs.Song(str(i), None, str(i), "Radio", 120) for i in range(1, 6)]

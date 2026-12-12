@@ -536,6 +536,7 @@ async def share_track(request):
     from community_bot.group_message_close import without_group_close
     from community_bot.music_api import CHAT_COOLDOWN, COOLDOWN, save
     from community_bot.reply_rich import bot_publication
+    from community_bot.routers.song_requests import song_care_error
 
     db, settings, uid = request.app["db"], request.app["settings"], request["actor"]["id"]
     bot = request.app.get("bot")
@@ -545,6 +546,9 @@ async def share_track(request):
         return web.json_response({"error": "Чат Норы пока недоступен"}, status=503)
     if not user or int(user["reputation"]) < getattr(settings, "restricted_reputation_threshold", 50):
         return web.json_response({"error": "Репутация ниже бронзы: писать в чат нельзя"}, status=403)
+    problem = await song_care_error(db, uid)
+    if problem:
+        return web.json_response({"error": problem}, status=403)
     payload = await request.json()
     if not isinstance(payload, dict):
         raise web.HTTPBadRequest()

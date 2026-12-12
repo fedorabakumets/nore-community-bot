@@ -347,9 +347,11 @@ async def _remaining(db: Database, user_id: int, chat_id: int) -> int:
 
 
 async def song_care_error(db: Database, user_id: int) -> str | None:
-    """Read settled pet needs before song search, selection, or delivery."""
+    """Check pet care only for Telegram file delivery."""
     pet = await db.get_pet(user_id)
-    return care_error(pet) if pet else None
+    if not pet:
+        return "Чтобы скачать трек или отправить его в чат, заведи питомца. Слушать музыку в НОРЕ можно бесплатно."
+    return care_error(pet)
 
 
 async def send_song(bot, db: Database, choice: Choices, song: Song) -> None:
@@ -458,11 +460,11 @@ async def request_song(message: Message, settings: Settings, db: Database) -> No
     if not enabled():
         await message_error(message, "Музыкальные запросы пока не подключены. Нужна настройка Яндекса владельцем.")
         return
-    care_problem = await song_care_error(db, message.from_user.id)
-    if care_problem:
-        await message_error(message, care_problem)
-        return
     if link is not None:
+        care_problem = await song_care_error(db, message.from_user.id)
+        if care_problem:
+            await message_error(message, care_problem)
+            return
         try:
             song = await find_song_by_link(link)
         except SongError as exc:

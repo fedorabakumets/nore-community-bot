@@ -215,6 +215,10 @@ async def test_share_track_checks_access_and_sends_native_audio(tmp_path):
         community_chat_id=-100123, restricted_reputation_threshold=50,
     )}
     req.payload = {"source": "/api/profile/track", "revision": "b" * 32}
+    assert (await share_track(req)).status == 403
+    bot.send_audio.assert_not_awaited()
+    await db.add_cookies(1, 10, "test")
+    assert (await db.purchase_pet(1, "cat", "Кот", 1))[0]
     assert (await share_track(req)).status == 404
     req.payload = {"source": "/api/people/2/track", "revision": track["revision"]}
     assert (await share_track(req)).status == 404

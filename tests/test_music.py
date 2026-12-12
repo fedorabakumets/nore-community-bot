@@ -139,10 +139,29 @@ async def test_lobby_record_transfer_is_persistent_and_owner_only(tmp_path):
     assert result['lobby_deck']['record'] is None
 
 
+async def prepare_delivery_users(db):
+    for uid in (1, 2):
+        await db.ensure_user(uid)
+        await db.add_cookies(uid, 10, 'test')
+        assert (await db.purchase_pet(uid, 'cat', 'Кот', 1))[0]
+
+
+@pytest.mark.asyncio
+async def test_playlist_requires_pet_before_sending(tmp_path):
+    db = Database(tmp_path / 'no-pet.db')
+    await db.initialize()
+    await db.ensure_user(1)
+    bot = delivery_bot()
+    assert (await music_api.send_track(request(db, bot=bot))).status == 403
+    bot.send_audio.assert_not_awaited()
+    assert await db.get_bot_state('nora_music_chat') is None
+
+
 @pytest.mark.asyncio
 async def test_delivery_cooldown_is_atomic_persistent_and_limits_shared_chat(tmp_path, monkeypatch):
     db = Database(tmp_path / 'delivery.db')
     await db.initialize()
+    await prepare_delivery_users(db)
     bot = delivery_bot()
     now = [10000]
     monkeypatch.setattr(music_api.time, 'time', lambda: now[0])
@@ -167,6 +186,7 @@ async def test_delivery_cooldown_is_atomic_persistent_and_limits_shared_chat(tmp
 async def test_delivery_does_not_report_full_success_on_partial_failure(tmp_path, failed):
     db = Database(tmp_path / 'delivery.db')
     await db.initialize()
+    await prepare_delivery_users(db)
 
     async def send(uid, audio, **kwargs):
         if uid in failed:
@@ -207,6 +227,7 @@ async def test_music_and_records_require_signed_staff_identity(tmp_path, path):
 async def test_delivers_native_playlist_to_both_recipients(tmp_path, monkeypatch):
     db = Database(tmp_path / 'delivery.db')
     await db.initialize()
+    await prepare_delivery_users(db)
     (tmp_path / 'extra.mp3').touch()
     monkeypatch.setattr(music_api, 'ASSETS', tmp_path)
     (tmp_path / 'dedzytwo-playlist.json').write_text(json.dumps([
@@ -252,6 +273,7 @@ async def test_ambiguous_rich_delivery_failure_does_not_duplicate_message(tmp_pa
 
     db = Database(tmp_path / 'delivery.db')
     await db.initialize()
+    await prepare_delivery_users(db)
     bot = delivery_bot()
     bot.send_rich_message.side_effect = TelegramNetworkError(
         method=SendRichMessage(chat_id=1, rich_message={'blocks': []}), message='timeout',

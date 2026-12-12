@@ -137,9 +137,6 @@ async def search(request):
         return _error("Введи от 2 до 120 символов.")
     if not songs.enabled():
         return _error("Музыкальный каталог пока не подключён.", 503)
-    problem = await songs.song_care_error(request.app["db"], uid)
-    if problem:
-        return _error(problem, 403)
     now = time.monotonic()
     _prune(now)
     if uid in _IN_FLIGHT or now - _LAST.get(uid, -100) < 2 or _SEARCH_SLOTS.locked():
@@ -202,9 +199,6 @@ async def prepare_track(request, *, save):
         return _error("Дождись завершения предыдущего запроса.", 429)
     _IN_FLIGHT.add(uid)
     try:
-        problem = await songs.song_care_error(db, uid)
-        if problem:
-            return _error(problem, 403)
         # The durable reference can reuse audio already fetched by the shared cache.
         track = {**_catalog_track(song), "revision": uuid4().hex}
         if save:
@@ -394,7 +388,7 @@ async def buffer_start(request):
         entry = _WAVES.get(uid)
         if not entry or time.monotonic() >= entry[0] or catalog_id not in entry[1]:
             raise web.HTTPNotFound()
-        if not songs.enabled() or await songs.song_care_error(db, uid):
+        if not songs.enabled():
             raise web.HTTPNotFound()
         track = {"file_id": "catalog:" + catalog_id, "mime": "audio/mpeg"}
     else:
@@ -429,7 +423,7 @@ async def preload(request):
             )
         entry = _WAVES.get(uid)
         song = entry[1].get(catalog_id) if entry and time.monotonic() < entry[0] else None
-        if not song or not songs.enabled() or await songs.song_care_error(db, uid):
+        if not song or not songs.enabled():
             return None
         return _catalog_track(song)
 
@@ -567,9 +561,6 @@ async def wave(request):
         return _error("Некорректная настройка.")
     if not songs.enabled():
         return _error("Музыкальный каталог пока не подключён.", 503)
-    problem = await songs.song_care_error(db, uid)
-    if problem:
-        return _error(problem, 403)
     now = time.monotonic()
     _wave_prune(now)
     station = (genre, _artist_key(artist), chart)

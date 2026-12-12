@@ -221,7 +221,12 @@ async def delivery_status(request):
 
 
 async def send_track(request):
+    from community_bot.routers.song_requests import song_care_error
+
     uid = request['actor']['id']
+    problem = await song_care_error(request.app['db'], uid)
+    if problem:
+        return web.json_response({'error': problem}, status=403)
     chat = int(getattr(request.app['settings'], 'community_chat_id', 0) or 0)
     if not chat:
         raise ValueError('Чат сообщества пока не настроен')

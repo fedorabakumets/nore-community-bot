@@ -174,7 +174,7 @@ async def test_direct_yandex_link_uses_exact_track_without_search(monkeypatch):
         answer=AsyncMock(),
         bot=bot,
     )
-    db = SimpleNamespace(get_pet=AsyncMock(return_value=None))
+    db = SimpleNamespace(get_pet=AsyncMock(return_value={"hunger": 100, "thirst": 100}))
     await songs.request_song(message, SimpleNamespace(community_chat_id=-100), db)
     find_by_link.assert_awaited_once()
     search_by_name.assert_not_awaited()
@@ -341,6 +341,9 @@ async def test_successful_cached_songs_have_60_second_cooldown_and_five_daily_de
 
     db = Database(tmp_path / "songs.db")
     await db.initialize()
+    await db.ensure_user(17)
+    await db.add_cookies(17, 10, "test")
+    assert (await db.purchase_pet(17, "cat", "Кот", 1))[0]
     song = songs.Song("987", "321", "Песня", "Исполнитель", 200)
     choice = songs.Choices(user_id=17, chat_id=-100, expires=999999, tracks=[song])
     await db.set_bot_state("song:file_id:987", "already_uploaded_audio")
@@ -380,6 +383,9 @@ async def test_failed_song_does_not_use_daily_quota_or_cooldown(tmp_path, monkey
 
     db = Database(tmp_path / "failed_songs.db")
     await db.initialize()
+    await db.ensure_user(42)
+    await db.add_cookies(42, 10, "test")
+    assert (await db.purchase_pet(42, "cat", "Кот", 1))[0]
     monkeypatch.delenv("YANDEX_MUSIC_COOKIES_B64", raising=False)
     song = songs.Song("123", None, "Не загружается", "Artist", 180)
     choice = songs.Choices(user_id=42, chat_id=100, expires=99999, tracks=[song])
@@ -419,7 +425,7 @@ async def test_daily_song_counter_uses_moscow_calendar_day(tmp_path, monkeypatch
 @pytest.mark.asyncio
 @pytest.mark.parametrize("hunger,thirst", [(49, 100), (100, 49), (49, 49)])
 @pytest.mark.parametrize("text", ["Нора песня Кино", "https://music.yandex.ru/album/321/track/987"])
-async def test_low_pet_needs_block_song_query_and_direct_links(tmp_path, monkeypatch, hunger, thirst, text):
+async def test_low_pet_needs_allow_search_but_block_file_links(tmp_path, monkeypatch, hunger, thirst, text):
     from community_bot.database import Database
 
     db = Database(tmp_path / "blocked-song.db")
@@ -429,7 +435,7 @@ async def test_low_pet_needs_block_song_query_and_direct_links(tmp_path, monkeyp
     assert (await db.purchase_pet(10, "cat", "Кот", 1))[0]
     await db.execute("UPDATE pets SET hunger=?,thirst=? WHERE user_id=10", (hunger, thirst))
     monkeypatch.setenv("NORA_SONGS_ENABLED", "1")
-    search = AsyncMock()
+    search = AsyncMock(return_value=[])
     by_link = AsyncMock()
     monkeypatch.setattr(songs, "find_songs", search)
     monkeypatch.setattr(songs, "find_song_by_link", by_link)
@@ -440,8 +446,11 @@ async def test_low_pet_needs_block_song_query_and_direct_links(tmp_path, monkeyp
         text=text, answer=AsyncMock(), bot=SimpleNamespace(),
     )
     await songs.request_song(message, SimpleNamespace(community_chat_id=-100), db)
-    assert "50" in message.answer.await_args.args[0]
-    search.assert_not_awaited()
+    if text.startswith("Нора"):
+        search.assert_awaited_once()
+    else:
+        assert "50" in message.answer.await_args.args[0]
+        search.assert_not_awaited()
     by_link.assert_not_awaited()
 
 
@@ -493,3 +502,21 @@ async def test_song_query_recovers_at_50_and_old_choice_cannot_bypass_gate(tmp_p
         assert await songs._daily_used(db, 10) == 1
     finally:
         songs._CHOICES.pop(key, None)
+
+
+@pytest.mark.asyncio
+async def test_no_pet_blocks_file_before_download(tmp_path, monkeypatch):
+    from community_bot.database import Database
+
+    db = Database(tmp_path / "no-pet.db")
+    await db.initialize()
+    await db.ensure_user(10)
+    download = AsyncMock()
+    monkeypatch.setattr(songs, "download_song", download)
+    bot = SimpleNamespace(send_audio=AsyncMock(), send_message=AsyncMock())
+    song = songs.Song("123", None, "Track", "Artist", 180)
+    await songs.send_song(bot, db, songs.Choices(10, 10, 999999, [song]), song)
+    download.assert_not_awaited()
+    bot.send_audio.assert_not_awaited()
+    assert "питомца" in bot.send_message.await_args.args[1]
+    assert await songs._daily_used(db, 10) == 0
