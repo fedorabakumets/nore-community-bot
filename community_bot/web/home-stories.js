@@ -7,7 +7,7 @@ window.NoraStories = (() => {
       cover: '/story/cookie-reward-cover.png',
     },
     nora: {
-      label: 'Музыка и питомцы НОРЫ', cover: NoraHomeScreen.icon,
+      label: 'Музыка, питомцы и игры НОРЫ', cover: NoraHomeScreen.icon,
     },
     install: {
       title: "Нора на главном экране", label: "История: добавить Нору на экран телефона",
@@ -19,6 +19,8 @@ window.NoraStories = (() => {
       video: '/intro/story-music-v6.mp4', poster: '/intro/story-music-v6.jpg'},
     {story: 'nora', title: 'Питомцы НОРЫ', target: 'pet',
       video: '/intro/story-pets-v1.mp4', poster: '/intro/story-pets-v1.jpg'},
+    {story: 'nora', title: 'Игры НОРЫ', target: 'games',
+      video: '/intro/story-games-v2.mp4', poster: '/intro/story-games-v2.jpg'},
   ];
   // Existing deep links are standalone dialogs and never join the home playlist.
   const install = [{story: 'install', step: 0, seconds: 12}, {story: 'install', step: 1, seconds: 24}];
@@ -65,8 +67,19 @@ window.NoraStories = (() => {
     const stored = JSON.parse(localStorage.getItem(viewKey) || '[]');
     if (Array.isArray(stored)) stored.filter(key => validKeys.has(key)).forEach(key => seen.add(key));
   } catch { /* Storage can be unavailable in a webview. */ }
-  function isViewed(id) {
-    return feed.filter(entry => entry.story === id).every(entry => seen.has(slideKey(entry)));
+  function storyRing(id) {
+    const entries = feed.filter(entry => entry.story === id);
+    const step = 360 / entries.length;
+    const gap = entries.length > 1 ? Math.min(5, step / 4) : 0;
+    const length = (step - 2 * gap) * Math.PI * 28 / 180;
+    const arcs = entries.map((entry, i) => {
+      const color = seen.has(slideKey(entry)) ? '#72727d' : '#f32843';
+      return '<circle cx="30" cy="30" r="28" stroke="' + color +
+        '" stroke-dasharray="' + length + ' 180" transform="rotate(' +
+        (i * step + gap - 90) + ' 30 30)"/>';
+    });
+    return '<svg class="home-story-ring" aria-hidden="true" viewBox="0 0 60 60" fill="none" stroke-width="3" stroke-linecap="round">' +
+      arcs.join('') + '</svg>';
   }
   function markViewed(index) {
     const entry = slides[index];
@@ -75,19 +88,17 @@ window.NoraStories = (() => {
     if (seen.has(key)) return;
     seen.add(key);
     try { localStorage.setItem(viewKey, JSON.stringify([...seen])); } catch {}
-    if (isViewed(entry.story)) {
-      for (const trigger of document.querySelectorAll('[data-home-story="' + entry.story + '"]')) {
-        trigger.classList.add('is-viewed');
-      }
+    for (const trigger of document.querySelectorAll('[data-home-story="' + entry.story + '"]')) {
+      trigger.querySelector('.home-story-ring')?.remove();
+      trigger.insertAdjacentHTML('afterbegin', storyRing(entry.story));
     }
   }
 
   function triggers() {
-    const viewed = isViewed('nora');
     return '<div class="home-stories"><div class="home-feed-story">' +
-      '<button type="button" class="home-story-trigger' + (viewed ? ' is-viewed' : '') +
-      '" data-home-story="nora" aria-label="' +
-      NoraI18n.html(stories.nora.label) + '" aria-haspopup="dialog" aria-controls="home-story-viewer">' +
+      '<button type="button" class="home-story-trigger" data-home-story="nora" aria-label="' +
+      (NoraI18n.language === 'en' ? 'NORA music, pets and games' : stories.nora.label) +
+      '" aria-haspopup="dialog" aria-controls="home-story-viewer">' + storyRing('nora') +
       '<img src="' + stories.nora.cover + '" alt="" width="52" height="52"></button>' +
       '<span class="home-feed-story-label">НОРА</span></div>' +
       '<div class="home-feed-story"><button type="button" class="home-story-trigger guide-launch" data-guide-launch aria-haspopup="dialog" aria-label="' +
@@ -216,9 +227,10 @@ window.NoraStories = (() => {
     action.type = 'button';
     action.className = 'home-story-action';
     const music = target === 'music';
-    const label = music ? 'Открыть музыку' : data.pet ? 'К питомцу' : 'Выбрать питомца';
+    const games = target === 'games';
+    const label = games ? 'Открыть игры' : music ? 'Открыть музыку' : data.pet ? 'К питомцу' : 'Выбрать питомца';
     action.textContent = NoraI18n.language === 'en'
-      ? (music ? 'Open music' : data.pet ? 'My pet' : 'Choose a pet') : label;
+      ? (games ? 'Open games' : music ? 'Open music' : data.pet ? 'My pet' : 'Choose a pet') : label;
     action.addEventListener('click', () => {
       if (closing || current !== slide) return;
       destination = target;
@@ -524,6 +536,7 @@ window.NoraStories = (() => {
     const target = destination;
     destination = null;
     if (target === 'music') void window.NoraProfileTrack.showLibrary();
+    else if (target === 'games') goToTab('games');
     else if (target === 'pet') {
       if (data.pet || data.preview) goToTab('pet', null, true);
       else if (data.profile.fill_percent < 100) toast(NoraI18n.t("Заполни профиль на 100% в ЛК"));

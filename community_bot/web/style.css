@@ -2134,7 +2134,6 @@ nav button.active .nav-profile-photo:has(img,video){border:0;box-shadow:none}
 
 /* Home stories share a ring, playback controls, and a single portrait stage. */
 .home-stories {
-  --story-ring: linear-gradient(145deg, #ff655f, #f32843 50%, #c9093b);
   display: flex;
   gap: 12px;
   margin: 0 0 16px;
@@ -2149,12 +2148,17 @@ nav button.active .nav-profile-photo:has(img,video){border:0;box-shadow:none}
   padding: 3px;
   border: 0;
   border-radius: 50%;
-  background: var(--story-ring);
+  position: relative;
+  background: transparent;
   box-shadow: none;
   outline: none;
 }
-:is(#app,#nora-swipe-preview) .home-story-trigger.is-viewed {
-  background: transparent;
+.home-story-trigger .home-story-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 :is(#app,#nora-swipe-preview) .home-story-trigger.guide-launch {
   place-items: center;
