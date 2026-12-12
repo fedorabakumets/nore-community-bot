@@ -191,6 +191,7 @@ window.NoraStories = (() => {
     video.muted = muted;
     video.preload = 'auto';
     video.poster = story.poster;
+    slide.card.style.setProperty('--story-poster', 'url("' + story.poster + '")');
     video.setAttribute('aria-label', NoraI18n.t(story.title));
     const error = slide.error = document.createElement('p');
     error.className = 'home-story-error';

@@ -2211,13 +2211,6 @@ body:has(#home-story-viewer[open]) { overflow: hidden; }
   inset: 0;
 }
 .home-story-card[inert] { pointer-events: none; }
-.home-story-card video {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  touch-action: none;
-}
 .home-story-toolbar {
   position: absolute;
   z-index: 4;
@@ -4215,13 +4208,42 @@ body:has(#staff-chat-draft:focus) #app[data-screen="staffchat"] .staff-chat-comp
 .person-name-line h2{margin:0;min-width:0;overflow-wrap:anywhere}
 
 
-/* Keep the title and the call to action outside the full 9:16 video. */
-.home-story-card:has(.home-story-action) {
-  --story-foot: calc(76px + var(--safe-bottom, 0px));
-  padding: calc(var(--story-top) + 60px) 0 var(--story-foot);
-  box-sizing: border-box;
-  background: #0b0b0d;
+/* Full-bleed stories. Keep the baked-in titles clear of Telegram controls
+   and limit horizontal cropping to the videos’ title-safe margins. */
+.home-story-stage:has(video) {
+  width: 100%;
+  border-radius: 0;
+}
+.home-story-card:has(video) {
+  overflow: hidden;
   touch-action: none;
+  background: #101013;
+}
+.home-story-card:has(video)::before {
+  content: '';
+  position: absolute;
+  inset: -40px;
+  background: var(--story-poster) center / cover;
+  filter: blur(36px) brightness(.65);
+  pointer-events: none;
+}
+.home-story-card video {
+  display: block;
+  width: 100%;
+  object-fit: cover;
+  touch-action: none;
+  position: absolute;
+  inset: auto 0 0;
+  height: min(192vw, calc(100% - var(--story-top) - 62px + min(12vw, 6vh)));
+  object-position: center top;
+  mask-image: linear-gradient(transparent, black 7%);
+}
+@media (min-aspect-ratio: 3/5) {
+  .home-story-card video {
+    object-fit: contain;
+    object-position: center;
+    mask-image: none;
+  }
 }
 #home-story-viewer .home-story-action {
   position: absolute;
