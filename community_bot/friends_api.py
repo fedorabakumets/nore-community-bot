@@ -7,6 +7,7 @@ import logging
 import re
 import secrets
 import time
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from aiohttp import web
@@ -19,6 +20,32 @@ MAX_PENDING = 20
 MAX_REQUESTS_HOUR = 10
 COOLDOWN_SECONDS = 24 * 3600
 PENDING_SECONDS = 7 * 24 * 3600
+
+
+@dataclass(frozen=True)
+class FriendNotice:
+    inbox_id: int
+    recipient_id: int
+    text: str
+    request: tuple[int, str] | None = None  # Sender and exact pending-request token.
+
+
+async def deliver_friend_notice(bot, db, notice: FriendNotice) -> None:
+    markup = None
+    if notice.request:
+        from aiogram.types import InlineKeyboardMarkup
+
+        from community_bot.keyboards import ibtn
+
+        sender, token = notice.request
+        key = f"{notice.recipient_id}:{sender}:{token}"
+        markup = InlineKeyboardMarkup(inline_keyboard=[[
+            ibtn("Принять", f"gf:a:{key}", "success"),
+            ibtn("Отклонить", f"gf:d:{key}", "danger"),
+        ]])
+    text = f"🔔 <b>Друзья</b>\n\n{notice.text}" if markup else notice.text
+    await deliver_notice(bot, db, notice.inbox_id, notice.recipient_id, text, reply_markup=markup)
+
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS mini_friendships (
@@ -267,7 +294,7 @@ async def _close(connection, uid: int, other: int, now: float):
     await _revoke_invites(connection, uid, other)
 
 
-async def mutate(db, settings, uid: int, body: dict) -> tuple[str, list[tuple[int, int, str]]]:
+async def mutate(db, settings, uid: int, body: dict) -> tuple[str, list[FriendNotice]]:
     """Change one own relationship; return optional committed inbox deliveries."""
     if not isinstance(body, dict):
         raise ValueError("Ожидается действие с другом")
@@ -340,22 +367,24 @@ async def mutate(db, settings, uid: int, body: dict) -> tuple[str, list[tuple[in
             )
             if recent["n"] >= MAX_REQUESTS_HOUR:
                 raise ValueError("Можно отправить не больше 10 новых запросов в час. Попробуй позже")
+            token = secrets.token_urlsafe(18)
             await connection.execute(
                 "INSERT INTO mini_friendships(low_id,high_id,requester_id,status,token,created_at,updated_at,"
                 "cooldown_until,expires_at) VALUES (?,?,?,'pending',?,?,?,0,?) "
                 "ON CONFLICT(low_id,high_id) DO UPDATE SET requester_id=excluded.requester_id,status='pending',"
                 "token=excluded.token,created_at=excluded.created_at,updated_at=excluded.updated_at,"
                 "cooldown_until=0,expires_at=excluded.expires_at",
-                (*_pair(uid, other), uid, secrets.token_urlsafe(18), _iso(now), _iso(now), now + PENDING_SECONDS),
+                (*_pair(uid, other), uid, token, _iso(now), _iso(now), now + PENDING_SECONDS),
             )
             await connection.execute(
                 "INSERT INTO mini_friend_request_log(user_id,target_id,created_at) VALUES (?,?,?)", (uid, other, now)
             )
             me = await _one(connection, "SELECT profile_name,telegram_name FROM users WHERE user_id=?", (uid,))
             name = html.escape(me["profile_name"] or me["telegram_name"] or "Участник")
-            text = (f"{name} хочет добавить тебя в друзья. "
-                    "Открой Коммьюнити → Друзья, чтобы принять или отклонить запрос.")
-            notice.append((await inbox_in_connection(connection, other, text), other, text))
+            text = f"{name} хочет добавить тебя в друзья."
+            fallback = f"{text} Открой Коммьюнити → Друзья, чтобы принять или отклонить запрос."
+            inbox_id = await inbox_in_connection(connection, other, fallback)
+            notice.append(FriendNotice(inbox_id, other, text, (uid, token)))
             message = "Запрос отправлен. Дружба появится после подтверждения"
         else:
             if not relation or body.get("token") != relation["token"]:
@@ -381,7 +410,7 @@ async def mutate(db, settings, uid: int, body: dict) -> tuple[str, list[tuple[in
                 me = await _one(connection, "SELECT profile_name,telegram_name FROM users WHERE user_id=?", (uid,))
                 name = html.escape(me["profile_name"] or me["telegram_name"] or "Участник")
                 text = f"{name} принял(а) запрос дружбы. Теперь можно взаимодействовать друг с другом."
-                notice.append((await inbox_in_connection(connection, other, text), other, text))
+                notice.append(FriendNotice(await inbox_in_connection(connection, other, text), other, text))
                 message = "Теперь вы друзья — можно играть вместе"
             else:
                 expected = "accepted" if command == "remove" else "pending"
@@ -401,6 +430,6 @@ async def action(request):
 
     user = await actor(request)
     message, notices = await mutate(request.app["db"], request.app["settings"], user["user_id"], await request.json())
-    for inbox_id, uid, text in notices:
-        await deliver_notice(request.app.get("bot"), request.app["db"], inbox_id, uid, text)
+    for notice in notices:
+        await deliver_friend_notice(request.app.get("bot"), request.app["db"], notice)
     return web.json_response({"ok": True, "message": message})

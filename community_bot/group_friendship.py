@@ -59,6 +59,15 @@ async def _send_prompt(message, recipient, parts, buttons):
 
 
 async def _close_prompt(message: Message, result: str):
+    if message.chat.type == "private":
+        from community_bot.reply_rich import bot_publication
+
+        with bot_publication():
+            try:
+                await message.edit_text(f"{message.text or 'Друзья'}\n\n{result}", parse_mode=None, reply_markup=None)
+            except TelegramAPIError:
+                pass
+        return
     if (recipient := panel_recipient(message)) is not None:
         await close_panel(message, recipient)
         return
@@ -126,8 +135,8 @@ async def group_profile_friend(callback: CallbackQuery, db: Database, settings: 
     except TelegramAPIError as error:
         logger.warning("Friendship request kept in Nora inbox after Telegram error: %s", type(error).__name__)
     finally:
-        for inbox_id, target_id, text in notices:
-            await friends_api.deliver_notice(bot, db, inbox_id, target_id, text)
+        for notice in notices:
+            await friends_api.deliver_friend_notice(bot, db, notice)
 
 
 async def group_friend_decision(callback: CallbackQuery, db: Database, settings: Settings, bot: Bot) -> None:
@@ -140,6 +149,14 @@ async def group_friend_decision(callback: CallbackQuery, db: Database, settings:
     if callback.from_user.id != recipient:
         await callback.answer("Эти кнопки предназначены другому участнику.", show_alert=True)
         return
+    private = message.chat.type == "private"
+    if private and (
+        message.chat.id != recipient or choice not in {"a", "d"} or not message.reply_markup
+        or not any(button.callback_data == callback.data
+                   for row in message.reply_markup.inline_keyboard for button in row)
+    ):
+        await callback.answer("Эти кнопки недоступны.", show_alert=True)
+        return
     if choice == "n":
         await callback.answer("Отменено")
         await _close_prompt(message, "Отменено.")
@@ -149,7 +166,13 @@ async def group_friend_decision(callback: CallbackQuery, db: Database, settings:
     expected = "accepted" if choice == "r" else "pending"
     if not relation or relation["token"] != token or relation["status"] != expected:
         await callback.answer("Этот запрос уже закрыт.", show_alert=True)
-        await _close_prompt(message, "Запрос закрыт.")
+        if private:
+            try:
+                await message.edit_reply_markup(reply_markup=None)
+            except TelegramAPIError:
+                pass
+        else:
+            await _close_prompt(message, "Запрос закрыт.")
         return
     try:
         result, notices = await friends_api.mutate(
@@ -160,7 +183,7 @@ async def group_friend_decision(callback: CallbackQuery, db: Database, settings:
         return
     await callback.answer(result, show_alert=True)
     await _close_prompt(message, result)
-    for inbox_id, uid, text in notices:
-        await friends_api.deliver_notice(bot, db, inbox_id, uid, text)
-    if message.reply_to_message and choice in {"a", "r"}:
+    for notice in notices:
+        await friends_api.deliver_friend_notice(bot, db, notice)
+    if not private and message.reply_to_message and choice in {"a", "r"}:
         await refresh_group_profile(message.reply_to_message, db, settings, recipient if choice == "a" else other)

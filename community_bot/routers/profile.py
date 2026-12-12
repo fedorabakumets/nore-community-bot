@@ -361,7 +361,8 @@ router.callback_query.register(
     group_profile_friend, F.data.startswith(FRIEND_PREFIX), F.message.chat.type.in_({"group", "supergroup"}),
 )
 router.callback_query.register(
-    group_friend_decision, F.data.startswith(DECISION_PREFIX), F.message.chat.type.in_({"group", "supergroup"}),
+    group_friend_decision, F.data.startswith(DECISION_PREFIX),
+    F.message.chat.type.in_({"group", "supergroup", "private"}),
 )
 
 LIMITS_CALLBACK = "gprofile:limits:"

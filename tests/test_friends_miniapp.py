@@ -5,19 +5,21 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from aiogram.types import Chat, Message
 
 from community_bot import social_likes
 from community_bot.database import Database
-from community_bot.social_profiles import heartbeat
 from community_bot.friends_api import (
     SCHEMA,
     accepted,
     action,
-    deliver_notice,
+    deliver_friend_notice,
     mutate,
     snapshot,
     status,
 )
+from community_bot.group_friendship import group_friend_decision
+from community_bot.social_profiles import heartbeat
 
 
 @pytest.fixture
@@ -223,22 +225,25 @@ async def test_request_rate_not_reset_by_cancelling_and_expiration(env, monkeypa
 async def test_notice_html_escaped_dm_optin_digest_and_delivery_failure_keeps_success(env):
     await env.db.update_profile(1, "profile_name", "<b>Не разметка</b>")
     _, notices = await do(env, 1, "request", 2)
-    inbox_id, uid, text = notices[0]
-    assert "&lt;b&gt;" in text
+    notice = notices[0]
+    inbox_id = notice.inbox_id
+    assert "&lt;b&gt;" in notice.text
     bot = SimpleNamespace(send_message=AsyncMock())
-    await deliver_notice(bot, env.db, inbox_id, uid, text)
+    if await env.db.notify_channel_on(2, "games"):
+        await env.db.notify_toggle_enabled(2, "games")
+    await deliver_friend_notice(bot, env.db, notice)
     bot.send_message.assert_not_awaited()
     await env.db.notify_toggle_enabled(2, "games")
     await env.db.notify_toggle_digest(2, "games")
-    await deliver_notice(bot, env.db, inbox_id, uid, text)
+    await deliver_friend_notice(bot, env.db, notice)
     bot.send_message.assert_not_awaited()
     await env.db.notify_toggle_digest(2, "games")
     bot.send_message.side_effect = RuntimeError("test transport failure")
-    await deliver_notice(bot, env.db, inbox_id, uid, text)
+    await deliver_friend_notice(bot, env.db, notice)
     assert (await env.db.fetchone("SELECT delivered FROM notify_inbox WHERE id=?", (inbox_id,)))["delivered"] == 0
     assert (await relation(env, 2, "incoming"))["id"] == 1
     bot.send_message.side_effect = None
-    await deliver_notice(bot, env.db, inbox_id, uid, text)
+    await deliver_friend_notice(bot, env.db, notice)
     assert (await env.db.fetchone("SELECT delivered FROM notify_inbox WHERE id=?", (inbox_id,)))["delivered"] == 1
 
 
@@ -267,3 +272,67 @@ async def test_demoted_friend_keeps_miniapp_access(env):
     await befriend(env)
     await env.db.set_role(2, "member")
     assert (await relation(env, 1, "friends"))["available"] is True
+
+
+@pytest.mark.parametrize(("choice", "will_accept"), [(0, True), (1, False)])
+async def test_friend_request_http_sends_actionable_private_card(env, monkeypatch, choice, will_accept):
+    bot = SimpleNamespace(send_message=AsyncMock())
+    request = Request(env, 1, {"action": "request", "recipient": "2"})
+    request.app["bot"] = bot
+    assert (await action(request)).status == 200
+    args, kwargs = bot.send_message.await_args
+    assert args[0] == 2 and "хочет добавить тебя в друзья" in args[1]
+    markup = kwargs["reply_markup"]
+    buttons = markup.inline_keyboard[0]
+    assert [(b.text, b.style) for b in buttons] == [("Принять", "success"), ("Отклонить", "danger")]
+    assert all(len(b.callback_data.encode()) <= 64 for b in buttons)
+
+    edit, clear = AsyncMock(), AsyncMock()
+    monkeypatch.setattr(Message, "edit_text", edit)
+    monkeypatch.setattr(Message, "edit_reply_markup", clear)
+    message = Message(
+        message_id=42, date=1725000000, chat=Chat(id=3, type="private"), text="Запрос в друзья",
+        reply_markup=markup,
+    )
+    callback = SimpleNamespace(
+        data=buttons[choice].callback_data, from_user=SimpleNamespace(id=3), message=message, answer=AsyncMock(),
+    )
+    await group_friend_decision(callback, env.db, env.settings, bot)
+    assert (await relation(env, 2, "incoming"))["id"] == 1
+    edit.assert_not_awaited()
+
+    callback.from_user.id = 2
+    await group_friend_decision(callback, env.db, env.settings, bot)
+    assert (await relation(env, 2, "incoming"))["id"] == 1
+    edit.assert_not_awaited()
+
+    callback.message = message.model_copy(update={"chat": Chat(id=2, type="private")})
+    await group_friend_decision(callback, env.db, env.settings, bot)
+    assert await accepted(env.db, 1, 2) is will_accept
+    assert not (await snapshot(env.db, env.settings, 2))["incoming"]
+    edit.assert_awaited_once()
+    assert edit.await_args.kwargs["reply_markup"] is None
+    assert ("Теперь вы друзья" if will_accept else "Запрос отклонён") in edit.await_args.args[0]
+
+    await group_friend_decision(callback, env.db, env.settings, bot)
+    assert "закрыт" in callback.answer.await_args.args[0]
+    edit.assert_awaited_once()
+    clear.assert_awaited_once()
+
+
+async def test_cancelled_request_private_button_is_retired(env, monkeypatch):
+    _, (notice,) = await do(env, 1, "request", 2)
+    bot = SimpleNamespace(send_message=AsyncMock())
+    await deliver_friend_notice(bot, env.db, notice)
+    markup = bot.send_message.await_args.kwargs["reply_markup"]
+    await do(env, 1, "cancel", 2, token=(await relation(env, 1, "outgoing"))["token"])
+    clear = AsyncMock()
+    monkeypatch.setattr(Message, "edit_reply_markup", clear)
+    callback = SimpleNamespace(
+        data=markup.inline_keyboard[0][0].callback_data, from_user=SimpleNamespace(id=2), answer=AsyncMock(),
+        message=Message(message_id=42, date=1725000000, chat=Chat(id=2, type="private"), reply_markup=markup),
+    )
+    await group_friend_decision(callback, env.db, env.settings, bot)
+    assert not await accepted(env.db, 1, 2)
+    assert "закрыт" in callback.answer.await_args.args[0]
+    clear.assert_awaited_once_with(reply_markup=None)
