@@ -65,7 +65,6 @@ window.NoraStories = (() => {
     const stored = JSON.parse(localStorage.getItem(viewKey) || '[]');
     if (Array.isArray(stored)) stored.filter(key => validKeys.has(key)).forEach(key => seen.add(key));
   } catch { /* Storage can be unavailable in a webview. */ }
-  const viewedStyle = 'background:#77777f;box-shadow:none';
   function isViewed(id) {
     return feed.filter(entry => entry.story === id).every(entry => seen.has(slideKey(entry)));
   }
@@ -79,8 +78,6 @@ window.NoraStories = (() => {
     if (isViewed(entry.story)) {
       for (const trigger of document.querySelectorAll('[data-home-story="' + entry.story + '"]')) {
         trigger.classList.add('is-viewed');
-        trigger.style.background = '#77777f';
-        trigger.style.boxShadow = 'none';
       }
     }
   }
@@ -89,7 +86,7 @@ window.NoraStories = (() => {
     const viewed = isViewed('nora');
     return '<div class="home-stories"><div class="home-feed-story">' +
       '<button type="button" class="home-story-trigger' + (viewed ? ' is-viewed' : '') +
-      '" style="' + (viewed ? viewedStyle : '') + '" data-home-story="nora" aria-label="' +
+      '" data-home-story="nora" aria-label="' +
       NoraI18n.html(stories.nora.label) + '" aria-haspopup="dialog" aria-controls="home-story-viewer">' +
       '<img src="' + stories.nora.cover + '" alt="" width="52" height="52"></button>' +
       '<span class="home-feed-story-label">НОРА</span></div>' + NoraI18n.button() + '</div>';
