@@ -669,7 +669,11 @@ window.NoraStories = (() => {
     } else resumePlayback();
   });
   document.addEventListener('click', event => {
-    if (event.target.closest('#app [data-guide-launch]')) return window.NoraAppTour.replay();
+    const guide = event.target.closest('#app [data-guide-launch]');
+    if (guide) {
+      if (event.detail) guide.blur();
+      return window.NoraAppTour.replay(event.detail === 0);
+    }
     const trigger = event.target.closest('#app [data-home-story]');
     if (trigger?.dataset.homeStory === 'nora') open(feed, trigger);
   });

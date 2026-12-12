@@ -2002,7 +2002,7 @@ window.NoraAppTour = (() => {
   let observer, frame = 0, timer = 0;
   const en = () => NoraI18n.language === 'en';
   const tr = (ru, eng) => en() ? eng : ru;
-  let manual, savedY, music, generation = 0;
+  let manual, savedY, music, keyboardLaunch, requestedFullscreen, generation = 0;
   const makeSteps = () => [
     ['home','Добро пожаловать','Welcome','в НОРУ','to NORA'],
     ['lk','Твой профиль','Your profile','Открой «Профиль» в меню. Здесь можно изменить фото и настроить приватность.','Open Profile in the menu to change your photo and privacy settings.','[data-lk-settings]'],
@@ -2129,7 +2129,12 @@ window.NoraAppTour = (() => {
     if (tab !== origin && !profileTabLocked(origin)) { tab = origin; render(true); }
     window.scrollTo({top:savedY,behavior:'instant'});
     window.NoraShop?.syncBack();
-    if (manual) document.querySelector('#app [data-guide-launch]')?.focus({preventScroll:true});
+    if (requestedFullscreen) {
+      try { tg?.exitFullscreen?.(); } catch { /* The host may have already exited. */ }
+      requestedFullscreen = false;
+    }
+    if (manual && keyboardLaunch) document.querySelector('#app [data-guide-launch]')?.focus({preventScroll:true});
+    else if (document.activeElement?.matches('[data-guide-launch]')) document.activeElement.blur();
     busy = false;
     if (!manual) void remember(storageKey);
   }
@@ -2137,7 +2142,18 @@ window.NoraAppTour = (() => {
     if (index === steps.length-1) finish();
     else show(index+1);
   }
-  function mount(replay = false) {
+  function mount(replay = false, keyboard = false) {
+    keyboardLaunch = keyboard;
+    requestedFullscreen = false;
+    if (replay) {
+      try {
+        tg?.expand?.();
+        if (!tg?.isFullscreen && tg?.requestFullscreen && tg.isVersionAtLeast?.('8.0')) {
+          tg.requestFullscreen();
+          requestedFullscreen = true;
+        }
+      } catch { /* The dialog still fills the available viewport. */ }
+    }
     manual = replay; savedY = window.scrollY; generation++;
     origin = tab; steps = makeSteps(); index = 0;
     style = document.createElement('style');
@@ -2147,17 +2163,18 @@ window.NoraAppTour = (() => {
       '#nora-app-tour .tour-spot{position:absolute;left:0;top:0;pointer-events:none;border-radius:19px;border:1px solid rgba(255,255,255,.75);box-shadow:0 0 0 200vmax rgba(4,4,9,.67),0 0 25px rgba(255,255,255,.22);transition:transform .32s cubic-bezier(.22,.72,.25,1),width .32s,height .32s,opacity .2s}',
       '#nora-app-tour.tour-no-spot{background:rgba(4,4,9,.67)!important}',
       '#nora-app-tour .tour-panel{position:absolute;left:50%;translate:-50% 0;width:min(420px,calc(100% - 28px));max-height:calc(100% - 28px);overflow:auto;box-sizing:border-box;padding:20px;border-radius:28px;background:rgba(25,25,32,.91);color:#fff;border:1px solid rgba(255,255,255,.17);box-shadow:0 16px 60px rgba(0,0,0,.35);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);font:inherit}',
-      '#nora-app-tour{padding-top:calc(var(--safe-top,0px) + 60px)!important;box-sizing:border-box}',
+      '#nora-app-tour{--guide-top:max(var(--safe-top,0px),calc(var(--device-top,0px) + var(--guide-header,0px)));padding-top:var(--guide-top)!important;box-sizing:border-box}',
       '#nora-app-tour .tour-panel{touch-action:pan-y;background:#111114;padding:16px 19px;border-radius:24px}',
       '#nora-app-tour .tour-hint:empty{display:none}',
       '#nora-app-tour.tour-intro{background:#000!important}',
       '#nora-app-tour.tour-intro .tour-spot,#nora-app-tour.tour-intro .tour-track,#nora-app-tour.tour-intro .tour-back{display:none}',
-      '#nora-app-tour.tour-intro .tour-panel{inset:calc(var(--safe-top,0px) + 60px) auto calc(var(--safe-bottom,0px) + 18px) 50%!important;max-height:none!important;background:#000;box-shadow:none;border:0;display:flex;flex-direction:column;text-align:center}',
+      '#nora-app-tour.tour-intro .tour-panel{inset:var(--guide-top) auto var(--safe-bottom,0px) 50%!important;max-height:none!important;background:#000;box-shadow:none;border:0;display:flex;flex-direction:column;text-align:center}',
       '#nora-app-tour.tour-intro :is(h2,.tour-copy){font:850 clamp(32px,9vw,54px)/1.04 system-ui;letter-spacing:-.055em;animation:noraGuideIn .9s cubic-bezier(.2,.72,.2,1) both}',
       '#nora-app-tour.tour-intro h2{margin:auto 0 6px}',
       '#nora-app-tour.tour-intro .tour-copy{color:#f32843;animation-delay:.38s;margin-bottom:auto}',
       '@keyframes noraGuideIn{from{opacity:0;transform:translateY(22px) scale(.94);filter:blur(8px)}to{opacity:1;transform:none;filter:none}}',
       '#nora-app-tour .tour-top,#nora-app-tour .tour-actions{display:flex;align-items:center;justify-content:space-between;gap:10px}',
+      '#nora-app-tour #nora-tour-title:focus{outline:none}',
       '#nora-app-tour button:focus-visible{outline:2px solid #f32843;outline-offset:2px}',
       '#nora-app-tour .tour-brand{font-size:11px;letter-spacing:.18em;font-weight:800;color:#ff777c}',
       '#nora-app-tour .tour-count,#nora-app-tour .tour-hint{font-size:12px;color:#b5b5c0}',
@@ -2177,11 +2194,12 @@ window.NoraAppTour = (() => {
     document.head.append(style);
     dialog = document.createElement('dialog');
     dialog.id = 'nora-app-tour';
+    if (['ios','android','android_x'].includes(tg?.platform)) dialog.style.setProperty('--guide-header','48px');
     dialog.setAttribute('aria-labelledby','nora-tour-title');
     dialog.setAttribute('aria-describedby','nora-tour-copy');
     dialog.innerHTML = '<button type="button" class="tour-spot" tabindex="-1" aria-label="'+tr('Следующий экран','Next screen')+'"></button><section class="tour-panel">'+
       '<div class="tour-top"><span class="tour-brand">НОРА</span><span class="tour-count"></span><button type="button" class="tour-skip">'+tr('Пропустить гайд','Skip guide')+'</button></div>'+
-      '<div class="tour-track" aria-hidden="true"><i class="tour-progress"></i></div><h2 id="nora-tour-title" aria-live="polite"></h2><p id="nora-tour-copy" class="tour-copy"></p><p class="tour-hint"></p>'+
+      '<div class="tour-track" aria-hidden="true"><i class="tour-progress"></i></div><h2 id="nora-tour-title" tabindex="-1" autofocus aria-live="polite"></h2><p id="nora-tour-copy" class="tour-copy"></p><p class="tour-hint"></p>'+
       '<div class="tour-actions"><button type="button" class="tour-back" aria-label="'+tr('Назад','Back')+'">←</button><button type="button" class="tour-next"></button></div></section>';
     document.body.append(dialog);
     dialog.querySelector('.tour-next').addEventListener('click',advance);
@@ -2219,7 +2237,7 @@ window.NoraAppTour = (() => {
     window.visualViewport?.addEventListener('resize',queuePosition,{passive:true});
     window.addEventListener('scroll',queuePosition,{capture:true,passive:true});
     show(0);
-    dialog.querySelector('.tour-next').focus({preventScroll:true});
+    dialog.querySelector('#nora-tour-title').focus({preventScroll:true});
   }
   async function start() {
     if (starting || dialog || !data?.user?.user_id || demo) return;
@@ -2244,8 +2262,8 @@ window.NoraAppTour = (() => {
     } catch { /* A tour failure must never block access to the app. */ }
     finally { starting = false; }
   }
-  return {start, replay() {
-    if (!dialog && tab === 'home' && !document.querySelector('dialog[open]')) mount(true);
+  return {start, replay(keyboard = false) {
+    if (!dialog && tab === 'home' && !document.querySelector('dialog[open]')) mount(true, keyboard);
   }};
 })();
 
