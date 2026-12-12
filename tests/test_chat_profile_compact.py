@@ -169,7 +169,7 @@ async def test_group_friendship_request_and_removal(tmp_path, monkeypatch, decli
     delete = AsyncMock()
     monkeypatch.setattr(Message, "delete", delete)
     deliver = AsyncMock()
-    monkeypatch.setattr(friends_api, "deliver_notice", deliver)
+    monkeypatch.setattr(friends_api, "deliver_friend_notice", deliver)
     callback = SimpleNamespace(
         data="gprofile:friend:2", from_user=SimpleNamespace(id=1), message=message, answer=AsyncMock(),
     )

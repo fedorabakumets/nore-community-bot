@@ -150,6 +150,7 @@ class PrivateAccessMiddleware(BaseMiddleware):
             }
             allowed |= not ban and action.startswith('birthday:claim:')
             allowed |= action.startswith('updates:page:')
+            allowed |= action.startswith(('gf:a:', 'gf:d:')) and await miniapp_allowed(db, settings, uid)
             if allowed:
                 return await handler(event, data)
             await event.answer('Сначала заполни анкету и дождись одобрения.', show_alert=True)

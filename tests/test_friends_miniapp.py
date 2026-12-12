@@ -5,7 +5,9 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from aiogram.types import Chat, Message
+from aiogram.exceptions import TelegramBadRequest
+from aiogram.methods import SendRichMessage
+from aiogram.types import CallbackQuery, Chat, Message, RichMessage, User
 
 from community_bot import social_likes
 from community_bot.database import Database
@@ -228,21 +230,21 @@ async def test_notice_html_escaped_dm_optin_digest_and_delivery_failure_keeps_su
     notice = notices[0]
     inbox_id = notice.inbox_id
     assert "&lt;b&gt;" in notice.text
-    bot = SimpleNamespace(send_message=AsyncMock())
+    bot = SimpleNamespace(send_rich_message=AsyncMock())
     if await env.db.notify_channel_on(2, "games"):
         await env.db.notify_toggle_enabled(2, "games")
     await deliver_friend_notice(bot, env.db, notice)
-    bot.send_message.assert_not_awaited()
+    bot.send_rich_message.assert_not_awaited()
     await env.db.notify_toggle_enabled(2, "games")
     await env.db.notify_toggle_digest(2, "games")
     await deliver_friend_notice(bot, env.db, notice)
-    bot.send_message.assert_not_awaited()
+    bot.send_rich_message.assert_not_awaited()
     await env.db.notify_toggle_digest(2, "games")
-    bot.send_message.side_effect = RuntimeError("test transport failure")
+    bot.send_rich_message.side_effect = RuntimeError("test transport failure")
     await deliver_friend_notice(bot, env.db, notice)
     assert (await env.db.fetchone("SELECT delivered FROM notify_inbox WHERE id=?", (inbox_id,)))["delivered"] == 0
     assert (await relation(env, 2, "incoming"))["id"] == 1
-    bot.send_message.side_effect = None
+    bot.send_rich_message.side_effect = None
     await deliver_friend_notice(bot, env.db, notice)
     assert (await env.db.fetchone("SELECT delivered FROM notify_inbox WHERE id=?", (inbox_id,)))["delivered"] == 1
 
@@ -275,24 +277,24 @@ async def test_demoted_friend_keeps_miniapp_access(env):
 
 
 @pytest.mark.parametrize(("choice", "will_accept"), [(0, True), (1, False)])
-async def test_friend_request_http_sends_actionable_private_card(env, monkeypatch, choice, will_accept):
-    bot = SimpleNamespace(send_message=AsyncMock())
+async def test_friend_request_http_sends_actionable_rich_card(env, monkeypatch, choice, will_accept):
+    bot = SimpleNamespace(send_rich_message=AsyncMock())
     request = Request(env, 1, {"action": "request", "recipient": "2"})
     request.app["bot"] = bot
     assert (await action(request)).status == 200
-    args, kwargs = bot.send_message.await_args
-    assert args[0] == 2 and "хочет добавить тебя в друзья" in args[1]
-    markup = kwargs["reply_markup"]
-    buttons = markup.inline_keyboard[0]
+    args, kwargs = bot.send_rich_message.await_args
+    assert args == (2,) and "reply_markup" not in kwargs
+    rich = kwargs["rich_message"]
+    assert "хочет добавить тебя в друзья" in rich.blocks[1].text
+    buttons = rich.blocks[2].buttons
     assert [(b.text, b.style) for b in buttons] == [("Принять", "success"), ("Отклонить", "danger")]
     assert all(len(b.callback_data.encode()) <= 64 for b in buttons)
 
-    edit, clear = AsyncMock(), AsyncMock()
+    edit = AsyncMock()
     monkeypatch.setattr(Message, "edit_text", edit)
-    monkeypatch.setattr(Message, "edit_reply_markup", clear)
     message = Message(
-        message_id=42, date=1725000000, chat=Chat(id=3, type="private"), text="Запрос в друзья",
-        reply_markup=markup,
+        message_id=42, date=1725000000, chat=Chat(id=3, type="private"),
+        rich_message=RichMessage.model_validate(rich.model_dump(exclude_none=True)),
     )
     callback = SimpleNamespace(
         data=buttons[choice].callback_data, from_user=SimpleNamespace(id=3), message=message, answer=AsyncMock(),
@@ -311,28 +313,74 @@ async def test_friend_request_http_sends_actionable_private_card(env, monkeypatc
     assert await accepted(env.db, 1, 2) is will_accept
     assert not (await snapshot(env.db, env.settings, 2))["incoming"]
     edit.assert_awaited_once()
-    assert edit.await_args.kwargs["reply_markup"] is None
-    assert ("Теперь вы друзья" if will_accept else "Запрос отклонён") in edit.await_args.args[0]
+    settled = edit.await_args.kwargs["rich_message"]
+    assert [b.type for b in settled.blocks] == ["heading", "paragraph", "paragraph"]
+    assert settled.blocks[1].text == rich.blocks[1].text
+    assert ("Теперь вы друзья" if will_accept else "Запрос отклонён") in settled.blocks[2].text
 
     await group_friend_decision(callback, env.db, env.settings, bot)
     assert "закрыт" in callback.answer.await_args.args[0]
-    edit.assert_awaited_once()
-    clear.assert_awaited_once()
+    assert await accepted(env.db, 1, 2) is will_accept
 
 
-async def test_cancelled_request_private_button_is_retired(env, monkeypatch):
+async def test_cancelled_request_rich_button_is_retired(env, monkeypatch):
     _, (notice,) = await do(env, 1, "request", 2)
-    bot = SimpleNamespace(send_message=AsyncMock())
+    bot = SimpleNamespace(send_rich_message=AsyncMock())
     await deliver_friend_notice(bot, env.db, notice)
-    markup = bot.send_message.await_args.kwargs["reply_markup"]
+    rich = bot.send_rich_message.await_args.kwargs["rich_message"]
     await do(env, 1, "cancel", 2, token=(await relation(env, 1, "outgoing"))["token"])
-    clear = AsyncMock()
-    monkeypatch.setattr(Message, "edit_reply_markup", clear)
+    edit = AsyncMock()
+    monkeypatch.setattr(Message, "edit_text", edit)
     callback = SimpleNamespace(
-        data=markup.inline_keyboard[0][0].callback_data, from_user=SimpleNamespace(id=2), answer=AsyncMock(),
-        message=Message(message_id=42, date=1725000000, chat=Chat(id=2, type="private"), reply_markup=markup),
+        data=rich.blocks[2].buttons[0].callback_data, from_user=SimpleNamespace(id=2), answer=AsyncMock(),
+        message=Message(
+            message_id=42, date=1725000000, chat=Chat(id=2, type="private"),
+            rich_message=RichMessage.model_validate(rich.model_dump(exclude_none=True)),
+        ),
     )
     await group_friend_decision(callback, env.db, env.settings, bot)
     assert not await accepted(env.db, 1, 2)
     assert "закрыт" in callback.answer.await_args.args[0]
-    clear.assert_awaited_once_with(reply_markup=None)
+    assert not any(b.type == "buttons" for b in edit.await_args.kwargs["rich_message"].blocks)
+
+
+async def test_rich_friend_notice_fallback_never_uses_inline_keyboard(env):
+    _, (notice,) = await do(env, 1, "request", 2)
+    bot = SimpleNamespace(
+        send_rich_message=AsyncMock(side_effect=TelegramBadRequest(
+            SendRichMessage(chat_id=2, rich_message={"blocks": []}), "Rich message rejected",
+        )),
+        send_message=AsyncMock(),
+    )
+    await deliver_friend_notice(bot, env.db, notice)
+    assert "Коммьюнити → Друзья" in bot.send_message.await_args.args[1]
+    assert "reply_markup" not in bot.send_message.await_args.kwargs
+    assert (await relation(env, 2, "incoming"))["id"] == 1
+
+
+async def test_rich_friend_notice_callback_passes_private_guards(env, monkeypatch):
+    from community_bot import access
+    from community_bot.private_rich import PrivateRichContextMiddleware
+
+    _, (notice,) = await do(env, 1, "request", 2)
+    bot = SimpleNamespace(id=777, send_rich_message=AsyncMock())
+    await deliver_friend_notice(bot, env.db, notice)
+    rich = bot.send_rich_message.await_args.kwargs["rich_message"]
+    await env.db.set_bot_state("private_rich_panel:2", json.dumps({"message_id": 88}))
+    callback = CallbackQuery(
+        id="friend", chat_instance="nora", data=rich.blocks[2].buttons[0].callback_data,
+        from_user=User(id=2, first_name="Имя 2", is_bot=False),
+        message=Message(
+            message_id=42, date=1725000000, chat=Chat(id=2, type="private"),
+            rich_message=RichMessage.model_validate(rich.model_dump(exclude_none=True)),
+        ),
+    )
+    handler = AsyncMock()
+    ctx = {"bot": bot, "db": env.db, "settings": env.settings}
+    monkeypatch.setattr(access, "private_allowed", AsyncMock(return_value=False))
+    monkeypatch.setattr(access, "sync_menu", AsyncMock())
+    async def dispatch(event, data):
+        return await PrivateRichContextMiddleware()(handler, event, data)
+
+    await access.PrivateAccessMiddleware()(dispatch, callback, ctx)
+    handler.assert_awaited_once_with(callback, ctx)

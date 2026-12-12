@@ -31,20 +31,53 @@ class FriendNotice:
 
 
 async def deliver_friend_notice(bot, db, notice: FriendNotice) -> None:
-    markup = None
-    if notice.request:
-        from aiogram.types import InlineKeyboardMarkup
+    if not notice.request:
+        await deliver_notice(bot, db, notice.inbox_id, notice.recipient_id, notice.text)
+        return
+    if bot is None:
+        return
 
-        from community_bot.keyboards import ibtn
+    from aiogram.exceptions import TelegramBadRequest, TelegramNotFound
+    from aiogram.types import (
+        InputRichBlockButtons,
+        InputRichBlockParagraph,
+        InputRichBlockSectionHeading,
+        InputRichMessage,
+        RichMessageButton,
+    )
 
-        sender, token = notice.request
-        key = f"{notice.recipient_id}:{sender}:{token}"
-        markup = InlineKeyboardMarkup(inline_keyboard=[[
-            ibtn("Принять", f"gf:a:{key}", "success"),
-            ibtn("Отклонить", f"gf:d:{key}", "danger"),
-        ]])
-    text = f"🔔 <b>Друзья</b>\n\n{notice.text}" if markup else notice.text
-    await deliver_notice(bot, db, notice.inbox_id, notice.recipient_id, text, reply_markup=markup)
+    from community_bot.private_rich import standalone_rich_message
+    from community_bot.reply_rich import bot_publication
+
+    uid = notice.recipient_id
+    sender, token = notice.request
+    key = f"{uid}:{sender}:{token}"
+    try:
+        if not await db.notify_channel_on(uid, "games") or await db.notify_digest_on(uid, "games"):
+            return
+        rich = InputRichMessage(
+            blocks=[
+                InputRichBlockSectionHeading(text="🔔 Друзья", size=2),
+                InputRichBlockParagraph(text=html.unescape(notice.text)),
+                InputRichBlockButtons(align="center", buttons=[
+                    RichMessageButton(text="Принять", callback_data=f"gf:a:{key}", style="success"),
+                    RichMessageButton(text="Отклонить", callback_data=f"gf:d:{key}", style="danger"),
+                ]),
+            ],
+            skip_entity_detection=True,
+        )
+        with standalone_rich_message(), bot_publication():
+            try:
+                await bot.send_rich_message(uid, rich_message=rich)
+            except (TelegramBadRequest, TelegramNotFound):
+                # If rich delivery is unavailable, keep the request actionable in the app.
+                await bot.send_message(
+                    uid, f"🔔 <b>Друзья</b>\n\n{notice.text} "
+                    "Открой Коммьюнити → Друзья, чтобы ответить.", parse_mode="HTML",
+                )
+        await db.notify_mark_delivered(notice.inbox_id)
+    except Exception as error:
+        logger.warning("Friend request kept in inbox: %s", type(error).__name__)
 
 
 SCHEMA = """

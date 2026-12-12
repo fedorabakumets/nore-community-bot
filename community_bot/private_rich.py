@@ -454,7 +454,12 @@ class PrivateRichContextMiddleware(BaseMiddleware):
                            for block in rich_blocks if block.type == "paragraph" and isinstance(block.text, list)
                            for part in block.text)
                 )
-                standalone = library_action or (not is_panel and (event.data or "").startswith(_NOTICE_ACTIONS)
+                friend_action = (event.data or "").startswith(("gf:a:", "gf:d:")) and any(
+                    button.callback_data == event.data for block in rich_blocks
+                    if block.type == "buttons" for button in block.buttons
+                )
+                standalone = library_action or friend_action or (
+                    not is_panel and (event.data or "").startswith(_NOTICE_ACTIONS)
                               and any(button.callback_data == event.data
                                       for row in (source.reply_markup.inline_keyboard if source.reply_markup else [])
                                       for button in row))
