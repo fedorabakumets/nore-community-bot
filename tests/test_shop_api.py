@@ -181,14 +181,15 @@ async def test_catalogue_sync_repairs_mojibake_and_excludes_disabled_categories(
         await prepared(env, 'pet_drink')
 
 
-async def test_topup_receipt_uses_existing_review_queue_and_replay_protection(env, monkeypatch):
+@pytest.mark.parametrize("amount", [50, 1000])
+async def test_topup_receipt_uses_existing_review_queue_and_replay_protection(env, monkeypatch, amount):
     monkeypatch.setattr('community_bot.shop_api.notify_cookie_order', AsyncMock())
     env.bot = SimpleNamespace(send_photo=AsyncMock(return_value=SimpleNamespace(
         photo=[SimpleNamespace(file_id='receipt-photo')],
     )))
-    q = json.loads((await topup_prepare(Request(env, {'amount': 50}))).body)
+    q = json.loads((await topup_prepare(Request(env, {'amount': amount}))).body)
     assert q['payment_url'] == COOKIE_PAYMENT_URL
-    assert q['rubles'] == 50
+    assert q['rubles'] == amount
     output = BytesIO()
     Image.new('RGB', (50, 50), 'red').save(output, 'PNG')
     request = Request(env)
@@ -198,11 +199,25 @@ async def test_topup_receipt_uses_existing_review_queue_and_replay_protection(en
     results = await asyncio.gather(topup_receipt(request), topup_receipt(request))
     assert sorted(r.status for r in results) == [200, 409]
     orders = await env.db.pending_cookie_orders()
-    assert len(orders) == 1 and orders[0]['amount'] == 50
+    assert len(orders) == 1 and orders[0]['amount'] == amount
     assert (await env.db.get_user(7))['cookies'] == 1000
     assert await env.db.review_cookie_order(orders[0]['id'], 7, True)
     assert await env.db.review_cookie_order(orders[0]['id'], 7, True) is None
-    assert (await env.db.get_user(7))['cookies'] == 1050
+    assert (await env.db.get_user(7))['cookies'] == 1000 + amount
+
+
+async def test_custom_topup_and_corrected_receipt(env):
+    for invalid in [True, 0, -1, 1.5, "1000", 1_000_001]:
+        with pytest.raises(ValueError):
+            await topup_prepare(Request(env, {"amount": invalid}))
+    result = await topup_prepare(Request(env, {"amount": 1000}))
+    assert json.loads(result.body)["rubles"] == 1000
+    order_id = await env.db.create_cookie_order(7, 100, 200, "photo", "receipt")
+    order = await env.db.review_cookie_order(order_id, 9, True, amount=1000)
+    assert order["original_amount"] == 100
+    assert (await env.db.get_cookie_order(order_id))["rubles"] == 2000
+    assert await env.db.review_cookie_order(order_id, 9, True) is None
+    assert (await env.db.get_user(7))["cookies"] == 2000
 
 
 async def test_product_image_refuses_arbitrary_urls_and_hidden_items(env):

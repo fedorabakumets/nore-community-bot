@@ -260,13 +260,15 @@ async def start(message: Message, state: FSMContext, db: Database, settings: Set
 
         reopen_private_panel()
         amount = payload.removeprefix("sbp_")
-        if payload.startswith("sbp_") and amount.isascii() and amount.isdecimal() and len(amount) <= 8:
+        if payload.startswith("sbp_") and (
+            amount == "custom" or (amount.isascii() and amount.isdecimal() and len(amount) <= 8)
+        ):
             from community_bot.access import private_allowed
             from community_bot.routers.group import open_sbp_payment
 
             actor = await register_telegram_user(db, message.from_user)
             if await private_allowed(db, settings, actor["user_id"]):
-                await open_sbp_payment(message, state, db, int(amount))
+                await open_sbp_payment(message, state, db, None if amount == "custom" else int(amount))
                 return
         from community_bot.birthday import (
             SPECIAL_DAY,

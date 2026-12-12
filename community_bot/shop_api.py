@@ -19,7 +19,13 @@ from community_bot.domain import discounted_price, reputation_tier
 from community_bot.pets_talk import SPECIES
 from community_bot.rsvp import event_lock
 from community_bot.shop_catalog import (
-    GIFTABLE_ITEMS, ITEM_LABELS, PET_SUPPLIES, VIDEO_AVATAR_DESCRIPTION, gift_price, item_discount,
+    GIFTABLE_ITEMS,
+    ITEM_LABELS,
+    PET_SUPPLIES,
+    VIDEO_AVATAR_DESCRIPTION,
+    gift_price,
+    item_discount,
+    valid_topup,
 )
 from community_bot.shop_text import plain_shop_text
 
@@ -333,7 +339,7 @@ async def topup_prepare(request):
     data = await request.json()
     amount = data.get('amount') if isinstance(data, dict) else None
     config = await db.cookie_shop()
-    if not config['enabled'] or type(amount) is not int or amount not in config['packs']:
+    if not config['enabled'] or not valid_topup(amount):
         raise ValueError('Этот пакет сейчас недоступен')
     rubles = amount * config['rate_rub']
     token = await db.create_wallet_intent(user['user_id'], 'cookie_topup', rubles,
@@ -351,7 +357,7 @@ async def topup_receipt(request):
         config = await db.cookie_shop()
         if not intent or intent['item'] != 'cookie_topup' or not config['enabled'] or (
             intent['payload'].get('rate') != config['rate_rub']
-            or intent['payload'].get('amount') not in config['packs']
+            or not valid_topup(intent['payload'].get('amount'))
         ):
             return web.json_response({'error': 'Условия пакета изменились. Открой оплату заново'}, status=409)
         raw = await request.read()

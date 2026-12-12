@@ -24,6 +24,8 @@ class ProfileEdit(StatesGroup):
 
 
 class CookiePurchase(StatesGroup):
+    amount = State()
+    correction = State()
     receipt = State()
 
 

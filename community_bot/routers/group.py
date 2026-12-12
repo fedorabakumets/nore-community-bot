@@ -157,6 +157,7 @@ from community_bot.shop_catalog import (
     item_label,
     shop_header_lines,
     shop_prices_for,
+    valid_topup,
 )
 from community_bot.states import CookiePurchase, FlexiblePurchase, ProfileEdit
 from community_bot.texts import REPUTATION_HELP_TEXT, STORE_HELP_TEXT
@@ -1935,9 +1936,10 @@ async def begin_sbp_purchase(callback: CallbackQuery, state: FSMContext, db: Dat
     if not shop.get("enabled"):
         await callback.answer("Покупка печенек временно закрыта.", show_alert=True)
         return
-    amount = int(callback.data.rsplit(":", 1)[1])
+    raw = callback.data.rsplit(":", 1)[1]
+    amount = None if raw == "custom" else int(raw)
     packs = {int(item) for item in shop["packs"]}
-    if amount not in packs:
+    if amount is not None and amount not in packs:
         await callback.answer("Некорректный пакет.", show_alert=True)
         return
     if callback.message.chat.type in GROUP_TYPES:
@@ -1947,7 +1949,9 @@ async def begin_sbp_purchase(callback: CallbackQuery, state: FSMContext, db: Dat
             await callback_reply(
                 callback, "Оплата и чек оформляются в личке с Норой.",
                 reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-                    InlineKeyboardButton(text="Открыть оплату", url=f"https://t.me/{username}?start=sbp_{amount}"),
+                    InlineKeyboardButton(
+                        text="Открыть оплату", url=f"https://t.me/{username}?start=sbp_{amount or 'custom'}",
+                    ),
                 ]]),
             )
         return
@@ -1955,11 +1959,18 @@ async def begin_sbp_purchase(callback: CallbackQuery, state: FSMContext, db: Dat
     await open_sbp_payment(callback.message, state, db, amount)
 
 
-async def open_sbp_payment(message: Message, state: FSMContext, db: Database, amount: int) -> None:
+async def open_sbp_payment(message: Message, state: FSMContext, db: Database, amount: int | None) -> None:
     if message.chat.type != "private":
         return
     shop = await db.cookie_shop()
-    if not shop.get("enabled") or amount not in {int(item) for item in shop["packs"]}:
+    if amount is None and shop.get("enabled"):
+        await state.set_state(CookiePurchase.amount)
+        await message.answer(
+            f"Сколько 🍪 купить? Введите целое число от 1 до 1 000 000. "
+            f"1 🍪 = {shop['rate_rub']} ₽. Отмена /close", reply_markup=flow_reply_keyboard(),
+        )
+        return
+    if not shop.get("enabled") or not valid_topup(amount):
         await message.answer("Этот пакет сейчас недоступен. Откройте магазин заново.")
         return
     rubles = amount * int(shop["rate_rub"])
@@ -1981,6 +1992,44 @@ async def open_sbp_payment(message: Message, state: FSMContext, db: Database, am
             "Чтобы отменить оплату, напишите /close или откройте меню.",
             reply_markup=flow_reply_keyboard(),
         )
+
+
+@router.message(CookiePurchase.amount, F.chat.type == "private")
+@router.message(CookiePurchase.correction, F.chat.type == "private")
+async def receive_cookie_amount(message: Message, state: FSMContext, db: Database, settings: Settings) -> None:
+    raw = "".join((message.text or "").split())
+    if not raw.isascii() or not raw.isdecimal() or len(raw) > 14 or not int(raw):
+        await message.answer("Введите положительное целое число. Отмена /close")
+        return
+    value = int(raw)
+    if await state.get_state() == CookiePurchase.amount.state:
+        if not valid_topup(value):
+            await message.answer("Максимум 1 000 000 🍪.")
+            return
+        await open_sbp_payment(message, state, db, value)
+        return
+    if not message.from_user or not await has_permission(db, settings, message.from_user.id, PERM_PAYMENTS):
+        await state.clear()
+        return
+    order_id = (await state.get_data())["payment_id"]
+    order = await db.get_cookie_order(order_id)
+    if not order or order["status"] != "pending":
+        await state.clear()
+        await message.answer("Заказ уже обработан.")
+        return
+    rate = order["rubles"] // order["amount"]
+    if value % rate or not valid_topup(value // rate):
+        await message.answer(f"Введите сумму, кратную {rate} ₽, до {rate * 1_000_000} ₽.")
+        return
+    amount = value // rate
+    await state.clear()
+    await message.answer(
+        f"Заказ №{order_id} · ID {order['user_id']}\nПо чеку {value} ₽. Начислить {amount} 🍪 "
+        f"вместо {order['amount']} 🍪?",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text=f"Начислить {amount} 🍪", callback_data=f"cookie_order:add{amount}:{order_id}"),
+        ]]),
+    )
 
 
 @router.message(CookiePurchase.receipt)
@@ -2029,7 +2078,9 @@ async def receive_sbp_receipt(
 
 
 @router.callback_query(F.data.startswith("cookie_order:"))
-async def review_cookie_order(callback: CallbackQuery, db: Database, settings: Settings, bot: Bot) -> None:
+async def review_cookie_order(
+    callback: CallbackQuery, db: Database, settings: Settings, bot: Bot, state: FSMContext,
+) -> None:
     if not callback.data or not callback.message:
         return
     if not await has_permission(db, settings, callback.from_user.id, PERM_PAYMENTS):
@@ -2037,8 +2088,26 @@ async def review_cookie_order(callback: CallbackQuery, db: Database, settings: S
         return
     _, decision, raw_order_id = callback.data.split(":")
     order_id = int(raw_order_id)
-    approved = decision == "approve"
-    order = await db.review_cookie_order(order_id, callback.from_user.id, approved)
+    if decision == "edit":
+        order = await db.get_cookie_order(order_id)
+        if not order or order["status"] != "pending" or callback.message.chat.type != "private":
+            await callback.answer("Заказ недоступен.", show_alert=True)
+            return
+        await state.set_state(CookiePurchase.correction)
+        await state.set_data({"payment_id": order_id})
+        await callback.answer()
+        await callback.message.answer(
+            f"Заказ №{order_id}. Введите полную сумму из чека в рублях. Отмена /close"
+        )
+        return
+    amount = None
+    if decision.startswith("add") and decision[3:].isdigit():
+        amount = int(decision[3:])
+    if decision not in ("approve", "reject") and not valid_topup(amount):
+        await callback.answer("Некорректная сумма.", show_alert=True)
+        return
+    approved = decision != "reject"
+    order = await db.review_cookie_order(order_id, callback.from_user.id, approved, amount=amount)
     if not order:
         await callback.answer("Заказ уже обработан.", show_alert=True)
         return
@@ -2048,7 +2117,8 @@ async def review_cookie_order(callback: CallbackQuery, db: Database, settings: S
         callback.from_user.id,
         "payment_approved" if approved else "payment_rejected",
         str(order["user_id"]),
-        f"заказ №{order_id} · {order['amount']} 🍪",
+        f"заказ №{order_id} · {order['amount']} 🍪 · {order['rubles']} ₽"
+        + (f" · было {order['original_amount']} 🍪" if amount is not None else ""),
         actor_name=callback.from_user.full_name,
         reason="проверка СБП",
     )

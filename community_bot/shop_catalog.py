@@ -158,6 +158,10 @@ def cookie_pack_label(amount: int, rate: int) -> str:
     return f"{int(amount)} 🍪 — {format_rub(int(amount) * int(rate))}"
 
 
+def valid_topup(amount: object) -> bool:
+    return type(amount) is int and 1 <= amount <= 1_000_000
+
+
 def parse_cookie_packs(raw: str) -> list[int] | None:
     parts = re.split(r"[\s,;]+", (raw or "").strip())
     packs: list[int] = []

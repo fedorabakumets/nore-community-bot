@@ -657,6 +657,7 @@ def cookie_packages_keyboard(cookie_shop: dict[str, object] | None = None) -> In
         style = STYLE_GO if index == len(packs) - 1 else STYLE_FUN
         rows.append([ibtn(cookie_pack_label(amount, rate), f"cookies:sbp:{amount}", style)])
     rows.append([back_btn("shop:home"), close_btn("shop:close")])
+    rows.insert(-1, [ibtn("Ввести вручную", "cookies:sbp:custom", STYLE_FUN)])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -675,7 +676,8 @@ def cookie_order_review_keyboard(order_id: int) -> InlineKeyboardMarkup:
             [
                 ibtn("✅ Подтвердить", f"cookie_order:approve:{order_id}", STYLE_GO),
                 ibtn("❌ Отклонить", f"cookie_order:reject:{order_id}", STYLE_CLOSE),
-            ]
+            ],
+            [ibtn("Указать сумму по чеку", f"cookie_order:edit:{order_id}", STYLE_FUN)],
         ]
     )
 

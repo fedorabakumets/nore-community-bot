@@ -2355,12 +2355,12 @@ class Database:
             if not flag or not flag['enabled']:
                 return 'Питомцы временно выключены.'
         elif item == "cookie_topup":
-            from community_bot.shop_catalog import normalize_cookie_shop
+            from community_bot.shop_catalog import normalize_cookie_shop, valid_topup
 
             cursor = await db.execute("SELECT value FROM bot_state WHERE key='cookie_shop'")
             config_row = await cursor.fetchone()
             config = normalize_cookie_shop(json.loads(config_row["value"]) if config_row else None)
-            if not config["enabled"] or payload.get("amount") not in config["packs"] or (
+            if not config["enabled"] or not valid_topup(payload.get("amount")) or (
                 payload.get("rate") != config["rate_rub"] or payload["amount"] * config["rate_rub"] != price
             ):
                 return "Условия пакета изменились. Откройте оплату заново."
@@ -2911,7 +2911,9 @@ class Database:
             (limit,),
         )
 
-    async def review_cookie_order(self, order_id: int, reviewer_id: int, approved: bool) -> dict[str, Any] | None:
+    async def review_cookie_order(
+        self, order_id: int, reviewer_id: int, approved: bool, *, amount: int | None = None,
+    ) -> dict[str, Any] | None:
         now = utcnow()
         async with self.connect() as db:
             await db.execute("BEGIN IMMEDIATE")
@@ -2920,10 +2922,22 @@ class Database:
             if not order or order["status"] != "pending":
                 await db.rollback()
                 return None
+            order = dict(order)
+            if amount is not None:
+                from community_bot.shop_catalog import valid_topup
+
+                if not approved or not valid_topup(amount):
+                    raise ValueError("Некорректное количество печенек")
+                rate, remainder = divmod(order["rubles"], order["amount"])
+                if remainder or rate < 1:
+                    raise ValueError("Некорректный курс заказа")
+                order["original_amount"] = order["amount"]
+                order.update(amount=amount, rubles=amount * rate)
             status = "approved" if approved else "rejected"
             await db.execute(
-                "UPDATE cookie_orders SET status = ?, reviewer_id = ?, reviewed_at = ? WHERE id = ?",
-                (status, reviewer_id, now, order_id),
+                "UPDATE cookie_orders SET amount = ?, rubles = ?, status = ?, reviewer_id = ?, "
+                "reviewed_at = ? WHERE id = ?",
+                (order["amount"], order["rubles"], status, reviewer_id, now, order_id),
             )
             if approved:
                 await db.execute(
