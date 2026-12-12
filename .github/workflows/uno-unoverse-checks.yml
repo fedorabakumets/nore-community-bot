@@ -1,0 +1,35 @@
+name: UNO Unoverse integration
+on:
+  pull_request:
+    branches: [cursor/nora-2-update-d133]
+    paths:
+      - 'uno-renderer/**'
+      - 'community_bot/uno_api.py'
+      - 'community_bot/miniapp.py'
+      - 'community_bot/web/uno*'
+      - 'tests/test_uno.py'
+      - 'Dockerfile'
+      - '.github/workflows/uno-unoverse-checks.yml'
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e ".[dev]"
+      - run: python -m pytest -q tests/test_uno.py
+      - run: node --check community_bot/web/uno.js && node --input-type=module --check < community_bot/web/uno-scene.js
+      - run: sh uno-renderer/build.sh "$RUNNER_TEMP/unoverse-source" "$RUNNER_TEMP/unoverse-dist"
+      - name: Browser integration
+        run: |
+          cd "$RUNNER_TEMP/unoverse-source/frontend"
+          node node_modules/playwright-core/cli.js install --with-deps chromium
+          node nora-smoke.mjs "$RUNNER_TEMP/unoverse-dist"

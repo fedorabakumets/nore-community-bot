@@ -1,0 +1,43 @@
+{
+  "rich_message": {
+    "blocks": [
+      {
+        "type": "heading",
+        "size": 1,
+        "text": "🎄 Кажется, в Норе что-то пробуждается…"
+      },
+      {
+        "type": "photo",
+        "photo": {
+          "type": "photo",
+          "media": "attach://cover_png"
+        }
+      },
+      {
+        "type": "paragraph",
+        "text": "На главной появилась новая кнопка."
+      },
+      {
+        "type": "paragraph",
+        "text": [
+          {
+            "type": "italic",
+            "text": "Попробуй зажечь ёлочку. Остальное пока секрет."
+          }
+        ]
+      }
+    ],
+    "skip_entity_detection": true
+  },
+  "reply_markup": {
+    "inline_keyboard": [
+      [
+        {
+          "text": "НОРА",
+          "url": "https://t.me/nora_community_bot?startapp",
+          "style": "danger"
+        }
+      ]
+    ]
+  }
+}

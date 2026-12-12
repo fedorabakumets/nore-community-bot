@@ -14,8 +14,15 @@ STATUS_EMOJI = {STATUS_GREEN: "🟢", STATUS_YELLOW: "🟡", STATUS_RED: "🔴"}
 SYSTEM_ACTOR_ID = 0
 
 ACTION_LABELS: dict[str, str] = {
+    "rule_warn": "Предупреждение по правилам",
+    "rule_mute": "Мут по правилам",
+    "rule_ban": "Бан по правилам",
+    "rule_pending": "Санкция по правилам ожидает проверки",
+    "rule_failed": "Санкция по правилам отклонена Telegram",
+    "rule_void": "Отмена решения по правилам",
     "mute": "Мут",
     "unmute": "Снятие мута",
+    "unmute_all": "Массовое снятие мутов",
     "warn": "Предупреждение",
     "unwarn": "Снятие предупреждения",
     "kick": "Кик",
@@ -28,6 +35,8 @@ ACTION_LABELS: dict[str, str] = {
     "set_cookies": "Установка баланса 🍪",
     "role": "Смена роли",
     "role_create": "Создание роли",
+    "role_prefix": "Префикс роли",
+    "community_reset": "Сброс сообщества",
     "role_perm": "Права роли",
     "role_delete": "Удаление роли",
     "set_status": "Кастомный статус",
@@ -36,13 +45,26 @@ ACTION_LABELS: dict[str, str] = {
     "broadcast_private": "Рассылка в личку",
     "post_community": "Сообщение в сообщество",
     "feature_toggle": "Переключение функции",
+    "feature_reset": "Сброс функций",
+    "rsvp_stake": "Залог RSVP",
+    "event_create": "Создание события",
+    "event_edit": "Изменение события",
+    "event_publish": "Публикация события",
+    "event_cancel": "Отмена события",
+    "lobby_widget_publish": "Публикация лобби",
+    "user_note": "Заметка модератора",
+    "user_clear_name": "Очистка имени",
+    "user_clear_bio": "Очистка описания",
     "application_approved": "Анкета одобрена",
     "application_rejected": "Анкета отклонена",
     "payment_approved": "Оплата подтверждена",
     "payment_rejected": "Оплата отклонена",
     "ticket_close": "Тикет закрыт",
+    "user_wallet_view": "Просмотр кошелька",
     "user_cookies": "Баланс 🍪",
     "user_add_cookies": "Начисление 🍪",
+    "user_remove_cookies": "Списание 🍪",
+    "user_rep": "Изменение репутации",
     "user_name": "Имя профиля",
     "user_age": "Возраст",
     "user_avatar": "Аватар",
@@ -53,14 +75,15 @@ ACTION_LABELS: dict[str, str] = {
     "contest_cancel": "Конкурс снят",
 }
 
-PUNITIVE_ACTIONS = {"mute", "warn", "kick", "ban"}
-REVERSAL_ACTIONS = {"unmute", "unwarn", "unban"}
+PUNITIVE_ACTIONS = {"mute", "warn", "kick", "ban", "rule_warn", "rule_mute", "rule_ban", "rule_pending", "rule_failed"}
+REVERSAL_ACTIONS = {"unmute", "unmute_all", "unwarn", "unban", "rule_void"}
 _DOUBTFUL_WITHOUT_REASON = {
     "give_cookies",
     "set_cookies",
     "chat_mute",
     "user_cookies",
     "user_add_cookies",
+    "user_remove_cookies",
     "user_warnings",
     "set_status",
 }
@@ -130,14 +153,14 @@ def parse_moderation_args(text: str) -> tuple[timedelta, str, bool]:
 
 
 def parse_punitive_args(
-    text: str,
+    text: str | list[str],
     *,
     need_duration: bool,
     allow_permanent: bool = False,
 ) -> tuple[timedelta | None, str, str | None]:
     from community_bot.aliases import remainder_args
 
-    args = remainder_args(text)
+    args = remainder_args(text) if isinstance(text, str) else text
     if need_duration:
         if not args:
             hint = "30m флуд" if not allow_permanent else "7d мошенничество (или навсегда)"
@@ -156,10 +179,10 @@ def parse_punitive_args(
     return None, reason, None
 
 
-def parse_warn_args(text: str) -> tuple[timedelta | None, str, str | None]:
+def parse_warn_args(text: str | list[str]) -> tuple[timedelta | None, str, str | None]:
     from community_bot.aliases import remainder_args
 
-    args = remainder_args(text)
+    args = remainder_args(text) if isinstance(text, str) else text
     if not args:
         return None, "", "Нужна причина. Пример: /warn спам или /warn 2h токсик"
     duration = parse_duration(args[0])

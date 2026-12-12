@@ -41,9 +41,9 @@ def is_owned_callback(data: str | None) -> bool:
 
 
 async def bind_ui_owner(db: Database, message: Message | None, user_id: int, kind: str = "ui") -> None:
-    if message is None or not getattr(message.chat, "type", None):
+    if message is None or getattr(message, "ephemeral_message_id", None) is not None:
         return
-    if message.chat.type not in {"group", "supergroup"}:
+    if getattr(message.chat, "type", None) not in {"group", "supergroup"}:
         return
     await db.bind_ui_owner(int(message.chat.id), int(message.message_id), int(user_id), kind)
 
@@ -61,7 +61,14 @@ class UiOwnerMiddleware(BaseMiddleware):
             return await handler(event, data)
         if event.message.chat.type not in {"group", "supergroup"}:
             return await handler(event, data)
-        if not is_owned_callback(event.data):
+        owned = is_owned_callback(event.data)
+        if (owned or event.data == "flow:cancel") and getattr(event.message, "ephemeral_message_id", None) is not None:
+            receiver = getattr(event.message, "receiver_user", None)
+            if receiver and receiver.id == event.from_user.id:
+                return await handler(event, data)
+            await event.answer("Это меню открыл другой человек.", show_alert=True)
+            return None
+        if not owned:
             return await handler(event, data)
         db: Database | None = data.get("db")
         settings: Settings | None = data.get("settings")

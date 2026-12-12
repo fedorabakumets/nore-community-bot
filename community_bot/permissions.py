@@ -10,6 +10,7 @@ PERM_TICKETS = "tickets"
 PERM_ROLES_ASSIGN = "roles.assign"
 PERM_ROLES_EDIT = "roles.edit"
 PERM_USERS_EDIT = "users.edit"
+PERM_USERS_WALLET_VIEW = "users.wallet.view"
 PERM_USERS_COOKIES = "users.cookies"
 PERM_MUTE = "mod.mute"
 PERM_WARN = "mod.warn"
@@ -19,6 +20,7 @@ PERM_CHAT_LOCK = "chat.lock"
 PERM_BROADCAST = "chat.broadcast"
 PERM_MENTION = "chat.mention"
 PERM_POST = "chat.post"
+PERM_EVENT_PARTICIPANTS = "events.participants"
 PERM_FEATURES = "features"
 PERM_AUTOMESSAGES = "automessages"
 PERM_AUDIT = "audit"
@@ -26,15 +28,21 @@ PERM_GAMES = "games.admin"
 PERM_SEE_PRIVATE = "profile.see_private"
 PERM_PURGE = "mod.purge"
 PERM_CONTEST = "contest.cookies"
+PERM_COMMANDS = "commands.studio"
+PERM_DICE_ACCESS = "access.dice"
+PERM_STAFF_CHAT_ACCESS = "access.staff_chat"
 
 PERMISSIONS: tuple[tuple[str, str], ...] = (
     (PERM_ADMIN_PANEL, "Админ-панель"),
+    (PERM_DICE_ACCESS, "Dice · закрытая игра"),
+    (PERM_STAFF_CHAT_ACCESS, "Чат Норы · сообщения и реакции"),
     (PERM_APPLICATIONS, "Анкеты"),
     (PERM_PAYMENTS, "Платежи СБП"),
     (PERM_TICKETS, "Тикеты"),
     (PERM_ROLES_ASSIGN, "Назначать роли людям"),
     (PERM_ROLES_EDIT, "Создавать и править роли"),
     (PERM_USERS_EDIT, "Править профили"),
+    (PERM_USERS_WALLET_VIEW, "Просмотр кошельков"),
     (PERM_USERS_COOKIES, "Начислять 🍪"),
     (PERM_MUTE, "Мут"),
     (PERM_WARN, "Варны"),
@@ -44,6 +52,7 @@ PERMISSIONS: tuple[tuple[str, str], ...] = (
     (PERM_BROADCAST, "Рассылка в ЛС"),
     (PERM_MENTION, "Упомянуть всех"),
     (PERM_POST, "Пост в сообщество"),
+    (PERM_EVENT_PARTICIPANTS, "Мероприятия: участники и журнал оплат"),
     (PERM_FEATURES, "Функции и флаги"),
     (PERM_AUTOMESSAGES, "Автосообщения"),
     (PERM_AUDIT, "Журнал"),
@@ -51,6 +60,7 @@ PERMISSIONS: tuple[tuple[str, str], ...] = (
     (PERM_SEE_PRIVATE, "Видеть скрытые профили"),
     (PERM_PURGE, "Чистить сообщения чата"),
     (PERM_CONTEST, "Конкурс на печеньки"),
+    (PERM_COMMANDS, "Команды бота"),
 )
 
 PERMISSION_KEYS = [key for key, _ in PERMISSIONS]
@@ -63,18 +73,20 @@ _MODERATOR = [
     PERM_WARN,
     PERM_KICK,
     PERM_SEE_PRIVATE,
+    PERM_STAFF_CHAT_ACCESS,
 ]
 _OWNER_ONLY_DEFAULT = {PERM_ROLES_EDIT, PERM_CONTEST}
 _ADMIN = [key for key in PERMISSION_KEYS if key not in _OWNER_ONLY_DEFAULT]
 
 DEFAULT_STAFF_ROLES: tuple[tuple[str, str, int, list[str], int], ...] = (
     ("member", "Участник", 0, [], 1),
+    ("tester", "Тестер", 0, [], 1),
     ("moderator", "Модератор", 40, _MODERATOR, 1),
     ("admin", "Админ", 70, _ADMIN, 1),
     ("owner", "Владелец", 100, ["*"], 1),
 )
 
-BUILTIN_ROLE_SLUGS = {"member", "moderator", "admin", "owner"}
+BUILTIN_ROLE_SLUGS = {"member", "tester", "moderator", "admin", "owner"}
 
 _CYRILLIC = {
     "а": "a",

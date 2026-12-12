@@ -1,0 +1,118 @@
+/* Props share the pet's ground plane and have independent contact shadows. */
+.pc-dressed-pet { position:relative; isolation:isolate; width:min(80%,310px); aspect-ratio:260/222; margin-inline:auto; }
+.pc-open-space .pc-dressed-pet .pc-pet-touch { width:100%; height:auto; margin:0; }
+.pc-dressed-pet > .pc-sticker { position:relative; width:100%; height:auto; aspect-ratio:260/222; z-index:2; }
+.pc-placed { position:absolute; pointer-events:none; }
+.pc-placed > img { position:relative; display:block; width:100%; height:100%; object-fit:contain; object-position:center bottom; z-index:1; }
+.pc-placed::before { content:""; position:absolute; left:12%; right:12%; bottom:-3%; height:15%; background:radial-gradient(ellipse,#0008,transparent 71%); }
+.pc-placed-furniture { left:10%; bottom:-3%; width:74%; height:39%; z-index:1; }
+.pc-placed-furniture[data-equipped="basket"] { left:-16%; width:46%; height:58%; bottom:5%; }
+.pc-dressed-pet[data-furniture="basket"] > .pc-sticker { left:9%; }
+.pc-placed-decor { right:-8%; bottom:7%; width:29%; height:43%; z-index:1; }
+.pc-dressed-pet[data-furniture="basket"] .pc-placed-decor { right:-12%; }
+.pc-placed-decor[data-equipped="lamp"]::after { content:""; position:absolute; inset:-5% -34% -16%; z-index:2; background:radial-gradient(ellipse at 50% 46%,#ffc58c3c,transparent 66%); }
+.pc-worn-item { pointer-events:none; }
+.pc-jewel-flare { fill:#fff3ce; opacity:0; transform-box:fill-box; transform-origin:center; }
+.pc-moon-trace { fill:none; stroke:#96caff; stroke-width:1; stroke-dasharray:13 87; stroke-linecap:round; opacity:.38; }
+.pc-moon-spark { fill:#e7f6ff; opacity:.72; }
+.pc-pet-still:not(.pc-public-pet *) :is(.ps-fig,.ps-tail,.ps-head,.ps-eyes-open,.ps-eyes-closed) { animation:none; }
+.pc-gallery-card .pc-placed-furniture[data-equipped="basket"], .pc-compare-one .pc-placed-furniture[data-equipped="basket"] { left:-7%; width:40%; }
+.pc-gallery-card .pc-placed-decor, .pc-compare-one .pc-placed-decor, .pc-compare-one .pc-dressed-pet[data-furniture="basket"] .pc-placed-decor { right:-2%; width:23%; }
+.pc-style-actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+#app .pc-style-actions .pc-cta { min-height:42px; font-size:13px; }
+.pc :is(.pc-style-intro,.pc-style-intro p) { color:var(--muted); font-size:13px; line-height:1.5; }
+.pc-style-intro .pc-style-actions { margin-block:12px; }
+.pc.pc-style-editor,.pc.pc-pet-gallery,.pc.pc-pet-comparison { width:min(100%,520px); grid-template-columns:minmax(0,1fr); gap:14px; }
+.pc-style-heading { display:flex; align-items:center; justify-content:space-between; gap:4px; }
+.pc-style-heading .text-btn { font-size:12px; padding-inline:4px; }
+#app .pc-style-heading h2 { font-size:15px; text-align:center; }
+.pc-fitting { position:relative; min-height:310px; padding-top:20px; text-align:center; }
+.pc-fitting .pc-dressed-pet { width:min(80%,310px); }
+.pc-fitting-label { font-size:12px; color:var(--muted); margin-bottom:8px; min-height:17px; }
+.pc-fitting h1 { margin-top:8px!important; }
+.pc-style-tabs { display:flex; gap:4px; padding:4px; border-radius:12px; background:var(--panel); }
+.pc-style-tabs button { flex:1; min-width:0; min-height:40px; padding:5px 3px; border:0; border-radius:9px; background:transparent; color:var(--muted); font-size:12px; }
+.pc-style-tabs [aria-pressed="true"] { background:var(--line); color:var(--ink); }
+.pc-style-filter { display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:13px; }
+.pc-style-filter span { color:var(--muted); }
+.pc-style-filter [aria-pressed="true"] { color:var(--red-text,var(--red)); }
+.pc-style-items { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; align-items:stretch; }
+.pc-style-item { position:relative; min-width:0; padding:9px 5px 12px; border:1px solid transparent; border-radius:14px; background:var(--panel); color:var(--ink); text-align:center; display:grid; justify-items:center; gap:5px; }
+.pc-style-item[aria-pressed="true"] { border-color:var(--red); }
+.pc-item-art { position:relative; display:grid; place-items:center; width:100%; height:108px; }
+.pc-item-art img { display:block; width:92%; height:100px; object-fit:contain; }
+.pc-item-art[data-premium="true"]::before { content:""; position:absolute; inset:5%; background:radial-gradient(ellipse,#e5b96718,transparent 70%); }
+.pc-style-item strong { font-size:12px; font-weight:550; line-height:1.35; overflow-wrap:anywhere; }
+.pc-style-item small { color:var(--muted); font-size:11px; }
+.pc-premium-label { color:#d5b77e; font-size:10px; }
+.pc-style-purchase { display:flex; align-items:center; justify-content:space-between; gap:10px; position:sticky; top:calc(8px + env(safe-area-inset-top,0px)); z-index:5; border:1px solid var(--line); border-radius:14px; background:var(--panel); padding:12px; }
+.pc-style-purchase > div { display:grid; gap:5px; min-width:0; }
+.pc-style-purchase strong { font-size:13px; }
+.pc-style-purchase :is(small,p) { font-size:11px; color:var(--muted); }
+.pc-style-purchase .pc-cta { flex-shrink:0; }
+.pc-style-confirm { display:grid; justify-items:center; text-align:center; gap:12px; }
+.pc-style-confirm > img { object-fit:contain; }
+.pc-gallery-search { display:flex; gap:6px; }
+.pc-gallery-search input { width:100%; min-width:0; min-height:44px; padding:10px 12px; border:1px solid var(--line); border-radius:12px; background:var(--panel); color:var(--ink); font-size:14px; }
+.pc-gallery-grid,.pc-compare-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.pc-gallery-card { min-width:0; display:grid; justify-items:center; align-content:start; gap:5px; padding:12px 8px; border:1px solid var(--line); border-radius:15px; color:var(--ink); background:var(--panel); }
+.pc-gallery-card .pc-dressed-pet { width:95%; }
+.pc-gallery-card strong { font-size:14px; overflow-wrap:anywhere; }
+.pc-gallery-card small { font-size:11px; color:var(--muted); overflow-wrap:anywhere; }
+.pc-gallery-card > span { margin-top:5px; font-size:12px; color:var(--pc-link); }
+.pc-compare-one { min-width:0; padding:12px 6px; text-align:center; }
+.pc-compare-one .pc-dressed-pet { width:100%; }
+.pc-compare-one :is(p,small) { font-size:12px; color:var(--muted); margin-top:5px; overflow-wrap:anywhere; }
+.pc-compare-one ul { list-style:none; padding:0; display:grid; gap:7px; color:var(--muted); font-size:11px; }
+.pc-look-items { display:grid; gap:8px; }
+.pc-look-item { display:flex; align-items:center; gap:12px; min-height:62px; padding:5px 12px; border:0; border-radius:12px; background:var(--panel); color:var(--ink); font-size:13px; text-align:start; }
+.pc-look-item img { object-fit:contain; }
+.pc-look-item small { margin-left:auto; color:var(--pc-link); font-size:12px; }
+@media (prefers-reduced-motion:no-preference) {
+  .pc-head-halo { animation:pcMoonHover 3.8s ease-in-out 2; }
+  .pc-moon-trace { animation:pcMoonTrace 3.8s linear 2; }
+  .pc-jewel-flare { animation:pcJewelLight 4s ease-in-out 2; }
+  .pc-flare-delay { animation-delay:.8s; }
+  .pc-dressed-pet[data-pet-motion="true"] .pc-placed-decor[data-equipped="lamp"]::after { animation:pcLampWarmth 3.6s ease-in-out 2; }
+  .pc-dressed-pet[data-pet-motion="true"] [data-equipped="fern"] img { transform-origin:50% 94%; animation:pcFernSway 4.5s ease-in-out 2; }
+  html.pc-page-hidden .pc-dressed-pet[data-pet-motion="true"] .pc-placed-decor img,
+  html.pc-page-hidden .pc-dressed-pet[data-pet-motion="true"] .pc-placed-decor::after,
+  .pc-dressed-pet:has([data-pet-visible="false"]) .pc-placed-decor img,
+  .pc-dressed-pet:has([data-pet-visible="false"]) .pc-placed-decor::after { animation-play-state:paused; }
+  @keyframes pcJewelLight { 0%,35%,60%,100% { opacity:0; transform:scale(.3); } 44% { opacity:1; transform:scale(1.25); } }
+  @keyframes pcMoonHover { 50% { transform:translateY(-4px); } }
+  @keyframes pcMoonTrace { to { stroke-dashoffset:-100; } }
+  @keyframes pcLampWarmth { 50% { opacity:.62; } }
+  @keyframes pcFernSway { 35% { transform:rotate(2.4deg); } 72% { transform:rotate(-1.5deg); } }
+}
+@media (max-width:350px) { .pc-style-tabs button { font-size:11px; } .pc-style-purchase { padding:9px; gap:6px; } .pc-style-purchase .pc-cta { font-size:12px!important; padding-inline:8px!important; } }
+.pc-purchase-buttons { display:flex; flex-direction:column; align-items:stretch; align-self:center; gap:0; flex-shrink:0; }
+.pc-purchase-buttons .text-btn { min-height:36px; font-size:12px; color:var(--pc-link); }
+.pc-item-inspection { width:min(100%,360px); text-align:center; gap:14px; justify-items:center; }
+.pc-item-turn { position:relative; isolation:isolate; width:min(100%,260px); aspect-ratio:1; overflow:hidden; user-select:none; background:radial-gradient(ellipse at 50% 57%,var(--line),transparent 68%); }
+.pc-item-turn[data-ready] { cursor:grab; touch-action:pan-y; }
+.pc-item-turn[data-ready]:active { cursor:grabbing; }
+.pc-item-turn img[hidden] { display:none; }
+.pc-item-turn .pc-turn-fallback { position:absolute; inset:12%; width:76%; height:76%; object-fit:contain; pointer-events:none; }
+.pc-item-turn .pc-turn-frames { position:absolute; inset:0 auto auto 0; width:400%; height:300%; max-width:none; pointer-events:none; }
+.pc-item-inspection > label { display:grid; gap:7px; width:min(100%,260px); color:var(--muted); font-size:12px; }
+.pc-item-inspection input[type="range"] { min-height:32px; width:100%; padding:0; accent-color:var(--red); }
+
+
+/* A compact, separate tap target; animate only the sticker, not the profile. */
+.pc-sticker.pc-profile-pet-badge {
+  flex:0 0 46px; width:46px; height:46px; min-height:0; margin:0;
+  display:inline-grid; place-items:center; padding:2px; border:1px solid var(--line,#ffffff20);
+  border-radius:14px; background:var(--profile-button,var(--panel,#202026)); cursor:pointer;
+}
+.pc-sticker.pc-profile-pet-badge > svg { pointer-events:none; }
+.pc-profile-pet-badge:focus-visible, .pc-public-pet button:focus-visible {
+  outline:2px solid currentColor; outline-offset:3px;
+}
+#nora-swipe-preview .pc-profile-pet-badge svg * { animation-play-state:paused; }
+body:has(dialog[open]) #app .pc-profile-pet-badge svg * { animation-play-state:paused; }
+.pc-public-pet {
+  text-align:center; width:min(100%,440px); margin-inline:auto; padding:16px;
+}
+.pc-public-pet > button { display:block; margin-inline-end:auto; margin-bottom:12px; }
+.pc-public-pet > .pc-dressed-pet { margin-bottom:8px; }

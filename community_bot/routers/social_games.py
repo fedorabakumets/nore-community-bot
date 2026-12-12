@@ -25,6 +25,7 @@ from community_bot.keyboards import (
     social_vote_keyboard,
 )
 from community_bot.permissions import PERM_ADMIN_PANEL, PERM_GAMES
+from community_bot.recipient_panel import personal_reply
 from community_bot.social_data import (
     BUNKER_CAPACITY,
     BUNKER_MAX,
@@ -219,7 +220,7 @@ async def social_command(message: Message, command: CommandObject, db: Database,
     if not message.from_user:
         return
     if not await db.feature_enabled("games"):
-        await message.answer("Мини-игры временно выключены администрацией.")
+        await personal_reply(message, "Мини-игры временно выключены администрацией.", short=True)
         return
     kind = (command.command or "").casefold()
     if kind not in SOCIAL:
@@ -232,7 +233,7 @@ async def social_command(message: Message, command: CommandObject, db: Database,
         {"phase": "lobby"},
     )
     if not created:
-        await message.answer(f"В чате уже идёт партия №{game_id}.")
+        await personal_reply(message, f"В чате уже идёт партия №{game_id}.", short=True)
         return
     game = await db.get_party_game(game_id)
     players = await db.list_game_players(game_id)

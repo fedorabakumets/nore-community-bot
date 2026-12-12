@@ -15,8 +15,8 @@ logger = logging.getLogger(__name__)
 # Duration of one expedition and the cooldown before the next send.
 EXPEDITION_DURATION = timedelta(hours=24)
 
-# Weights are in ten-thousandths: 1 unit = 0.01%. Must sum to 10_000.
-# 10 cookies is exactly 0.01% as required.
+# Base weights for legacy expeditions and for the mood-adjusted distribution.
+# Without mood adjustment, 10 cookies has a 0.01% chance.
 COOKIE_WEIGHTS: dict[int, int] = {
     1: 4000,
     2: 2500,
@@ -50,6 +50,8 @@ class ExpeditionLoot:
         if self.title:
             return self.title
         if self.kind == "cookies":
+            if self.amount == 0:
+                return "ничего не найдено"
             from community_bot.domain import cookies_phrase
 
             return f"{cookies_phrase(self.amount)} 🍪"
@@ -73,10 +75,17 @@ class ExpeditionLoot:
         )
 
 
-def roll_expedition_loot() -> ExpeditionLoot:
-    ticket = secrets.randbelow(WEIGHT_TOTAL)
+def roll_expedition_loot(mood: int | None = None) -> ExpeditionLoot:
+    if mood is None:  # Existing expeditions without a saved result retain the old rules.
+        weights = COOKIE_WEIGHTS
+    else:
+        mood = max(0, min(100, mood))
+        if secrets.randbelow(100) >= 30 + mood * 60 // 100:
+            return ExpeditionLoot(kind="cookies", amount=0)
+        weights = {amount: weight * (100 + mood * (amount - 1)) for amount, weight in COOKIE_WEIGHTS.items()}
+    ticket = secrets.randbelow(sum(weights.values()))
     acc = 0
-    for amount, weight in COOKIE_WEIGHTS.items():
+    for amount, weight in weights.items():
         acc += weight
         if ticket < acc:
             return ExpeditionLoot(kind="cookies", amount=amount)
@@ -130,9 +139,11 @@ def result_text(
     returned = species_words.get("returned") or "вернулся"
     prize = html.escape(loot.label())
     who = f" к {mention}" if mention else ""
+    if loot.kind == "cookies" and loot.amount == 0:
+        return f"🗺 <b>{name}</b> {returned} из экспедиции{who}. На этот раз находок нет."
     return (
         f"🗺 <b>{name}</b> {returned} из экспедиции{who}.\n"
-        f"Результат: талисман сыскал награду.\n"
+        f"Результат: питомец сыскал награду.\n"
         f"Находка: <b>{prize}</b>."
     )
 
@@ -145,32 +156,28 @@ async def announce_expedition_result(
     pet: dict[str, object],
     loot: ExpeditionLoot,
 ) -> bool:
-    """Send one group + one DM notice. Idempotent via claim_expedition_notice."""
+    """Send a recipient-only group notice and a private notification. Idempotent via claim_expedition_notice."""
     claimed = await db.claim_expedition_notice(user_id)
     if not claimed:
         return False
-    from community_bot.helpers import user_link
     from community_bot.pets_talk import pet_pronouns
+    from community_bot.recipient_errors import send_error
+    from community_bot.shop_text import plain_shop_text
+    from community_bot.widget_notifications import Sender, send_service_notification
 
     words = pet_pronouns(str(pet.get("species") or ""))
-    pet_name = str(pet.get("name") or "Тамагочи")
-    owner = await db.get_user(user_id)
-    owner_name = str(
-        (owner or {}).get("profile_name")
-        or (owner or {}).get("telegram_name")
-        or (owner or {}).get("username")
-        or user_id
-    )
-    mention = user_link(user_id, owner_name)
-    chat_text = result_text(pet_name=pet_name, species_words=words, loot=loot, mention=mention)
+    pet_name = str(pet.get("name") or "Питомец")
     dm_text = result_text(pet_name=pet_name, species_words=words, loot=loot)
     if settings.community_chat_id:
-        try:
-            await bot.send_message(settings.community_chat_id, chat_text, parse_mode="HTML")
-        except Exception:
-            logger.exception("Не удалось написать в чат о возвращении тамагочи %s", user_id)
+        await send_error(
+            bot, settings.community_chat_id, user_id, dm_text, parse_mode="HTML",
+            deduplicate=False, dismissible=True,
+        )
     try:
-        await bot.send_message(user_id, dm_text, parse_mode="HTML")
+        await send_service_notification(
+            bot, db, user_id, Sender(), "Питомец вернулся из похода", plain_shop_text(dm_text), "notices",
+            event_key=f"pet-expedition:{claimed['updated_at']}",
+        )
     except (TelegramBadRequest, TelegramForbiddenError):
         logger.info("Личка о возвращении тамагочи недоступна user=%s", user_id)
     except Exception:
